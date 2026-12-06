@@ -1,0 +1,24 @@
+# Phase 0: secret scanning, in place before the first fixture commit (plan §3.1, §5 phase 0).
+# Phase 1 adds ruff, mypy, the pragma check and the fast unit tests (plan §6.4).
+repos:
+  - repo: https://github.com/Yelp/detect-secrets
+    rev: v1.5.0
+    hooks:
+      - id: detect-secrets
+        args: ["--baseline", ".secrets.baseline"]
+        exclude: '^\.secrets\.baseline$'
+
+  - repo: local
+    hooks:
+      - id: env-secret
+        name: no .env password in commits
+        entry: python tools/check_env_secret.py
+        language: system
+        pass_filenames: true
+
+      - id: no-env-file
+        name: never commit .env
+        entry: .env files must not be committed
+        language: fail
+        files: '(^|/)[^/]*\.env$'
+        exclude: '\.env\.example$'
