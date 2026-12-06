@@ -2,7 +2,7 @@
 * text=auto eol=lf
 
 # Fixtures are stored and checked out byte-for-byte as copied from their sources
-# (CODESYS 4 sources use LF; source hashes and positions must not depend on git's conversion).
+# (CODESYS 4 writes CRLF sources; source hashes and positions must not depend on git's conversion).
 tests/fixtures/** -text
 
 # Windows-only scripts keep CRLF.
