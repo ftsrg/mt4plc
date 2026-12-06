@@ -1,0 +1,141 @@
+-- Model
+MODULE main
+	VAR
+		loc : {init_pv, end, loop_start, prepare_BoC, l_main_call, callEnd, prepare_EoC, verificationLoop_VerificationLoop_instance_aggr_l1, verificationLoop_VerificationLoop_instance_aggr_l21, verificationLoop_VerificationLoop_instance_aggr_l11, verificationLoop_VerificationLoop_instance_aggr_l211};
+		instance_x0 : boolean;
+		instance_x1 : boolean;
+		instance_x2 : boolean;
+		instance_x3 : boolean;
+		instance_outputs_match : boolean; -- frozen
+		instance_original_y0 : boolean;
+		instance_original_y1 : boolean;
+		instance_original_cstate49 : signed word[64];
+		instance_mutant_y0 : boolean;
+		instance_mutant_y1 : boolean;
+		instance_mutant_cstate49 : signed word[64];
+		EoC : boolean; -- frozen
+		BoC : boolean; -- frozen
+	
+	ASSIGN
+		-- CFA structure (loc)
+		init(loc) := init_pv;
+		next(loc) := case
+			loc = init_pv & (TRUE) : loop_start;
+			loc = loop_start & (TRUE) : prepare_BoC;
+			loc = prepare_BoC & (TRUE) : l_main_call;
+			loc = callEnd & (TRUE) : prepare_EoC;
+			loc = prepare_EoC & (TRUE) : loop_start;
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & (((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) : verificationLoop_VerificationLoop_instance_aggr_l21;
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & ((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) : verificationLoop_VerificationLoop_instance_aggr_l21;
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & (!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) & ((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3)))) : verificationLoop_VerificationLoop_instance_aggr_l21;
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE))))) & (!((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3))))) & (((((((instance_x0) = (FALSE)) & (instance_x1)) & (instance_x3)) | (((instance_x0) & ((instance_x1) = (FALSE))) & (instance_x2))) | ((((instance_x0) & (instance_x1)) & ((instance_x2) = (FALSE))) & (instance_x3))) | (((instance_x0) & (instance_x1)) & (instance_x2))))) : verificationLoop_VerificationLoop_instance_aggr_l21;
+			loc = l_main_call & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_l21;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l21 & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_l1;
+			loc = l_main_call & ((!((instance_original_cstate49) = (0sd64_0))) & ((instance_original_cstate49) = (0sd64_19))) : verificationLoop_VerificationLoop_instance_aggr_l1;
+			loc = l_main_call & ((!((instance_original_cstate49) = (0sd64_0))) & (!((instance_original_cstate49) = (0sd64_19)))) : verificationLoop_VerificationLoop_instance_aggr_l1;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & (((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) : verificationLoop_VerificationLoop_instance_aggr_l211;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & ((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) : verificationLoop_VerificationLoop_instance_aggr_l211;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & (!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) & ((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3)))) : verificationLoop_VerificationLoop_instance_aggr_l211;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE))))) & (!((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3))))) & ((((((instance_x0) = (FALSE)) & (instance_x1)) & (instance_x3)) | ((((instance_x0) & ((instance_x1) = (FALSE))) & (instance_x2)) & ((((instance_x0) & (instance_x1)) & ((instance_x2) = (FALSE))) & (instance_x3)))) | (((instance_x0) & (instance_x1)) & (instance_x2))))) : verificationLoop_VerificationLoop_instance_aggr_l211;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_l211;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l211 & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_l11;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & ((!((instance_mutant_cstate49) = (0sd64_0))) & ((instance_mutant_cstate49) = (0sd64_19))) : verificationLoop_VerificationLoop_instance_aggr_l11;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & ((!((instance_mutant_cstate49) = (0sd64_0))) & (!((instance_mutant_cstate49) = (0sd64_19)))) : verificationLoop_VerificationLoop_instance_aggr_l11;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l11 & (TRUE) : callEnd;
+			TRUE: loc;
+		esac;
+		
+		init(instance_x0) := FALSE;
+		next(instance_x0) := case
+			loc = loop_start & (TRUE) : {TRUE, FALSE};
+			TRUE  : instance_x0;
+		esac;
+		init(instance_x1) := FALSE;
+		next(instance_x1) := case
+			loc = loop_start & (TRUE) : {TRUE, FALSE};
+			TRUE  : instance_x1;
+		esac;
+		init(instance_x2) := FALSE;
+		next(instance_x2) := case
+			loc = loop_start & (TRUE) : {TRUE, FALSE};
+			TRUE  : instance_x2;
+		esac;
+		init(instance_x3) := FALSE;
+		next(instance_x3) := case
+			loc = loop_start & (TRUE) : {TRUE, FALSE};
+			TRUE  : instance_x3;
+		esac;
+		init(instance_outputs_match) := FALSE;
+		next(instance_outputs_match) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l11 & (TRUE) : ((instance_original_y0) = (instance_mutant_y0)) & ((instance_original_y1) = (instance_mutant_y1));
+			TRUE  : instance_outputs_match;
+		esac;
+		init(instance_original_y0) := FALSE;
+		next(instance_original_y0) := case
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & (((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) : TRUE;
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & ((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) : FALSE;
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & (!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) & ((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3)))) : TRUE;
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE))))) & (!((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3))))) & (((((((instance_x0) = (FALSE)) & (instance_x1)) & (instance_x3)) | (((instance_x0) & ((instance_x1) = (FALSE))) & (instance_x2))) | ((((instance_x0) & (instance_x1)) & ((instance_x2) = (FALSE))) & (instance_x3))) | (((instance_x0) & (instance_x1)) & (instance_x2))))) : FALSE;
+			loc = l_main_call & ((!((instance_original_cstate49) = (0sd64_0))) & ((instance_original_cstate49) = (0sd64_19))) : FALSE;
+			TRUE  : instance_original_y0;
+		esac;
+		init(instance_original_y1) := FALSE;
+		next(instance_original_y1) := case
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & (((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) : TRUE;
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & ((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) : FALSE;
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & (!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) & ((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3)))) : FALSE;
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE))))) & (!((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3))))) & (((((((instance_x0) = (FALSE)) & (instance_x1)) & (instance_x3)) | (((instance_x0) & ((instance_x1) = (FALSE))) & (instance_x2))) | ((((instance_x0) & (instance_x1)) & ((instance_x2) = (FALSE))) & (instance_x3))) | (((instance_x0) & (instance_x1)) & (instance_x2))))) : FALSE;
+			loc = l_main_call & ((!((instance_original_cstate49) = (0sd64_0))) & ((instance_original_cstate49) = (0sd64_19))) : FALSE;
+			TRUE  : instance_original_y1;
+		esac;
+		init(instance_original_cstate49) := 0sd64_0;
+		next(instance_original_cstate49) := case
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & (((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) : 0sd64_0;
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & ((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) : 0sd64_0;
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & (!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) & ((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3)))) : 0sd64_0;
+			loc = l_main_call & (((instance_original_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE))))) & (!((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3))))) & (((((((instance_x0) = (FALSE)) & (instance_x1)) & (instance_x3)) | (((instance_x0) & ((instance_x1) = (FALSE))) & (instance_x2))) | ((((instance_x0) & (instance_x1)) & ((instance_x2) = (FALSE))) & (instance_x3))) | (((instance_x0) & (instance_x1)) & (instance_x2))))) : 0sd64_19;
+			loc = l_main_call & ((!((instance_original_cstate49) = (0sd64_0))) & ((instance_original_cstate49) = (0sd64_19))) : 0sd64_19;
+			TRUE  : instance_original_cstate49;
+		esac;
+		init(instance_mutant_y0) := FALSE;
+		next(instance_mutant_y0) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & (((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) : TRUE;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & ((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) : FALSE;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & (!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) & ((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3)))) : TRUE;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE))))) & (!((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3))))) & ((((((instance_x0) = (FALSE)) & (instance_x1)) & (instance_x3)) | ((((instance_x0) & ((instance_x1) = (FALSE))) & (instance_x2)) & ((((instance_x0) & (instance_x1)) & ((instance_x2) = (FALSE))) & (instance_x3)))) | (((instance_x0) & (instance_x1)) & (instance_x2))))) : FALSE;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & ((!((instance_mutant_cstate49) = (0sd64_0))) & ((instance_mutant_cstate49) = (0sd64_19))) : FALSE;
+			TRUE  : instance_mutant_y0;
+		esac;
+		init(instance_mutant_y1) := FALSE;
+		next(instance_mutant_y1) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & (((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) : TRUE;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & ((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) : FALSE;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & (!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) & ((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3)))) : FALSE;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE))))) & (!((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3))))) & ((((((instance_x0) = (FALSE)) & (instance_x1)) & (instance_x3)) | ((((instance_x0) & ((instance_x1) = (FALSE))) & (instance_x2)) & ((((instance_x0) & (instance_x1)) & ((instance_x2) = (FALSE))) & (instance_x3)))) | (((instance_x0) & (instance_x1)) & (instance_x2))))) : FALSE;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & ((!((instance_mutant_cstate49) = (0sd64_0))) & ((instance_mutant_cstate49) = (0sd64_19))) : FALSE;
+			TRUE  : instance_mutant_y1;
+		esac;
+		init(instance_mutant_cstate49) := 0sd64_0;
+		next(instance_mutant_cstate49) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & (((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) : 0sd64_0;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & ((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) : 0sd64_0;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & (!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE)))))) & ((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3)))) : 0sd64_0;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & (((instance_mutant_cstate49) = (0sd64_0)) & (((!(((instance_x0) & ((instance_x2) = (FALSE))) & ((instance_x3) = (FALSE)))) & ((!((((instance_x0) = (FALSE)) & ((instance_x1) = (FALSE))) | ((((instance_x0) = (FALSE)) & (instance_x1)) & ((instance_x3) = (FALSE))))) & (!((((instance_x0) & ((instance_x1) = (FALSE))) & ((instance_x2) = (FALSE))) & (instance_x3))))) & ((((((instance_x0) = (FALSE)) & (instance_x1)) & (instance_x3)) | ((((instance_x0) & ((instance_x1) = (FALSE))) & (instance_x2)) & ((((instance_x0) & (instance_x1)) & ((instance_x2) = (FALSE))) & (instance_x3)))) | (((instance_x0) & (instance_x1)) & (instance_x2))))) : 0sd64_19;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l1 & ((!((instance_mutant_cstate49) = (0sd64_0))) & ((instance_mutant_cstate49) = (0sd64_19))) : 0sd64_19;
+			TRUE  : instance_mutant_cstate49;
+		esac;
+		init(EoC) := FALSE;
+		next(EoC) := case
+			loc = callEnd & (TRUE) : TRUE;
+			loc = prepare_EoC & (TRUE) : FALSE;
+			TRUE  : EoC;
+		esac;
+		init(BoC) := FALSE;
+		next(BoC) := case
+			loc = loop_start & (TRUE) : TRUE;
+			loc = prepare_BoC & (TRUE) : FALSE;
+			TRUE  : BoC;
+		esac;
+
+-- Requirement
+CTLSPEC AG((EoC) -> (instance_outputs_match));
