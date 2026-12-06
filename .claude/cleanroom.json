@@ -1,0 +1,4 @@
+{
+  "_comment": "Implementation files the clean-room-tester subagent may not read (plan §6.0). The orchestrator updates this per work package; globs are matched case-insensitively against forward-slash paths.",
+  "forbidden": []
+}

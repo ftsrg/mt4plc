@@ -1,0 +1,43 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(uv *)",
+      "Bash(uvx *)",
+      "Bash(nox *)",
+      "Bash(git *)",
+      "Bash(wsl *)",
+      "Bash(python tools/*)",
+      "Bash(python .claude/hooks/*)",
+      "Bash(pre-commit *)",
+      "PowerShell(uv *)",
+      "PowerShell(uvx *)",
+      "PowerShell(nox *)",
+      "PowerShell(git *)",
+      "PowerShell(wsl *)",
+      "PowerShell(python tools/*)",
+      "PowerShell(pre-commit *)"
+    ],
+    "deny": [
+      "Bash(git push *)",
+      "PowerShell(git push *)",
+      "Read(./.env)",
+      "Read(**/.env)",
+      "Read(**/campaign_config.yaml)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Read|Grep|Glob|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
