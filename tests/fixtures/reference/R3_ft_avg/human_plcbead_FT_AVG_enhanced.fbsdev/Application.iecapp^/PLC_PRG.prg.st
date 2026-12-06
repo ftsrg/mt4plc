@@ -1,0 +1,7 @@
+PROGRAM PLC_PRG
+VAR
+	ts_FT_AVG_Tests : FT_AVG_Tests;
+END_VAR
+
+coUnit.RUN();
+END_PROGRAM
