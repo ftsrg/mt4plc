@@ -7,31 +7,6 @@ date, and become an ADR in `docs/adr/` if they shape the architecture.
 
 ## Open
 
-### Questions for the author (phase 0)
-- [ ] **Methods and properties in the CoUnit harness** (R6 report, Q1). Plan §5.0 says the harness
-      supports METHODs and PROPERTYs, but the old CODESYS 4 path does not: candidates are found only in
-      top-level POU sources, and the generated interface/wrapper/mutant copies carry only inputs,
-      outputs, `Call` and `FB_Init`. A test FB that calls `sut.Open(...)` or reads `sut.IsOpen` would not
-      compile in the generated harness. Options: (a) extend the copied harness to carry user methods
-      and properties and to mutate inside them (a change beyond §9.0, like the multi-target extension);
-      (b) leave them out of release 1 and refuse or skip them. R6's method/property entries in
-      `expected.toml` are `provisional` until this is answered.
-- [ ] **Helper mutants reached only through direct calls** (R6 report, Q7). A mutant copy of a helper
-      (e.g. `Fn_Clamp`) is called only where the wrapped FB calls it directly. An FB instance inside the
-      FB under test (here `FB_Pump`'s `FB_Valve`) still calls the original helper. Options: (a) document
-      it as a known release 1 limitation (R6 is designed not to depend on it); (b) extend the harness so
-      every call reaches the mutant.
-- [ ] **Personal paths in recorded tool outputs** (fixtures report, Q1). 187 PLCverif files and the
-      campaign `latest.json` files contain absolute `<USERPROFILE>\...` paths. They are not in the repo
-      yet; the §6.1 tool-boundary tests need some of them. Options: (a) copy with the user-specific
-      prefix replaced by a placeholder, mechanically and documented; (b) copy as is (private repo) and
-      scrub before the first push; (c) re-record them in phase 5.
-- [ ] **R3's 10 `source_generation_error` results** (fixtures report, Q6) are not PLCverif failures:
-      they come from an old-tool bug (`Codesys4MutationError: Mutation token mismatch in DELAY at
-      22:23`). Plan §5.0/phase 5 expect "R3 shows the error classes". Options: (a) the rewrite must not
-      reproduce the bug; R3's expectation for those helper mutants is re-derived in phase 5, and only
-      the 3 `parse_error`s remain as R3's error-class example; (b) keep the 10 as expected.
-
 ### Author actions
 - [ ] **Hardcoded credential defaults in the campaign**: `measurement-campaign/src/mutation/
       plcmutation_adapter.py` lines 38–39 contain a default CODESYS user name and password. They are
@@ -81,8 +56,8 @@ date, and become an ADR in `docs/adr/` if they shape the architecture.
 ### Plan errata found in phase 0 (the plan itself stays unchanged)
 - §5.0 says R5's 8 exclusions are in `manual_exclusions.jsonl`; for `HUMAN_DEC_TO_HEX_simple` they are only
   in `campaign.db` (`status = excluded`). R5's `expected.toml` carries them.
-- §5.0 says the CoUnit harness supports methods and properties; the old code does not (see the first
-  question above).
+- §5.0 says the CoUnit harness supports methods and properties; the old code does not (decided
+  2026-12-07: the harness is extended).
 
 ### From the plan (§9.4)
 - [ ] **Licence of mt4plc itself**: TBD (author). Needed before the repo is pushed to the research
@@ -111,6 +86,17 @@ date, and become an ADR in `docs/adr/` if they shape the architecture.
       at init); conversion time on large projects (SEQUENCE_8 > 3600 s).
 
 ## Decided
+- 2026-12-07: **methods and properties**: the copied CoUnit harness is extended to carry user METHODs and
+  PROPERTYs on the interface/wrapper/mutant copies and to mutate inside them (an approved change beyond
+  §9.0, phase 4). R6's method/property entries in `expected.toml` are no longer provisional.
+- 2026-12-07: **helper mutants reach only direct calls** from the FB under test (an FB instance nested
+  inside it still calls the original helper). Release 1 keeps this and documents it as a known
+  limitation; R6 does not depend on it. Revisit after release 1.
+- 2026-12-07: **recorded tool outputs with personal paths** are copied with the user-specific prefix
+  replaced by a fixed placeholder, mechanically, by a committed script; documented in the fixture's
+  `SOURCE.md`.
+- 2026-12-07: **R3's 10 `source_generation_error`s** were an old-tool bug and are not reproduced. Phase 5
+  re-derives the outcomes of those helper mutants; R3's 3 `parse_error`s remain its error-class example.
 - 2026-12-07: kill only the CODESYS process mt4plc started, not `taskkill /IM CODESYS.exe` (an approved
   change to the copied virtual-PLC code, beyond §9.0).
 - 2026-12-07: Windows long paths stay off; mt4plc uses `\\?\` prefixes and short work roots.
