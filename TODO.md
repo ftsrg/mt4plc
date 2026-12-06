@@ -16,6 +16,35 @@ date, and become an ADR in `docs/adr/` if they shape the architecture.
       `TS_Valve` / `TS_Pump` pass?
 - [ ] **Branch name**: the repo starts on `master`. Rename to `main` before the first push? (Recommend
       yes; cheap now, before worktrees and branches exist.)
+- [ ] **Killing CODESYS processes** (phase 0 smoke report): the campaign's
+      `restart_codesys_control_service` first runs `taskkill /F /IM CODESYS.exe`, which also kills any
+      CODESYS window you have open and any other session's run. Copy-first (§9.0) would keep it as is.
+      Recommendation: change it to kill only the process mt4plc started (as the old `_run_script`
+      already does). This is a change beyond §9.0's allowed list, so it needs your approval.
+- [ ] **Windows long paths** are off (`LongPathsEnabled = 0`). The smoke tests hit MAX_PATH when
+      copying R1 into `%TEMP%`. mt4plc will handle it either way (`\\?\` prefixes, short work roots;
+      `core.longpaths` is on for this repo). Enabling it system-wide (admin, one registry value) removes
+      a class of failures in tools that do not use `\\?\`. Recommendation: enable it.
+
+### From phase 0 (provisional, decided by the orchestrator; confirm or override)
+- [ ] `provisional` **Tool versions in the check record**: c4-cli has no single product version
+      (`version --verbose` lists 27 components). Record the compiler component (3.5.22.30 today) plus a
+      hash of the full component table.
+- [ ] `provisional` **PLC login proof**: phase 0 proved a device-level login with the `.env`
+      credentials (S4). The application-level login is proven by phase 4's `check` on R1; no separate
+      smoke test.
+- [ ] **3.5 project for R1–R5**: none exists; it is produced by the conversion (§3.3 `check` step 2).
+      Phase 4 must confirm whether the copied materializer needs a base/template 3.5 project (S4 had
+      to use an old campaign `.project`). If it does, that template becomes a fixture: question for the
+      author then.
+- [ ] **Start-up overhead**: about 20 s per c4-cli call and 20–30 s per CODESYS 3.5 start. Phase 4 timings
+      will show its share; a persistent session (c4-cli lists a JsonRpcService component) is a later
+      optimisation, not release 1.
+- Phase 4 notes from the smoke tests: `projects.primary` was `None` despite `--project=`
+  (`projects.open(path, None, True)` was needed); `project.find("Device")` found nothing (recursive
+  `get_children` filtered by `is_device` worked); systray `start:` returns rc=1 even on success, so
+  success is judged by polling the service state; mutmut 3.10 renamed `paths_to_mutate`/`tests_dir` to
+  `source_paths`/`pytest_add_cli_args_test_selection`.
 
 ### From the plan (§9.4)
 - [ ] **Licence of mt4plc itself**: TBD (author). Needed before the repo is pushed to the research
