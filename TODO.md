@@ -8,12 +8,6 @@ date, and become an ADR in `docs/adr/` if they shape the architecture.
 ## Open
 
 ### Author actions
-- [ ] **Fill `.env`**: `MT4PLC_CODESYS_USER` and `MT4PLC_CODESYS_PASSWORD`. Tool paths are pre-filled.
-      Blocks: the phase 0 CODESYS login smoke test, every baseline run.
-- [ ] **Apply `docs/proposed-claude-settings.json` as `.claude/settings.json`** (permission allowlist,
-      `git push` and secret-file deny rules, the guard hook). Claude was not allowed to write it
-      itself. Without it, the guard hook and the CODESYS lock check are not active, and agents stall
-      on permission prompts.
 - [ ] **Hardcoded credential defaults in the campaign**: `measurement-campaign/src/mutation/
       plcmutation_adapter.py` lines 38–39 contain a default CODESYS user name and password. They are
       not copied into mt4plc. Consider removing them from the campaign repo and changing that
@@ -53,6 +47,8 @@ date, and become an ADR in `docs/adr/` if they shape the architecture.
       at init); conversion time on large projects (SEQUENCE_8 > 3600 s).
 
 ## Decided
+- 2026-12-06: `.env` credentials filled by the author; `.claude/settings.json` applied by the author
+  (allowlist, push/secret deny rules, guard hook).
 - 2026-12-06: reference sources pinned to the current local commits of the old repo and the campaign
   (`docs/reference-pins.md`).
 - 2026-12-06: agents commit locally, as granularly as reasonable; nothing is pushed until the author

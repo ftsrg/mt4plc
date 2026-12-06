@@ -79,8 +79,8 @@ Phase 0 is the only phase not described as code in the plan. It runs in this ord
 
 ## 5. What the author does
 
-- Before phase 0 smoke test S4: fill `.env`.
-- Apply `docs/proposed-claude-settings.json` as `.claude/settings.json`.
+- (done 2026-12-06) `.env` filled.
+- (done 2026-12-06) `.claude/settings.json` applied.
 - After phase 0: open R6 in CODESYS 4.
 - Checkpoints in plan §9.2 (phase 1 matters most), and answers in `TODO.md`.
 - Approve CODESYS batches over several projects (single runs need no approval).
