@@ -1,0 +1,7 @@
+PROGRAM PLC_PRG
+VAR
+	ts_GEN_BIT_Tests : GEN_BIT_Tests;
+END_VAR
+
+coUnit.RUN();
+END_PROGRAM

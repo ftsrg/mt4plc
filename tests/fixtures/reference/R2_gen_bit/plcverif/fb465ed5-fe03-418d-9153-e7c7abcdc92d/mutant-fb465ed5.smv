@@ -1,0 +1,298 @@
+-- Model
+MODULE main
+	VAR
+		loc : {init_pv, end, loop_start, prepare_BoC, l_main_call, callEnd, prepare_EoC, verificationLoop_VerificationLoop_instance_aggr_init, verificationLoop_VerificationLoop_instance_aggr_l7, verificationLoop_VerificationLoop_instance_aggr_l14, verificationLoop_VerificationLoop_instance_aggr_l25, verificationLoop_VerificationLoop_instance_aggr_l26, verificationLoop_VerificationLoop_instance_aggr_l36, verificationLoop_VerificationLoop_instance_aggr_l37, verificationLoop_VerificationLoop_instance_aggr_l51, verificationLoop_VerificationLoop_instance_aggr_l52, verificationLoop_VerificationLoop_instance_aggr_init1, verificationLoop_VerificationLoop_instance_aggr_l71, verificationLoop_VerificationLoop_instance_aggr_l141, verificationLoop_VerificationLoop_instance_aggr_l251, verificationLoop_VerificationLoop_instance_aggr_l261, verificationLoop_VerificationLoop_instance_aggr_l361, verificationLoop_VerificationLoop_instance_aggr_l371, verificationLoop_VerificationLoop_instance_aggr_l511, verificationLoop_VerificationLoop_instance_aggr_l521, x2, x8, x22, x28};
+		instance_IN0 : unsigned word[32];
+		instance_IN1 : unsigned word[32];
+		instance_IN2 : unsigned word[32];
+		instance_IN3 : unsigned word[32];
+		instance_CLK : boolean;
+		instance_STEPS : signed word[16];
+		instance_REP : signed word[16];
+		instance_RST : boolean;
+		instance_outputs_match : boolean; -- frozen
+		instance_original_Q0 : boolean;
+		instance_original_Q1 : boolean;
+		instance_original_Q2 : boolean;
+		instance_original_Q3 : boolean;
+		instance_original_CNT : signed word[16];
+		instance_original_RUN : boolean;
+		instance_original_r0 : unsigned word[32];
+		instance_original_r1 : unsigned word[32];
+		instance_original_r2 : unsigned word[32];
+		instance_original_r3 : unsigned word[32];
+		instance_original_rx : signed word[16];
+		instance_mutant_Q0 : boolean;
+		instance_mutant_Q1 : boolean;
+		instance_mutant_Q2 : boolean;
+		instance_mutant_Q3 : boolean;
+		instance_mutant_CNT : signed word[16];
+		instance_mutant_RUN : boolean;
+		instance_mutant_r0 : unsigned word[32];
+		instance_mutant_r1 : unsigned word[32];
+		instance_mutant_r2 : unsigned word[32];
+		instance_mutant_r3 : unsigned word[32];
+		instance_mutant_rx : signed word[16];
+		EoC : boolean; -- frozen
+		BoC : boolean; -- frozen
+		-- Random vars for nondeterministic INTs
+		__random_instance_IN0 : unsigned word[32];
+		__random_instance_IN1 : unsigned word[32];
+		__random_instance_IN2 : unsigned word[32];
+		__random_instance_IN3 : unsigned word[32];
+		__random_instance_REP : signed word[16];
+		__random_instance_STEPS : signed word[16];
+	
+	ASSIGN
+		-- CFA structure (loc)
+		init(loc) := init_pv;
+		next(loc) := case
+			loc = init_pv & (TRUE) : loop_start;
+			loc = loop_start & (TRUE) : prepare_BoC;
+			loc = prepare_BoC & (TRUE) : l_main_call;
+			loc = callEnd & (TRUE) : prepare_EoC;
+			loc = prepare_EoC & (TRUE) : loop_start;
+			loc = verificationLoop_VerificationLoop_instance_aggr_init & ((((instance_CLK) & (!(instance_RST))) & (instance_original_RUN)) & ((instance_original_CNT) = (instance_STEPS))) : verificationLoop_VerificationLoop_instance_aggr_l7;
+			loc = verificationLoop_VerificationLoop_instance_aggr_init & ((((instance_CLK) & (!(instance_RST))) & (instance_original_RUN)) & (!((instance_original_CNT) = (instance_STEPS)))) : verificationLoop_VerificationLoop_instance_aggr_l7;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l7 & ((instance_original_CNT) = (0sd16_0)) : x2;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l7 & (!((instance_original_CNT) = (0sd16_0))) : x2;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l14 & ((instance_original_CNT) < (instance_STEPS)) : verificationLoop_VerificationLoop_instance_aggr_l25;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l14 & (!((instance_original_CNT) < (instance_STEPS))) : verificationLoop_VerificationLoop_instance_aggr_l25;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l25 & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_l26;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l26 & (((instance_original_CNT) = (instance_STEPS)) & ((instance_REP) != (0sd16_0))) : x8;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l26 & (!(((instance_original_CNT) = (instance_STEPS)) & ((instance_REP) != (0sd16_0)))) : x8;
+			loc = verificationLoop_VerificationLoop_instance_aggr_init & (((instance_CLK) & (!(instance_RST))) & (!(instance_original_RUN))) : verificationLoop_VerificationLoop_instance_aggr_l36;
+			loc = verificationLoop_VerificationLoop_instance_aggr_init & (!((instance_CLK) & (!(instance_RST)))) : verificationLoop_VerificationLoop_instance_aggr_l37;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l37 & (instance_RST) : verificationLoop_VerificationLoop_instance_aggr_l51;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l37 & (!(instance_RST)) : verificationLoop_VerificationLoop_instance_aggr_l51;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l36 & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_l52;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l51 & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_l52;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l52 & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_init1;
+			loc = verificationLoop_VerificationLoop_instance_aggr_init1 & ((((instance_CLK) & (!(instance_RST))) & (instance_mutant_RUN)) & ((instance_mutant_CNT) = (instance_STEPS))) : verificationLoop_VerificationLoop_instance_aggr_l71;
+			loc = verificationLoop_VerificationLoop_instance_aggr_init1 & ((((instance_CLK) & (!(instance_RST))) & (instance_mutant_RUN)) & (!((instance_mutant_CNT) = (instance_STEPS)))) : verificationLoop_VerificationLoop_instance_aggr_l71;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l71 & ((instance_mutant_CNT) = (0sd16_0)) : x22;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l71 & (!((instance_mutant_CNT) = (0sd16_0))) : x22;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l141 & ((instance_mutant_CNT) < (instance_STEPS)) : verificationLoop_VerificationLoop_instance_aggr_l251;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l141 & (!((instance_mutant_CNT) < (instance_STEPS))) : verificationLoop_VerificationLoop_instance_aggr_l251;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l251 & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_l261;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l261 & (((instance_mutant_CNT) = (instance_STEPS)) & ((instance_REP) != (0sd16_0))) : x28;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l261 & (!(((instance_mutant_CNT) = (instance_STEPS)) & ((instance_REP) != (0sd16_0)))) : x28;
+			loc = verificationLoop_VerificationLoop_instance_aggr_init1 & (((instance_CLK) & (!(instance_RST))) & (!(instance_mutant_RUN))) : verificationLoop_VerificationLoop_instance_aggr_l361;
+			loc = verificationLoop_VerificationLoop_instance_aggr_init1 & (!((instance_CLK) & (!(instance_RST)))) : verificationLoop_VerificationLoop_instance_aggr_l371;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l371 & (instance_RST) : verificationLoop_VerificationLoop_instance_aggr_l511;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l371 & (!(instance_RST)) : verificationLoop_VerificationLoop_instance_aggr_l511;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l361 & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_l521;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l511 & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_l521;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l521 & (TRUE) : callEnd;
+			loc = l_main_call & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_init;
+			loc = x2 & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_l14;
+			loc = x8 & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_l36;
+			loc = x22 & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_l141;
+			loc = x28 & (TRUE) : verificationLoop_VerificationLoop_instance_aggr_l361;
+			TRUE: loc;
+		esac;
+		
+		init(instance_IN0) := 0ud32_0;
+		next(instance_IN0) := case
+			loc = loop_start & (TRUE) : __random_instance_IN0; -- Nondeterministic
+			TRUE  : instance_IN0;
+		esac;
+		init(instance_IN1) := 0ud32_0;
+		next(instance_IN1) := case
+			loc = loop_start & (TRUE) : __random_instance_IN1; -- Nondeterministic
+			TRUE  : instance_IN1;
+		esac;
+		init(instance_IN2) := 0ud32_0;
+		next(instance_IN2) := case
+			loc = loop_start & (TRUE) : __random_instance_IN2; -- Nondeterministic
+			TRUE  : instance_IN2;
+		esac;
+		init(instance_IN3) := 0ud32_0;
+		next(instance_IN3) := case
+			loc = loop_start & (TRUE) : __random_instance_IN3; -- Nondeterministic
+			TRUE  : instance_IN3;
+		esac;
+		init(instance_CLK) := FALSE;
+		next(instance_CLK) := case
+			loc = loop_start & (TRUE) : {TRUE, FALSE};
+			TRUE  : instance_CLK;
+		esac;
+		init(instance_STEPS) := 0sd16_0;
+		next(instance_STEPS) := case
+			loc = loop_start & (TRUE) : __random_instance_STEPS; -- Nondeterministic
+			TRUE  : instance_STEPS;
+		esac;
+		init(instance_REP) := 0sd16_0;
+		next(instance_REP) := case
+			loc = loop_start & (TRUE) : __random_instance_REP; -- Nondeterministic
+			TRUE  : instance_REP;
+		esac;
+		init(instance_RST) := FALSE;
+		next(instance_RST) := case
+			loc = loop_start & (TRUE) : {TRUE, FALSE};
+			TRUE  : instance_RST;
+		esac;
+		init(instance_outputs_match) := FALSE;
+		next(instance_outputs_match) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l521 & (TRUE) : ((((((instance_original_Q0) = (instance_mutant_Q0)) & ((instance_original_Q1) = (instance_mutant_Q1))) & ((instance_original_Q2) = (instance_mutant_Q2))) & ((instance_original_Q3) = (instance_mutant_Q3))) & ((instance_original_CNT) = (instance_mutant_CNT))) & ((instance_original_RUN) = (instance_mutant_RUN));
+			TRUE  : instance_outputs_match;
+		esac;
+		init(instance_original_Q0) := FALSE;
+		next(instance_original_Q0) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_init & (!((instance_CLK) & (!(instance_RST)))) : (!(instance_RST)) & (instance_original_Q0);
+			loc = x2 & (TRUE) : (((instance_original_CNT) < (instance_STEPS)) & (((instance_original_r0) & (0ud32_1)) != (0ud32_0))) | ((!((instance_original_CNT) < (instance_STEPS))) & (instance_original_Q0));
+			TRUE  : instance_original_Q0;
+		esac;
+		init(instance_original_Q1) := FALSE;
+		next(instance_original_Q1) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_init & (!((instance_CLK) & (!(instance_RST)))) : (!(instance_RST)) & (instance_original_Q1);
+			loc = x2 & (TRUE) : (((instance_original_CNT) < (instance_STEPS)) & (((instance_original_r1) & (0ud32_1)) != (0ud32_0))) | ((!((instance_original_CNT) < (instance_STEPS))) & (instance_original_Q1));
+			TRUE  : instance_original_Q1;
+		esac;
+		init(instance_original_Q2) := FALSE;
+		next(instance_original_Q2) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_init & (!((instance_CLK) & (!(instance_RST)))) : (!(instance_RST)) & (instance_original_Q2);
+			loc = x2 & (TRUE) : (((instance_original_CNT) < (instance_STEPS)) & (((instance_original_r2) & (0ud32_1)) != (0ud32_0))) | ((!((instance_original_CNT) < (instance_STEPS))) & (instance_original_Q2));
+			TRUE  : instance_original_Q2;
+		esac;
+		init(instance_original_Q3) := FALSE;
+		next(instance_original_Q3) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_init & (!((instance_CLK) & (!(instance_RST)))) : (!(instance_RST)) & (instance_original_Q3);
+			loc = x2 & (TRUE) : (((instance_original_CNT) < (instance_STEPS)) & (((instance_original_r3) & (0ud32_1)) != (0ud32_0))) | ((!((instance_original_CNT) < (instance_STEPS))) & (instance_original_Q3));
+			TRUE  : instance_original_Q3;
+		esac;
+		init(instance_original_CNT) := 0sd16_0;
+		next(instance_original_CNT) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_init & ((((instance_CLK) & (!(instance_RST))) & (instance_original_RUN)) & ((instance_original_CNT) = (instance_STEPS))) : 0sd16_0;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l25 & (TRUE) : (instance_original_CNT) + (0sd16_1);
+			loc = verificationLoop_VerificationLoop_instance_aggr_l37 & (instance_RST) : 0sd16_0;
+			TRUE  : instance_original_CNT;
+		esac;
+		init(instance_original_RUN) := FALSE;
+		next(instance_original_RUN) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_init & (!((instance_CLK) & (!(instance_RST)))) : (!(instance_RST)) & (instance_original_RUN);
+			loc = l_main_call & (TRUE) : (((instance_CLK) & (!(instance_RST))) & (((instance_REP) = (0sd16_0)) | ((instance_original_rx) <= (instance_REP)))) | ((!((instance_CLK) & (!(instance_RST)))) & (instance_original_RUN));
+			loc = x8 & (TRUE) : !(((instance_original_rx) > (instance_REP)) & ((instance_REP) != (0sd16_0)));
+			TRUE  : instance_original_RUN;
+		esac;
+		init(instance_original_r0) := 0ud32_0;
+		next(instance_original_r0) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l7 & ((instance_original_CNT) = (0sd16_0)) : instance_IN0;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l14 & ((instance_original_CNT) < (instance_STEPS)) : (instance_original_r0) / (0ud32_2);
+			loc = verificationLoop_VerificationLoop_instance_aggr_l37 & (instance_RST) : 0ud32_0;
+			TRUE  : instance_original_r0;
+		esac;
+		init(instance_original_r1) := 0ud32_0;
+		next(instance_original_r1) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l7 & ((instance_original_CNT) = (0sd16_0)) : instance_IN1;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l14 & ((instance_original_CNT) < (instance_STEPS)) : (instance_original_r1) / (0ud32_2);
+			loc = verificationLoop_VerificationLoop_instance_aggr_l37 & (instance_RST) : 0ud32_0;
+			TRUE  : instance_original_r1;
+		esac;
+		init(instance_original_r2) := 0ud32_0;
+		next(instance_original_r2) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l7 & ((instance_original_CNT) = (0sd16_0)) : instance_IN2;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l14 & ((instance_original_CNT) < (instance_STEPS)) : (instance_original_r2) / (0ud32_2);
+			loc = verificationLoop_VerificationLoop_instance_aggr_l37 & (instance_RST) : 0ud32_0;
+			TRUE  : instance_original_r2;
+		esac;
+		init(instance_original_r3) := 0ud32_0;
+		next(instance_original_r3) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l7 & ((instance_original_CNT) = (0sd16_0)) : instance_IN3;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l14 & ((instance_original_CNT) < (instance_STEPS)) : (instance_original_r3) / (0ud32_2);
+			loc = verificationLoop_VerificationLoop_instance_aggr_l37 & (instance_RST) : 0ud32_0;
+			TRUE  : instance_original_r3;
+		esac;
+		init(instance_original_rx) := 0sd16_0;
+		next(instance_original_rx) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l26 & (((instance_original_CNT) = (instance_STEPS)) & ((instance_REP) != (0sd16_0))) : (instance_original_rx) + (0sd16_1);
+			loc = verificationLoop_VerificationLoop_instance_aggr_l37 & (instance_RST) : 0sd16_1;
+			TRUE  : instance_original_rx;
+		esac;
+		init(instance_mutant_Q0) := FALSE;
+		next(instance_mutant_Q0) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_init1 & (!((instance_CLK) & (!(instance_RST)))) : (!(instance_RST)) & (instance_mutant_Q0);
+			loc = x22 & (TRUE) : (((instance_mutant_CNT) < (instance_STEPS)) & (((instance_mutant_r0) & (0ud32_1)) != (0ud32_0))) | ((!((instance_mutant_CNT) < (instance_STEPS))) & (instance_mutant_Q0));
+			TRUE  : instance_mutant_Q0;
+		esac;
+		init(instance_mutant_Q1) := FALSE;
+		next(instance_mutant_Q1) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_init1 & (!((instance_CLK) & (!(instance_RST)))) : (!(instance_RST)) & (instance_mutant_Q1);
+			loc = x22 & (TRUE) : (((instance_mutant_CNT) < (instance_STEPS)) & (((instance_mutant_r1) & (0ud32_1)) != (0ud32_0))) | ((!((instance_mutant_CNT) < (instance_STEPS))) & (instance_mutant_Q1));
+			TRUE  : instance_mutant_Q1;
+		esac;
+		init(instance_mutant_Q2) := FALSE;
+		next(instance_mutant_Q2) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_init1 & (!((instance_CLK) & (!(instance_RST)))) : (!(instance_RST)) & (instance_mutant_Q2);
+			loc = x22 & (TRUE) : (((instance_mutant_CNT) < (instance_STEPS)) & (((instance_mutant_r2) & (0ud32_1)) != (0ud32_0))) | ((!((instance_mutant_CNT) < (instance_STEPS))) & (instance_mutant_Q2));
+			TRUE  : instance_mutant_Q2;
+		esac;
+		init(instance_mutant_Q3) := FALSE;
+		next(instance_mutant_Q3) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_init1 & (!((instance_CLK) & (!(instance_RST)))) : (!(instance_RST)) & (instance_mutant_Q3);
+			loc = x22 & (TRUE) : (((instance_mutant_CNT) < (instance_STEPS)) & (((instance_mutant_r3) & (0ud32_1)) != (0ud32_0))) | ((!((instance_mutant_CNT) < (instance_STEPS))) & (instance_mutant_Q3));
+			TRUE  : instance_mutant_Q3;
+		esac;
+		init(instance_mutant_CNT) := 0sd16_0;
+		next(instance_mutant_CNT) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_init1 & ((((instance_CLK) & (!(instance_RST))) & (instance_mutant_RUN)) & ((instance_mutant_CNT) = (instance_STEPS))) : 0sd16_0;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l251 & (TRUE) : (instance_mutant_CNT) + (0sd16_1);
+			loc = verificationLoop_VerificationLoop_instance_aggr_l371 & (instance_RST) : 0sd16_0;
+			TRUE  : instance_mutant_CNT;
+		esac;
+		init(instance_mutant_RUN) := FALSE;
+		next(instance_mutant_RUN) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l52 & (TRUE) : (((instance_CLK) & (!(instance_RST))) & (((instance_REP) = (0sd16_0))  xor  ((instance_mutant_rx) <= (instance_REP)))) | ((!((instance_CLK) & (!(instance_RST)))) & (instance_mutant_RUN));
+			loc = verificationLoop_VerificationLoop_instance_aggr_init1 & (!((instance_CLK) & (!(instance_RST)))) : (!(instance_RST)) & (instance_mutant_RUN);
+			loc = x28 & (TRUE) : !(((instance_mutant_rx) > (instance_REP)) & ((instance_REP) != (0sd16_0)));
+			TRUE  : instance_mutant_RUN;
+		esac;
+		init(instance_mutant_r0) := 0ud32_0;
+		next(instance_mutant_r0) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l71 & ((instance_mutant_CNT) = (0sd16_0)) : instance_IN0;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l141 & ((instance_mutant_CNT) < (instance_STEPS)) : (instance_mutant_r0) / (0ud32_2);
+			loc = verificationLoop_VerificationLoop_instance_aggr_l371 & (instance_RST) : 0ud32_0;
+			TRUE  : instance_mutant_r0;
+		esac;
+		init(instance_mutant_r1) := 0ud32_0;
+		next(instance_mutant_r1) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l71 & ((instance_mutant_CNT) = (0sd16_0)) : instance_IN1;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l141 & ((instance_mutant_CNT) < (instance_STEPS)) : (instance_mutant_r1) / (0ud32_2);
+			loc = verificationLoop_VerificationLoop_instance_aggr_l371 & (instance_RST) : 0ud32_0;
+			TRUE  : instance_mutant_r1;
+		esac;
+		init(instance_mutant_r2) := 0ud32_0;
+		next(instance_mutant_r2) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l71 & ((instance_mutant_CNT) = (0sd16_0)) : instance_IN2;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l141 & ((instance_mutant_CNT) < (instance_STEPS)) : (instance_mutant_r2) / (0ud32_2);
+			loc = verificationLoop_VerificationLoop_instance_aggr_l371 & (instance_RST) : 0ud32_0;
+			TRUE  : instance_mutant_r2;
+		esac;
+		init(instance_mutant_r3) := 0ud32_0;
+		next(instance_mutant_r3) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l71 & ((instance_mutant_CNT) = (0sd16_0)) : instance_IN3;
+			loc = verificationLoop_VerificationLoop_instance_aggr_l141 & ((instance_mutant_CNT) < (instance_STEPS)) : (instance_mutant_r3) / (0ud32_2);
+			loc = verificationLoop_VerificationLoop_instance_aggr_l371 & (instance_RST) : 0ud32_0;
+			TRUE  : instance_mutant_r3;
+		esac;
+		init(instance_mutant_rx) := 0sd16_0;
+		next(instance_mutant_rx) := case
+			loc = verificationLoop_VerificationLoop_instance_aggr_l261 & (((instance_mutant_CNT) = (instance_STEPS)) & ((instance_REP) != (0sd16_0))) : (instance_mutant_rx) + (0sd16_1);
+			loc = verificationLoop_VerificationLoop_instance_aggr_l371 & (instance_RST) : 0sd16_1;
+			TRUE  : instance_mutant_rx;
+		esac;
+		init(EoC) := FALSE;
+		next(EoC) := case
+			loc = callEnd & (TRUE) : TRUE;
+			loc = prepare_EoC & (TRUE) : FALSE;
+			TRUE  : EoC;
+		esac;
+		init(BoC) := FALSE;
+		next(BoC) := case
+			loc = loop_start & (TRUE) : TRUE;
+			loc = prepare_BoC & (TRUE) : FALSE;
+			TRUE  : BoC;
+		esac;
+
+-- Requirement
+CTLSPEC AG((EoC) -> (instance_outputs_match));
