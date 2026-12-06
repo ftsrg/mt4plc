@@ -1,0 +1,11 @@
+# LF everywhere, on Windows and in the WSL mutation clone alike (shell scripts break with CRLF in WSL).
+* text=auto eol=lf
+
+# Fixtures are stored and checked out byte-for-byte as copied from their sources
+# (CODESYS 4 sources use LF; source hashes and positions must not depend on git's conversion).
+tests/fixtures/** -text
+
+# Windows-only scripts keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
