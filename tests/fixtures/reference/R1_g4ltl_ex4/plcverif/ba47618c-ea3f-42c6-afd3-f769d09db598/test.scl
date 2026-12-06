@@ -1,0 +1,25 @@
+FUNCTION_BLOCK aggr
+VAR_INPUT
+  x0 : BOOL;
+  x1 : BOOL;
+  x2 : BOOL;
+  x3 : BOOL;
+END_VAR
+VAR_OUTPUT
+  outputs_match : BOOL;
+END_VAR
+VAR
+  original : G4LTL_Example_IndustrialAutomation_Example4;
+  mutant : G4LTL_Example_IndustrialAutomation_Example4_Mut_ba47618c_ea3f_42c6_afd3_f769d09db598;
+  y0_o, y0_m : BOOL;
+  y1_o, y1_m : BOOL;
+END_VAR
+BEGIN
+  original(x0 := x0, x1 := x1, x2 := x2, x3 := x3);
+  y0_o := original.y0;
+  y1_o := original.y1;
+  mutant(x0 := x0, x1 := x1, x2 := x2, x3 := x3);
+  y0_m := mutant.y0;
+  y1_m := mutant.y1;
+  outputs_match := (y0_o = y0_m) AND (y1_o = y1_m);
+END_FUNCTION_BLOCK

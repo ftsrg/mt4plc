@@ -1,0 +1,41 @@
+FUNCTION_BLOCK aggr
+VAR_INPUT
+  IN0 : DWORD;
+  IN1 : DWORD;
+  IN2 : DWORD;
+  IN3 : DWORD;
+  CLK : BOOL;
+  STEPS : INT;
+  REP : INT;
+  RST : BOOL;
+END_VAR
+VAR_OUTPUT
+  outputs_match : BOOL;
+END_VAR
+VAR
+  original : GEN_BIT;
+  mutant : GEN_BIT_Mut_fb465ed5_fe03_418d_9153_e7c7abcdc92d;
+  Q0_o, Q0_m : BOOL;
+  Q1_o, Q1_m : BOOL;
+  Q2_o, Q2_m : BOOL;
+  Q3_o, Q3_m : BOOL;
+  CNT_o, CNT_m : INT;
+  RUN_o, RUN_m : BOOL;
+END_VAR
+BEGIN
+  original(IN0 := IN0, IN1 := IN1, IN2 := IN2, IN3 := IN3, CLK := CLK, STEPS := STEPS, REP := REP, RST := RST);
+  Q0_o := original.Q0;
+  Q1_o := original.Q1;
+  Q2_o := original.Q2;
+  Q3_o := original.Q3;
+  CNT_o := original.CNT;
+  RUN_o := original.RUN;
+  mutant(IN0 := IN0, IN1 := IN1, IN2 := IN2, IN3 := IN3, CLK := CLK, STEPS := STEPS, REP := REP, RST := RST);
+  Q0_m := mutant.Q0;
+  Q1_m := mutant.Q1;
+  Q2_m := mutant.Q2;
+  Q3_m := mutant.Q3;
+  CNT_m := mutant.CNT;
+  RUN_m := mutant.RUN;
+  outputs_match := (Q0_o = Q0_m) AND (Q1_o = Q1_m) AND (Q2_o = Q2_m) AND (Q3_o = Q3_m) AND (CNT_o = CNT_m) AND (RUN_o = RUN_m);
+END_FUNCTION_BLOCK

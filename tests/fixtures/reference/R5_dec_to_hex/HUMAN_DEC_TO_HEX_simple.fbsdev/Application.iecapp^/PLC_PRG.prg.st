@@ -1,0 +1,7 @@
+PROGRAM PLC_PRG
+VAR
+	ts_DEC_TO_HEX_Tests : DEC_TO_HEX_Tests;
+END_VAR
+
+coUnit.RUN();
+END_PROGRAM

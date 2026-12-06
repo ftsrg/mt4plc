@@ -1,0 +1,14 @@
+{UnaryCtlExpression operator=AG}
+ ├──operand: 
+ │  {BinaryLogicExpression operator=IMPLIES}
+ │   ├──leftOperand: 
+ │   │  {FieldRef frozen=false field:EoC}
+ │   │   └──prefix: <null>
+ │   └──rightOperand: 
+ │      {FieldRef frozen=false field:outputs_match}
+ │       └──prefix: 
+ │          {FieldRef frozen=false field:instance}
+ │           └──prefix: <null>
+ └──type: 
+    {TemporalBoolType}
+

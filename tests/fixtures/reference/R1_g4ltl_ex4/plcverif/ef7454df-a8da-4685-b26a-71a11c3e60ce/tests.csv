@@ -1,0 +1,12 @@
+mutant-ef7454df,state0,i,sut.x0,TRUE
+mutant-ef7454df,state0,i,sut.x1,FALSE
+mutant-ef7454df,state0,i,sut.x2,FALSE
+mutant-ef7454df,state0,i,sut.x3,FALSE
+mutant-ef7454df,state0,o,sut.y0,TRUE
+mutant-ef7454df,state0,o,sut.y1,TRUE
+mutant-ef7454df,state1,i,sut.x0,TRUE
+mutant-ef7454df,state1,i,sut.x1,TRUE
+mutant-ef7454df,state1,i,sut.x2,FALSE
+mutant-ef7454df,state1,i,sut.x3,TRUE
+mutant-ef7454df,state1,o,sut.y0,FALSE
+mutant-ef7454df,state1,o,sut.y1,FALSE
