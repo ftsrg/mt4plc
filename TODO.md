@@ -7,44 +7,82 @@ date, and become an ADR in `docs/adr/` if they shape the architecture.
 
 ## Open
 
+### Questions for the author (phase 0)
+- [ ] **Methods and properties in the CoUnit harness** (R6 report, Q1). Plan §5.0 says the harness
+      supports METHODs and PROPERTYs, but the old CODESYS 4 path does not: candidates are found only in
+      top-level POU sources, and the generated interface/wrapper/mutant copies carry only inputs,
+      outputs, `Call` and `FB_Init`. A test FB that calls `sut.Open(...)` or reads `sut.IsOpen` would not
+      compile in the generated harness. Options: (a) extend the copied harness to carry user methods
+      and properties and to mutate inside them (a change beyond §9.0, like the multi-target extension);
+      (b) leave them out of release 1 and refuse or skip them. R6's method/property entries in
+      `expected.toml` are `provisional` until this is answered.
+- [ ] **Helper mutants reached only through direct calls** (R6 report, Q7). A mutant copy of a helper
+      (e.g. `Fn_Clamp`) is called only where the wrapped FB calls it directly. An FB instance inside the
+      FB under test (here `FB_Pump`'s `FB_Valve`) still calls the original helper. Options: (a) document
+      it as a known release 1 limitation (R6 is designed not to depend on it); (b) extend the harness so
+      every call reaches the mutant.
+- [ ] **Personal paths in recorded tool outputs** (fixtures report, Q1). 187 PLCverif files and the
+      campaign `latest.json` files contain absolute `<USERPROFILE>\...` paths. They are not in the repo
+      yet; the §6.1 tool-boundary tests need some of them. Options: (a) copy with the user-specific
+      prefix replaced by a placeholder, mechanically and documented; (b) copy as is (private repo) and
+      scrub before the first push; (c) re-record them in phase 5.
+- [ ] **R3's 10 `source_generation_error` results** (fixtures report, Q6) are not PLCverif failures:
+      they come from an old-tool bug (`Codesys4MutationError: Mutation token mismatch in DELAY at
+      22:23`). Plan §5.0/phase 5 expect "R3 shows the error classes". Options: (a) the rewrite must not
+      reproduce the bug; R3's expectation for those helper mutants is re-derived in phase 5, and only
+      the 3 `parse_error`s remain as R3's error-class example; (b) keep the 10 as expected.
+
 ### Author actions
 - [ ] **Hardcoded credential defaults in the campaign**: `measurement-campaign/src/mutation/
       plcmutation_adapter.py` lines 38–39 contain a default CODESYS user name and password. They are
       not copied into mt4plc. Consider removing them from the campaign repo and changing that
       password if it is used anywhere else.
-- [ ] **Open R6 once in CODESYS 4** when the phase 0 agent has built it: does it compile, and does
-      `TS_Valve` / `TS_Pump` pass?
-- [ ] **Branch name**: the repo starts on `master`. Rename to `main` before the first push? (Recommend
-      yes; cheap now, before worktrees and branches exist.)
-- [ ] **Killing CODESYS processes** (phase 0 smoke report): the campaign's
-      `restart_codesys_control_service` first runs `taskkill /F /IM CODESYS.exe`, which also kills any
-      CODESYS window you have open and any other session's run. Copy-first (§9.0) would keep it as is.
-      Recommendation: change it to kill only the process mt4plc started (as the old `_run_script`
-      already does). This is a change beyond §9.0's allowed list, so it needs your approval.
-- [ ] **Windows long paths** are off (`LongPathsEnabled = 0`). The smoke tests hit MAX_PATH when
-      copying R1 into `%TEMP%`. mt4plc will handle it either way (`\\?\` prefixes, short work roots;
-      `core.longpaths` is on for this repo). Enabling it system-wide (admin, one registry value) removes
-      a class of failures in tools that do not use `\\?\`. Recommendation: enable it.
+- [ ] **Open R6 once in CODESYS 4** (`tests/fixtures/reference/R6_handmade/R6_handmade.fbsdev`): does it
+      compile, and do `TS_Valve` / `TS_Pump` pass? Their verdicts in `expected.toml` were worked out by
+      hand. (c4-cli builds it with 0 errors, 0 warnings.)
+- [ ] **Review the detect-secrets change**: `Libraries.lock.json` files are now excluded from scanning
+      (`tools/regen_secrets_baseline.sh`) instead of allowlisting ~190 sha384 library checksums in the
+      baseline. It is a gate change, so it needs your OK (§9.2).
 
-### From phase 0 (provisional, decided by the orchestrator; confirm or override)
-- [ ] `provisional` **Tool versions in the check record**: c4-cli has no single product version
-      (`version --verbose` lists 27 components). Record the compiler component (3.5.22.30 today) plus a
-      hash of the full component table.
-- [ ] `provisional` **PLC login proof**: phase 0 proved a device-level login with the `.env`
-      credentials (S4). The application-level login is proven by phase 4's `check` on R1; no separate
-      smoke test.
-- [ ] **3.5 project for R1–R5**: none exists; it is produced by the conversion (§3.3 `check` step 2).
-      Phase 4 must confirm whether the copied materializer needs a base/template 3.5 project (S4 had
-      to use an old campaign `.project`). If it does, that template becomes a fixture: question for the
-      author then.
-- [ ] **Start-up overhead**: about 20 s per c4-cli call and 20–30 s per CODESYS 3.5 start. Phase 4 timings
-      will show its share; a persistent session (c4-cli lists a JsonRpcService component) is a later
-      optimisation, not release 1.
-- Phase 4 notes from the smoke tests: `projects.primary` was `None` despite `--project=`
-  (`projects.open(path, None, True)` was needed); `project.find("Device")` found nothing (recursive
-  `get_children` filtered by `is_device` worked); systray `start:` returns rc=1 even on success, so
-  success is judged by polling the service state; mutmut 3.10 renamed `paths_to_mutate`/`tests_dir` to
-  `source_paths`/`pytest_add_cli_args_test_selection`.
+### Provisional (decided by the orchestrator; confirm or override)
+- [ ] **Tool versions in the check record**: c4-cli has no single product version (`version --verbose`
+      lists 27 components). Record the compiler component (3.5.22.30 today) plus a hash of the table.
+- [ ] **PLC login proof**: phase 0 proved a device-level login with the `.env` credentials (S4). The
+      application-level login is proven by phase 4's `check` on R1; no separate smoke test.
+- [ ] **Fixture contents**: fixtures keep `Devices/.devDesc-cache` (c4-cli needs it; no command
+      regenerates it) and leave out `.library-cache` (`c4-cli library restore` fills it in the working
+      copy), `.bootapp`, `.intermediate` and `Communication.settings.json` (it holds the host node name and
+      user name). All six build with c4-cli. R6 now has CRLF sources and the cache, like R1–R5.
+- [ ] **Line endings**: CODESYS 4 writes CRLF. Fixtures are byte-exact (`-text`). Positions are 1-based
+      line and character column, not counting CR; phase 2's contract tests include CRLF files.
+- [ ] **`expected.toml` format**: two provisional dialects (R1–R5 from `gen_expected.py`, R6 by hand
+      with `child`/`accessor` for method/property locations). Phase 2 unifies them into one schema.
+- [ ] **R4/R5 exclusions are position-based** in `expected.toml`; the campaign's UUIDs cannot be
+      reproduced by the rewrite's deterministic ids.
+- [ ] **R1's "formal stage 100 %" (65 killed, 16 equivalent)** is derived (26 dead + 39 counterexample
+      kills), not a DB row; `expected.toml` marks it DERIVED.
+- [ ] **R2 `_simple` (29 mutants, `skip_division_mod = false`)** exists only as DB counts; the check runs
+      on the R2 fixture with the flag off.
+- [ ] **R4 compile-error logs** come from sibling pairs (`HUMAN_GEN_SIN_enhanced_pruned`, `..._gpt4_simple_
+      pruned`) and R6's recorded TIME diagnostic; good enough for the error-classification tests.
+- [ ] **`--mutant` without `--target`**: all targets that own the mutant's POU evaluate it (§3.3a: no
+      filter selects everything).
+- Phase 4 to-dos: record R5's hang and one non-hang runtime fault (single runs); check whether the
+  conversion or the login needs `Communication.settings.json`; confirm whether the materializer needs
+  a base 3.5 project (S4 had to use an old campaign `.project`); smoke-test notes: `projects.primary`
+  was `None` despite `--project=` (`projects.open(path, None, True)` needed), `project.find("Device")`
+  found nothing (recursive `get_children` + `is_device` worked), systray `start:` returns rc=1 on
+  success (poll the state), c4-cli reports positions as (line 1-based, column 0-based, length).
+- Phase 1 to-do: mutmut 3.10 renamed `paths_to_mutate`/`tests_dir` to `source_paths`/
+  `pytest_add_cli_args_test_selection`.
+- Later: about 20 s start-up per c4-cli call and 20–30 s per CODESYS 3.5 start; a persistent session
+  (c4-cli lists a JsonRpcService component) is an optimisation after release 1.
+
+### Plan errata found in phase 0 (the plan itself stays unchanged)
+- §5.0 says R5's 8 exclusions are in `manual_exclusions.jsonl`; for `HUMAN_DEC_TO_HEX_simple` they are only
+  in `campaign.db` (`status = excluded`). R5's `expected.toml` carries them.
+- §5.0 says the CoUnit harness supports methods and properties; the old code does not (see the first
+  question above).
 
 ### From the plan (§9.4)
 - [ ] **Licence of mt4plc itself**: TBD (author). Needed before the repo is pushed to the research
@@ -57,9 +95,6 @@ date, and become an ADR in `docs/adr/` if they shape the architecture.
 - [ ] **Org repo visibility** (private or public): decides whether the fixture licences matter.
 - [ ] **CI**: GitHub Actions on Linux calling `nox -s tests` / `nox -s gates`. Open: whether CODESYS
       integration tests ever run in CI (Windows runner, licences, credentials from CI secrets).
-- [ ] **c4-ws layout** of the reference pairs: the five directories exist (see
-      `docs/reference-pins.md`). Still to confirm: the `.fbsdev` location inside each, the test FB
-      names, and where the PLCverif outputs are stored (phase 0 agent).
 - [ ] **Release 2 (MatIEC)**: config and validation rules for user-written test FBs (one or several,
       naming, how they are invoked); MatIEC version and build on WSL; the harness design (one build per
       mutant?); gcov in or out.
@@ -76,6 +111,11 @@ date, and become an ADR in `docs/adr/` if they shape the architecture.
       at init); conversion time on large projects (SEQUENCE_8 > 3600 s).
 
 ## Decided
+- 2026-12-07: kill only the CODESYS process mt4plc started, not `taskkill /IM CODESYS.exe` (an approved
+  change to the copied virtual-PLC code, beyond §9.0).
+- 2026-12-07: Windows long paths stay off; mt4plc uses `\\?\` prefixes and short work roots.
+- 2026-12-07: branch renamed `master` -> `main`.
+- 2026-12-07: c4-ws layout confirmed by the phase 0 fixtures agent (see each fixture's `SOURCE.md`).
 - 2026-12-06: `.env` credentials filled by the author; `.claude/settings.json` applied by the author
   (allowlist, push/secret deny rules, guard hook).
 - 2026-12-06: reference sources pinned to the current local commits of the old repo and the campaign
