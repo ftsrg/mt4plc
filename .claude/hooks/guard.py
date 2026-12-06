@@ -110,7 +110,7 @@ def main() -> None:
         for t in texts:
             n = norm(t)
             if any(s.replace("\\", "/").lower() in n for s in OLD_SOURCES):
-                block("Clean-room tester: the old repo and campaign code are off limits (plan §6.0).")
+                block("Clean-room tester: the old repo and campaign code are off limits (plan section 6.0).")
             for g in forbidden:
                 if fnmatch.fnmatch(n, g) or fnmatch.fnmatch(n, "*/" + g) or g in n:
                     block(
