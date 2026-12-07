@@ -44,7 +44,8 @@ def mutant_id(
     ref: SourceRef, line: int, col: int, operator: str, original: str, replacement: str
 ) -> str:
     key = identity_key(ref, line, col, operator, original, replacement)
-    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()  # pragma: no mutate - "UTF-8" is utf-8
+    data = key.encode("utf-8")  # pragma: no mutate - "UTF-8" is utf-8
+    digest = hashlib.sha256(data).hexdigest()
     return ID_PREFIX + digest[:ID_HEX_DIGITS]
 
 
