@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import sys
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -54,6 +55,75 @@ def test_a_comment_that_starts_before_the_body_is_still_a_comment() -> None:
     text = "VAR x : INT; END_VAR (* note\n< not an operator *) y := a - b;\n"
     body = (Span(Position(2, 1), Position(3, 1)),)
     assert find_candidates(text, body, OPS) == (Candidate("-", 2, 29),)
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        r"VAR sPath : STRING := 'C:\data\log.csv'; END_VAR",  # no backslash escapes
+        "VAR s : STRING := 'it$'s'; END_VAR",  # $' is a quote inside the string
+        'VAR w : WSTRING := "it\'s"; END_VAR',  # a quote inside a WSTRING
+    ],
+)
+def test_strings_in_the_declarations_do_not_hide_body_operators(declaration: str) -> None:
+    text = f"FUNCTION_BLOCK F\n{declaration}\ny := a + b;\nz := 'x';\nEND_FUNCTION_BLOCK\n"
+    body = (Span(Position(3, 1), Position(5, 1)),)
+    assert find_candidates(text, body, OPS) == (Candidate("+", 3, 8),)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("{attribute 'x'} a := b + c;", Candidate("+", 1, 24)),
+        ("{attribute 'a < b'} x := y * 2;", Candidate("*", 1, 28)),  # nothing inside a pragma
+        ("{warning\n'x'}\ny := a - 1;", Candidate("-", 3, 8)),  # a pragma over two lines
+    ],
+)
+def test_a_pragma_hides_only_itself(text: str, expected: Candidate) -> None:
+    assert find_candidates(text, _all(text), OPS) == (expected,)
+
+
+@pytest.mark.parametrize(
+    ("word", "plus", "minus"),
+    [
+        ("TITLE", 13, 21),
+        ("VERSION", 15, 25),
+        ("FAMILY", 14, 23),
+        ("AUTHOR", 14, 23),
+        ("NAME", 12, 19),
+        ("NON_RETAIN", 18, 31),
+        ("UNLINKED", 16, 27),
+    ],
+)
+def test_the_old_scl_header_words_are_identifiers(word: str, plus: int, minus: int) -> None:
+    text = f"a := {word}1 + {word} - 2;"  # a name starting with the word, then the word itself
+    assert find_candidates(text, _all(text), OPS) == (
+        Candidate("+", 1, plus),
+        Candidate("-", 1, minus),
+    )
+
+
+def test_an_output_assignment_is_one_token_and_not_an_operator() -> None:
+    text = "f(Q => q, R := a > b);"
+    assert "=>" in [t.text for t in lex(text)]
+    assert find_candidates(text, _all(text), OPS) == (Candidate(">", 1, 18),)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (r"s := 'C:\data\log.csv'; y := a + b;", Candidate("+", 1, 32)),
+        (r"s := 'end\'; y := b - c;", Candidate("-", 1, 21)),  # a backslash escapes nothing
+        ("s := 'it$'s'; y := a + b;", Candidate("+", 1, 22)),
+        ("s := '$$'; c := 'a$Nb'; d := a < b;", Candidate("<", 1, 32)),
+        ("s := 'a + b$'c - d'; e := f * g;", Candidate("*", 1, 29)),  # operators in a string
+        ('w := "it\'s $"q$" + x"; e := f - g;', Candidate("-", 1, 31)),  # $" in a WSTRING
+        ('w := WSTRING#"a\'b"; e := f - g;', Candidate("-", 1, 28)),
+        ("s := 'abc\ny := a + b; // '", Candidate("+", 2, 8)),  # a string ends at the line
+    ],
+)
+def test_strings_follow_iec_rules(text: str, expected: Candidate) -> None:
+    assert find_candidates(text, _all(text), OPS) == (expected,)
 
 
 def test_only_the_requested_operator_texts() -> None:
@@ -125,6 +195,7 @@ _PIECES = st.sampled_from(
         "a", "b1", "16#FF", "1.5", "T#5MS", "'s+t'", ":=", ";", "(", ")", ",", "[", "]", ".",
         "IF", "THEN", "ELSE", "END_IF", "FOR", "TO", "DO", "END_FOR", "CASE", "OF", ":",
         "(* x - y *)", "// p * q\n", "\n", "\r\n",
+        "{p + q}", '"w-x"', "'$'-'", "=>",
         *sorted(OPS), "mod", "and", "**", "DIV", "&",
     ]
 )  # fmt: skip
