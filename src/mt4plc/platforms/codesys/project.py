@@ -22,7 +22,7 @@ Layout (as found in the reference projects R1-R6, plan §5.0)::
 * The source hash covers every file of the project except caches and build output: folders whose
   name starts with ``.`` (``.library-cache``, ``.compileContexts``, ``.bootapp``, ...) and the
   ``*.opt`` / ``*.precompilecache`` / ``*.compileinfo`` / ``*.bootinfo*`` files (provisional, see
-  TODO.md "CODESYS source hash").
+  TODO.md "CODESYS source hash scope").
 * The working copy copies the project without build output (``.bootapp``, ``.intermediate``,
   ``.compileContexts``) and the files above.
 

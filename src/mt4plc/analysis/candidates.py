@@ -13,7 +13,8 @@ node; a token that no statement can start with ends one parse, is kept as a one-
 own, and parsing goes on after it. So every token of the body is a terminal of exactly one tree,
 and the candidates are the same operators, at the same positions, that the old tool found by
 walking its parse trees. What a terminal means in a broken tree (a binary or a unary minus, for
-example) is not reliable, so it is not used: see ``TODO.md``, "Grammar gaps".
+example) is not reliable, so it is not used: see ``TODO.md``, "Unary + / - are AOR candidates"
+and "Grammar: the OTHER rule hides operators" (a pragma or a NAME... word hides the rest of a line).
 """
 
 from __future__ import annotations
