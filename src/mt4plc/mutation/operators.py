@@ -1,8 +1,16 @@
-"""Mutation operators: a plain registry, no singletons (plan §4).
+"""Mutation operators: a plain registry, no singletons (plan §4, "keep the operator sets").
 
-*Provisional (phase 1).* The replacement tables are the binary-operator tables of the old tool's
-operator sets (``mutator/operators/*`` at the pinned commit); the unary ``NOT`` removal is left to
-phase 2, which owns the operator sets.
+The tables are the old tool's operator sets at the pinned commit (``mutator/operators/``
+``arithmetic.py``, ``relational.py`` and ``logical.py`` of ``plcmutation`` 89cd961), with their
+replacement order:
+
+* AOR: ``+ - * / MOD``, each replaced by the other four;
+* ROR: ``>`` and ``<`` by ``>=`` and ``<=``; ``>=`` and ``<=`` by ``>`` and ``<``; ``=`` and ``<>``
+  by each other;
+* LCR: ``AND``, ``OR``, ``XOR``, each by the other two, and the unary ``NOT`` removed (replacement
+  ``""``).
+
+Operator texts are compared in upper case, as the old tool did (ST keywords are case-insensitive).
 """
 
 from __future__ import annotations
@@ -36,11 +44,17 @@ LCR: Final[Table] = MappingProxyType(
         "AND": ("OR", "XOR"),
         "OR": ("AND", "XOR"),
         "XOR": ("AND", "OR"),
+        "NOT": ("",),
     }
 )
 
 OPERATORS: Final[MappingProxyType[str, Table]] = MappingProxyType(
     {"AOR": AOR, "ROR": ROR, "LCR": LCR}
+)
+
+# Every operator text some operator mutates: what the candidate finder looks for.
+OPERATOR_TEXTS: Final[frozenset[str]] = frozenset(
+    text for table in OPERATORS.values() for text in table
 )
 
 

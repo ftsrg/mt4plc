@@ -2,9 +2,9 @@
 
 * Rule 2: every named object (``fb``, ``mutate_helpers``, ``test``) exists exactly once;
   lookup is case-insensitive and ambiguity is refused (``Project.resolve``).
-* Rule 3, platform-neutral part: ``fb`` and ``test`` are function blocks. The ``codesys``-specific
-  part (``test`` extends ``FB_TestSuite`` and declares exactly one instance of ``fb``) needs the
-  CODESYS project reader and arrives in phase 2.
+* Rule 3, platform-neutral part: ``fb`` and ``test`` are function blocks. The platform's own part
+  is ``Platform.validate_target``, run for every target after the neutral rules (on ``codesys``:
+  ``test`` extends ``FB_TestSuite`` and declares exactly one instance of ``fb``).
 * Rule 6: a ``VAR_IN_OUT`` in ``fb`` is reported as unsupported.
 """
 
@@ -48,3 +48,4 @@ def validate_objects(config: Config, project: Project) -> None:
             kind = project.interface(test).kind
             if kind is not PouKind.FUNCTION_BLOCK:
                 raise ConfigError(f"test {target.test} is a {kind}, not a FUNCTION_BLOCK")
+        config.platform.validate_target(project, target)

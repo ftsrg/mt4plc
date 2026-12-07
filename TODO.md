@@ -14,23 +14,33 @@ Phase 1 follow-ups (done 2026-12-07, merged; see phase-1 report "Follow-ups afte
 - [x] **Scripted UTF-8/LF check**: a test that runs the fake pipeline and asserts that every text file
       mt4plc wrote is valid UTF-8 without CR (author: checked by script, not by hand).
 
-Phase 2:
-- [ ] **Mutation candidates come from the ANTLR parse tree** (plan §2.1, §4). Phase 1's lexer-token
-      shortcut is replaced, or shown to give the same candidates on R1–R6 with an explanation.
-- [ ] **Operator tables equal the old tool's sets** (§4); checked against R2's two counts (25 with
-      `skip_division_mod = true`, 29 with `false`) and R6's hand list.
-- [ ] Config rule 3's CODESYS part (`test` extends `FB_TestSuite`, exactly one `fb` instance).
-- [ ] **Mutants carry the hash of their whole source file** (author): each mutant record stores the
-      hash of the file it was generated from. When that file's current hash differs, the mutant's
-      location is re-checked (regenerated from the current source; `obsolete` if it is not
-      reproduced). Mutant ids do not include the hash, so verdicts carry over when the mutant is
-      reproduced.
-- [ ] **Campaign UUIDs mapped to mutants** (author): for R1–R5, map each campaign mutant UUID to its
-      location, operator, original and replacement from `latest.json` and the campaign's mutant data,
-      and record the UUID next to each `excluded_list` entry. Phase 2's mutant-count comparison uses the
-      map. Replaces the provisional "R4/R5 exclusions are position-based".
-- [ ] One `expected.toml` schema for R1–R6 (phase 0 left two dialects); contract tests include CRLF
-      files (positions: 1-based line and column, CR not counted).
+Phase 2 (done on branch `phase-2-core`, see `docs/phase-reports/phase-2.md`):
+- [x] **Mutation candidates come from the ANTLR parse tree** (plan §2.1, §4): `analysis/candidates.py`
+      replaces the lexer-token shortcut.
+- [x] **Operator tables equal the old tool's sets** (§4), with `NOT` removal; R2 25/29 and R6 29/33 hold.
+- [x] Config rule 3's CODESYS part (`test` extends `FB_TestSuite`, exactly one `fb` instance).
+- [x] **Mutants carry the hash of their whole source file** (`Mutant.file_hash`, session
+      `mt4plc.session/1` with a required `file_hash`).
+- [x] **Campaign UUIDs mapped to mutants**: `expected.toml` `[[mutant]]` and `[[excluded]]` carry the
+      campaign UUID; R4/R5 exclusions are no longer position-based.
+- [x] One `expected.toml` schema for R1–R6 (`mt4plc.expected/1`, `tests/fixtures/reference/EXPECTED.md`);
+      the contract tests run on R6's CRLF files.
+
+Phase 2 follow-ups (open; each needs the author):
+- [ ] **CODESYS 4 property layout** (provisional): R6 has only `PROPERTY_GET IsOpen : BOOL` ...
+      `END_PROPERTY`. The reader also accepts `PROPERTY_GET` ... `PROPERTY_SET` ... `END_PROPERTY` in one
+      file (a guess) and refuses a plain `PROPERTY` header. Recommendation: the author saves one property
+      with GET and SET in CODESYS 4 so a fixture can confirm the layout.
+- [ ] **Object suffixes in the source hash**: an object saved with a suffix not seen in R1–R6 (a GVL,
+      DUT or interface as something other than `*.st` / `*.alias`) would not be hashed. Phase 4 lists
+      the suffixes CODESYS 4 writes for GVLs, DUTs and interfaces.
+- [ ] **Grammar diverges from the old tool's** (approved 2026-12-07; rules listed in the phase 2
+      report): pragmas, IEC strings, `=>`; the quoted identifier `"abc"` is now a WSTRING literal.
+- [ ] **Tests changed by the review fixes**: the candidate test that relied on a comment opened
+      before the body now asserts body-only lexing; the source hash test asserts the allow-list
+      (`Libraries.json` no longer changes the hash). A project without `Application.iecapp` is
+      refused.
+- [ ] `platforms/codesys` imports `mt4plc.textfile` (`ENCODING`); import-linter passes.
 
 Phase 3:
 - [ ] **`plan merge`** (author): a test case is a group of rows. Merge drops a test case when another
@@ -38,6 +48,11 @@ Phase 3:
       plan's origin records the ids of the merged plans.
 
 Phase 4:
+- [ ] **ACTIONs and other `^` objects** (author, 2026-12-07): read and mutate ACTIONs and the other
+      non-METHOD/PROPERTY objects in a POU's `^` folder, together with the harness. Until then the
+      reader skips them on purpose (no error): they are in the source hash (`check` goes stale) but
+      not in the POU's hash, so editing an ACTION does not make the POU's verdicts stale. When they
+      are read, include them in `Workspace.pou_hash` through `Project.children`.
 - [ ] **R6 baseline**: the author opened R6 in CODESYS 4; it compiles. The test results could only be
       seen in CODESYS 3.5 and were not checked, so phase 4's first `check` on R6 confirms that
       `TS_Valve` and `TS_Pump` pass.
@@ -86,6 +101,20 @@ Later:
       at init); conversion time on large projects (SEQUENCE_8 > 3600 s).
 
 ## Decided
+- 2026-12-07 (author, phase 2 review): **the grammar is fixed** although the plan says "keep the
+  grammar": pragmas are `{...}` only (also over several lines), the words TITLE, VERSION, FAMILY,
+  AUTHOR, NAME, NON_RETAIN, UNLINKED no longer hide the rest of a line, `=>` is a token, strings
+  follow IEC rules (`$` escapes, no backslash escapes). R1–R6 mutant sets and UUID map unchanged.
+- 2026-12-07 (author): **unary `+` / `-` stay AOR candidates** (old-tool parity); documented in
+  `analysis/candidates.py` and `tests/fixtures/reference/EXPECTED.md`.
+- 2026-12-07 (author): **ACTIONs and other `^` objects** are read and mutated in phase 4 with the
+  harness; phase 2 skips them on purpose (Phase 4 to-do above).
+- 2026-12-07 (author): **the CODESYS source hash is an allow-list** of source files (POU sources and
+  the project structure files), not "everything but caches"; connection settings such as
+  `Communication.settings.json` are covered by `[codesys]` in the config hash. Built as
+  `Application.iecapp` + `*.st` + `*.alias` in the application folder, plus (author, same day)
+  `Libraries.json`, `Libraries.lock.json` and `TaskConfiguration.json` directly in it: library and
+  task settings change how the project compiles and runs.
 - 2026-12-07 (checkpoint 1): the phase 1 interfaces (`platforms/base.py`, config schema, session schema,
   CLI surface, `AGENTS.md`), the 12 rows of `docs/mutation-exclusions.md`, the e2e snapshots and the work
   done ahead of its phase were reviewed by the author. Confirmed as built: a missing or stale check exits

@@ -1,9 +1,10 @@
 """The ``codesys`` platform (release 1): CODESYS 4 projects, CoUnit tests, CODESYS 3.5 execution.
 
-Phase 1 registers the platform and its ``[codesys]`` settings schema only. The project reader
-arrives in phase 2, the CoUnit renderer in phase 3 and the runner in phase 4; until then their
-entry points raise ``NotImplementedError``, and the contract tests mark ``codesys`` as an expected
-failure (strict, so that the marker must be removed once the phase lands).
+The project reader (``project.py``, phase 2) reads CODESYS 4 ``.fbsdev`` projects and checks the
+platform's part of config rule 3. The CoUnit renderer arrives in phase 3 and the runner in phase
+4; until then their entry points raise ``NotImplementedError``, and the contract tests mark those
+``codesys`` cases as expected failures (strict, so that the marker must be removed once the phase
+lands).
 """
 
 from __future__ import annotations
@@ -12,10 +13,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from mt4plc.platforms.base import Platform, PlatformSettings
+from mt4plc.platforms.codesys.project import open_project, validate_target
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from mt4plc.config.schema import Target
     from mt4plc.model import CheckRecord
     from mt4plc.plans import TestPlan
@@ -35,10 +35,6 @@ class CodesysSettings(PlatformSettings):
 
     gateway: str
     device: str
-
-
-def open_project(path: Path, settings: PlatformSettings) -> Project:
-    raise NotImplementedError("the codesys project reader arrives in phase 2")
 
 
 class CounitRenderer:
@@ -70,4 +66,5 @@ CODESYS = Platform(
     open_project=open_project,
     renderer=CounitRenderer(),
     runner=CodesysRunner(),
+    validate_target=validate_target,
 )

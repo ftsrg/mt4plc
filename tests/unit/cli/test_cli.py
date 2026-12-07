@@ -5,6 +5,8 @@ from __future__ import annotations
 import dataclasses
 import io
 import json
+import shutil
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -17,7 +19,6 @@ from tests.support import CONVEYOR_ST, PUMP_ST, write_project
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
     from mt4plc.config import Target
     from mt4plc.model import CheckRecord
@@ -114,15 +115,27 @@ def test_a_busy_run_lock_exits_4(cli: Cli, config: str, tmp_path: Path) -> None:
 
 
 def test_codesys_stages_are_not_implemented_yet_exit_4(cli: Cli, tmp_path: Path) -> None:
+    # The project reader is there (phase 2): init reads and validates R6; check needs the
+    # runner (phase 4).
+    r6 = Path(__file__).parents[2] / "fixtures" / "reference" / "R6_handmade"
+    root = Path(shutil.copytree(r6, tmp_path / "R6"))
+    config = str(root / "mt4plc.toml")
+    assert cli("init", "--config", config).code == 0
+    result = cli("check", "--config", config)
+    assert result.code == 4
+    assert "mt4plc: error: not implemented yet: " in result.err
+
+
+def test_a_codesys_project_folder_that_is_missing_exit_2(cli: Cli, tmp_path: Path) -> None:
     config = tmp_path / "mt4plc.toml"
     config.write_text(
-        '[project]\nplatform = "codesys"\npath = "p.project"\n\n[[target]]\nfb = "FB"\n'
+        '[project]\nplatform = "codesys"\npath = "p.fbsdev"\n\n[[target]]\nfb = "FB"\n'
         'test = "TS"\n\n[codesys]\ngateway = "g"\ndevice = "d"\n',
         encoding="utf-8",
     )
     result = cli("init", "--config", str(config))
-    assert result.code == 4
-    assert "mt4plc: error: not implemented yet: " in result.err
+    assert result.code == 2
+    assert "p.fbsdev: No such project folder" in result.err
 
 
 @pytest.mark.parametrize(

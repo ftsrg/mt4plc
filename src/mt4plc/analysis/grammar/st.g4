@@ -281,6 +281,7 @@ expr
 
 functionParameterExpression
 	: expr ':=' expr
+	| expr '=>' expr  // mt4plc: output assignment (Q => q), one token, not '=' and '>'
 	;
 
 constant
@@ -509,6 +510,8 @@ USINTLiteral
 
 WSTRINGLiteral
  : WSTRINGLiteralID '#' '\'' StringCharacters? '\''
+ | WSTRINGLiteralID '#' '"' WStringCharacters? '"'
+ | '"' WStringCharacters? '"'
  ;
 
 fragment
@@ -769,18 +772,30 @@ StringCharacters
 	:	StringCharacter+
 	;
 
+// mt4plc: strings follow IEC 61131-3. '$' escapes the next character ($$, $', $", $L, $N, $P,
+// $R, $T; in $hh / $hhhh the hex digits after the escaped one are ordinary characters). A
+// backslash is an ordinary character. A string does not continue over a line break.
 fragment
 StringCharacter
-	:	~['\\]
+	:	~['$\r\n]
+	|	EscapeSequence
+	;
+fragment
+WStringCharacters
+	:	WStringCharacter+
+	;
+fragment
+WStringCharacter
+	:	~["$\r\n]
 	|	EscapeSequence
 	;
 fragment
 SingleCharacter
-	:	~['\\]
+	:	~['$\r\n]
 	;
 fragment
 EscapeSequence
-	:	'\\' [btnfr"'\\]
+	:	'$' ~[\r\n]
 	;
 expressionName
 :	Identifier identifierIndex?
@@ -801,9 +816,9 @@ identifierIndexValue
 | expr
 ;
 
+// mt4plc: no quoted identifier ("abc" is a WSTRING literal in CODESYS).
 Identifier
 :	Letter LetterOrDigit*
-|  '"'Letter LetterOrDigit* '"'
 ;
 
 
@@ -821,14 +836,9 @@ COMMENT
 LINE_COMMENT
     :   '//' ~[\r\n]* -> skip
     ;
-COMMENT_STARTERS: 'TITLE'
-				| 'VERSION'
-				| 'FAMILY'
-				| 'AUTHOR'
-				| 'NAME'
-				| 'NON_RETAIN'
-				| 'UNLINKED'
-				| '{'
-				;
-
-OTHER: COMMENT_STARTERS .*? '\n' ->skip;
+// mt4plc: a pragma is '{' ... '}', also over several lines. (The old grammar skipped the rest of
+// the line from '{' or from any word starting with TITLE, VERSION, FAMILY, AUTHOR, NAME,
+// NON_RETAIN or UNLINKED; those words are ordinary identifiers now.)
+PRAGMA
+    :   '{' .*? '}' -> skip
+    ;

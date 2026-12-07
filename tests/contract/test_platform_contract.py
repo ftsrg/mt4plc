@@ -7,9 +7,9 @@
 * every plan case maps to at least one rendered test in the manifest;
 * ``prepare`` refuses to run without a valid check.
 
-CODESYS runs on the R6 fixture. Its project reader, renderer and runner arrive in phases 2 to 4, so
-its cases are strict xfails on ``NotImplementedError`` until then (a pass would fail the xfail and
-remind whoever implements it to drop the mark).
+CODESYS runs on the R6 fixture. Its project reader is there (phase 2); its renderer and runner
+arrive in phases 3 and 4, so those cases are strict xfails on ``NotImplementedError`` until then (a
+pass would fail the xfail and remind whoever implements it to drop the mark).
 """
 
 from __future__ import annotations
@@ -35,15 +35,19 @@ if TYPE_CHECKING:
     from mt4plc.platforms.base import Platform, Project
 
 R6 = Path(__file__).parents[1] / "fixtures" / "reference" / "R6_handmade" / "mt4plc.toml"
-NOT_YET = pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="phases 2 to 4")
+# Cases whose codesys part arrives in a later phase: platform name -> reason.
+RENDERER_NOT_YET = {"codesys": "phase 3: the CoUnit renderer"}
+RUNNER_NOT_YET = {"codesys": "phase 4: the codesys runner"}
 
 
-@pytest.fixture(
-    params=[
-        pytest.param("fake", id="fake"),
-        pytest.param("codesys", id="codesys", marks=NOT_YET),
-    ]
-)
+def _not_yet(request: pytest.FixtureRequest, config: Config, pending: dict[str, str]) -> None:
+    reason = pending.get(config.platform.name)
+    if reason is not None:
+        mark = pytest.mark.xfail(raises=NotImplementedError, strict=True, reason=reason)
+        request.applymarker(mark)
+
+
+@pytest.fixture(params=[pytest.param("fake", id="fake"), pytest.param("codesys", id="codesys")])
 def config(
     request: pytest.FixtureRequest, tmp_path: Path, platforms: Mapping[str, Platform]
 ) -> Config:
@@ -55,7 +59,6 @@ def config(
 
 
 def _open(config: Config) -> tuple[Platform, Project]:
-    """Opened inside each test, so a NotImplementedError is the test's own xfail."""
     platform = config.platform
     return platform, platform.open_project(config.project_path, config.settings)
 
@@ -83,23 +86,28 @@ def test_position_round_trip(config: Config, tmp_path: Path) -> None:
     _, project = _open(config)
     copy = project.working_copy(tmp_path / "copy")
     seen = 0
-    for target in config.targets:
-        for name in target.mutated_pous:
-            source = project.read(project.resolve(name))
-            copied = copy.read(copy.resolve(name))
-            assert copied.text == source.text
-            for mutant in generate(source, config.mutation.operators):
-                line = line_at(source.text, mutant.line)
-                start = mutant.col - 1
-                assert line[start : start + len(mutant.original)].upper() == mutant.original
-                mutated = apply(source.text, mutant)
-                changed = line_at(mutated, mutant.line)
-                assert changed[start : start + len(mutant.replacement)] == mutant.replacement
-                assert undo(mutated, mutant) == source.text
-                # Plan §3.2: the mutated line from apply equals the line in the working copy.
-                in_copy = line_at(apply(copied.text, mutant), mutant.line)
-                assert in_copy == mutated_line(source.text, mutant)
-                seen += 1
+    refs = [
+        part
+        for target in config.targets
+        for name in target.mutated_pous
+        for part in (project.resolve(name), *project.children(project.resolve(name)))
+    ]
+    for ref in refs:  # every mutated POU with its children (METHODs, PROPERTYs)
+        source = project.read(ref)
+        copied = copy.read(ref)
+        assert copied.text == source.text
+        for mutant in generate(source, config.mutation.operators):
+            line = line_at(source.text, mutant.line)
+            start = mutant.col - 1
+            assert line[start : start + len(mutant.original)] == mutant.original
+            mutated = apply(source.text, mutant)
+            changed = line_at(mutated, mutant.line)
+            assert changed[start : start + len(mutant.replacement)] == mutant.replacement
+            assert undo(mutated, mutant) == source.text
+            # Plan §3.2: the mutated line from apply equals the line in the working copy.
+            in_copy = line_at(apply(copied.text, mutant), mutant.line)
+            assert in_copy == mutated_line(source.text, mutant)
+            seen += 1
     assert seen > 0
     assert copy.source_hash() == project.source_hash()
 
@@ -117,7 +125,10 @@ def _plan_for(project: Project, fb: str) -> TestPlan:
     return TestPlan(tuple(rows))
 
 
-def test_every_plan_case_maps_to_a_rendered_test(config: Config) -> None:
+def test_every_plan_case_maps_to_a_rendered_test(
+    config: Config, request: pytest.FixtureRequest
+) -> None:
+    _not_yet(request, config, RENDERER_NOT_YET)
     platform, project = _open(config)
     target = config.targets[0]
     plan = _plan_for(project, target.fb)
@@ -131,7 +142,10 @@ def test_every_plan_case_maps_to_a_rendered_test(config: Config) -> None:
     assert manifest.test_fb
 
 
-def test_prepare_requires_a_check(config: Config, tmp_path: Path) -> None:
+def test_prepare_requires_a_check(
+    config: Config, tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
+    _not_yet(request, config, RUNNER_NOT_YET)
     platform, project = _open(config)
     target = config.targets[0]
     assert target.test is not None
