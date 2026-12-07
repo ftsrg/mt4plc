@@ -7,90 +7,51 @@ date, and become an ADR in `docs/adr/` if they shape the architecture.
 
 ## Open
 
-### Author actions
-- [ ] **Hardcoded credential defaults in the campaign**: `measurement-campaign/src/mutation/
-      plcmutation_adapter.py` lines 38–39 contain a default CODESYS user name and password. They are
-      not copied into mt4plc. Consider removing them from the campaign repo and changing that
-      password if it is used anywhere else.
-- [ ] **Open R6 once in CODESYS 4** (`tests/fixtures/reference/R6_handmade/R6_handmade.fbsdev`): does it
-      compile, and do `TS_Valve` / `TS_Pump` pass? Their verdicts in `expected.toml` were worked out by
-      hand. (c4-cli builds it with 0 errors, 0 warnings.)
-- [ ] **Review the detect-secrets change**: `Libraries.lock.json` files are now excluded from scanning
-      (`tools/regen_secrets_baseline.sh`) instead of allowlisting ~190 sha384 library checksums in the
-      baseline. It is a gate change, so it needs your OK (§9.2).
+### To do, by phase (from checkpoint 1, 2026-12-07)
+Phase 1 follow-ups (orchestrator, before phase 2 merges):
+- [ ] **mutmut `suspicious` mutants are rerun once**; the gate fails only if they are still suspicious
+      or survive (author). Change in `tools/mutate_wsl.sh` / `tools/gates.py`, listed as a gate change.
+- [ ] **Scripted UTF-8/LF check**: a test that runs the fake pipeline and asserts that every text file
+      mt4plc wrote is valid UTF-8 without CR (author: checked by script, not by hand).
 
-### Provisional (decided by the orchestrator; confirm or override)
-- [ ] **Tool versions in the check record**: c4-cli has no single product version (`version --verbose`
-      lists 27 components). Record the compiler component (3.5.22.30 today) plus a hash of the table.
-- [ ] **PLC login proof**: phase 0 proved a device-level login with the `.env` credentials (S4). The
-      application-level login is proven by phase 4's `check` on R1; no separate smoke test.
-- [ ] **Fixture contents**: fixtures keep `Devices/.devDesc-cache` (c4-cli needs it; no command
-      regenerates it) and leave out `.library-cache` (`c4-cli library restore` fills it in the working
-      copy), `.bootapp`, `.intermediate` and `Communication.settings.json` (it holds the host node name and
-      user name). All six build with c4-cli. R6 now has CRLF sources and the cache, like R1–R5.
-- [ ] **Line endings**: CODESYS 4 writes CRLF. Fixtures are byte-exact (`-text`). Positions are 1-based
-      line and character column, not counting CR; phase 2's contract tests include CRLF files.
-- [ ] **`expected.toml` format**: two provisional dialects (R1–R5 from `gen_expected.py`, R6 by hand
-      with `child`/`accessor` for method/property locations). Phase 2 unifies them into one schema.
-- [ ] **R4/R5 exclusions are position-based** in `expected.toml`; the campaign's UUIDs cannot be
-      reproduced by the rewrite's deterministic ids.
-- [ ] **R1's "formal stage 100 %" (65 killed, 16 equivalent)** is derived (26 dead + 39 counterexample
-      kills), not a DB row; `expected.toml` marks it DERIVED.
-- [ ] **R2 `_simple` (29 mutants, `skip_division_mod = false`)** exists only as DB counts; the check runs
-      on the R2 fixture with the flag off.
-- [ ] **R4 compile-error logs** come from sibling pairs (`HUMAN_GEN_SIN_enhanced_pruned`, `..._gpt4_simple_
-      pruned`) and R6's recorded TIME diagnostic; good enough for the error-classification tests.
-- [ ] **`--mutant` without `--target`**: all targets that own the mutant's POU evaluate it (§3.3a: no
-      filter selects everything).
-- Phase 4 to-dos: record R5's hang and one non-hang runtime fault (single runs); check whether the
-  conversion or the login needs `Communication.settings.json`; confirm whether the materializer needs
-  a base 3.5 project (S4 had to use an old campaign `.project`); smoke-test notes: `projects.primary`
-  was `None` despite `--project=` (`projects.open(path, None, True)` needed), `project.find("Device")`
-  found nothing (recursive `get_children` + `is_device` worked), systray `start:` returns rc=1 on
-  success (poll the state), c4-cli reports positions as (line 1-based, column 0-based, length).
-- Phase 1 to-do: mutmut 3.10 renamed `paths_to_mutate`/`tests_dir` to `source_paths`/
-  `pytest_add_cli_args_test_selection`.
-- Later: about 20 s start-up per c4-cli call and 20–30 s per CODESYS 3.5 start; a persistent session
+Phase 2:
+- [ ] **Mutation candidates come from the ANTLR parse tree** (plan §2.1, §4). Phase 1's lexer-token
+      shortcut is replaced, or shown to give the same candidates on R1–R6 with an explanation.
+- [ ] **Operator tables equal the old tool's sets** (§4); checked against R2's two counts (25 with
+      `skip_division_mod = true`, 29 with `false`) and R6's hand list.
+- [ ] Config rule 3's CODESYS part (`test` extends `FB_TestSuite`, exactly one `fb` instance).
+- [ ] **Mutants carry the hash of their whole source file** (author): each mutant record stores the
+      hash of the file it was generated from. When that file's current hash differs, the mutant's
+      location is re-checked (regenerated from the current source; `obsolete` if it is not
+      reproduced). Mutant ids do not include the hash, so verdicts carry over when the mutant is
+      reproduced.
+- [ ] **Campaign UUIDs mapped to mutants** (author): for R1–R5, map each campaign mutant UUID to its
+      location, operator, original and replacement from `latest.json` and the campaign's mutant data,
+      and record the UUID next to each `excluded_list` entry. Phase 2's mutant-count comparison uses the
+      map. Replaces the provisional "R4/R5 exclusions are position-based".
+- [ ] One `expected.toml` schema for R1–R6 (phase 0 left two dialects); contract tests include CRLF
+      files (positions: 1-based line and column, CR not counted).
+
+Phase 3:
+- [ ] **`plan merge`** (author): a test case is a group of rows. Merge drops a test case when another
+      one has the same rows, in the same order, identical in every column except the id. The merged
+      plan's origin records the ids of the merged plans.
+
+Phase 4:
+- [ ] **R6 baseline**: the author opened R6 in CODESYS 4; it compiles. The test results could only be
+      seen in CODESYS 3.5 and were not checked, so phase 4's first `check` on R6 confirms that
+      `TS_Valve` and `TS_Pump` pass.
+- [ ] Record R5's hang and one non-hang runtime fault (single runs); check whether the conversion or
+      the login needs `Communication.settings.json`; confirm whether the materializer needs a base 3.5
+      project (S4 had to use an old campaign `.project`). Smoke-test notes: `projects.primary` was
+      `None` despite `--project=` (`projects.open(path, None, True)` needed), `project.find("Device")`
+      found nothing (recursive `get_children` + `is_device` worked), systray `start:` returns rc=1 on
+      success (poll the state), c4-cli reports positions as (line 1-based, column 0-based, length).
+- [ ] Mutation-exclusions row 12 (`CodesysRunner.check` default) is revisited when the stub is replaced.
+
+Later:
+- About 20 s start-up per c4-cli call and 20–30 s per CODESYS 3.5 start; a persistent session
   (c4-cli lists a JsonRpcService component) is an optimisation after release 1.
-
-### From phase 1 (review at checkpoint 1; current behaviour is provisional)
-Settled by the plan (recorded so phase 2 follows them):
-- [ ] **Mutation candidates come from the ANTLR parse tree** (plan §2.1 "the only parsing left is ANTLR
-      parsing of ST bodies", §4 "keep the grammar"). Phase 1 found candidates from lexer tokens as a
-      shortcut for the fake path; phase 2 replaces that, or shows that it gives the same candidates on
-      R1–R6 and explains why.
-- [ ] **Operator tables equal the old tool's sets** (§4 "keep the operator sets"); phase 2 checks them
-      against R2's two-sided count (25 with `skip_division_mod = true`, 29 with `false`) and R6's hand list.
-- [ ] Config rule 3's CODESYS part (`test` extends `FB_TestSuite`, exactly one `fb` instance) is phase 2.
-- [ ] A failed baseline drops the verdicts of the mutants that target evaluates (§3.3a: "the run is
-      invalid for the mutants that target evaluates").
-- [ ] With `--json`, an argparse usage error prints nothing on stdout (§3.6 allows only JSON there).
-For your review (semantics the plan leaves open; recommendation first):
-- [ ] **Exit code for a missing or stale check**: 2 (usage/precondition, current) or 4.
-- [ ] **Exit code for a busy run lock**: 4 (current) or 2. Recommendation: keep 4; it is transient,
-      not a config error.
-- [ ] **Per-mutant timeout counts as killed** (current; usual in the literature). On `codesys` a hang
-      fails the whole run (§3.3a), so this only matters for `fake` and later `matiec`.
-- [ ] **`plan merge` origin and rule**: whole-row dedup (current) and origin `human`. Recommendation:
-      origin records the merged plans' ids instead of `human`.
-- [ ] **Report schema** stays `mt4plc.report/0` until phase 6 settles it, then `/1`.
-- [ ] **`PLATFORMS` is a lazy read-only mapping**, not a plain `dict` as written in §3.2 (same use; avoids
-      importing `platforms/codesys` from `base.py`).
-- [ ] **`obsolete` mutants** (code-review fix): a mutant that regenerating its POU's current source no
-      longer produces gets the derived status `obsolete`. `run` never selects it (not even `--mutant`),
-      scores show it separately and never count it, and nothing is deleted, so it comes back with its
-      old verdict if the source produces it again. Alternatives: delete them, re-map them to the moved
-      token, or keep them selectable.
-- [ ] **`obsolete` vs `excluded`**: `obsolete` currently wins. The other way round is also defensible.
-- [ ] **Commands during a run**: `mutants exclude` and `plan import` are allowed while a run holds the
-      run lock; every session save is a read-change-write under a separate session lock (30 s wait,
-      then exit 4).
-- [ ] **mutmut `suspicious` mutants**: they vary from run to run and were all killed on rerun (phase 1
-      triage). Recommendation: the gate reruns `suspicious` once and fails only if they persist.
-Tooling (orchestrator's call, provisional):
-- [ ] The WSL mutation clone uses uv-managed Python 3.12.14, like Windows (WSL's system 3.12.3 differs).
-- [ ] `tests/fixtures/reference/gen_expected.py` stays outside ruff/mypy (phase 0 fixture tooling).
-- [ ] The gate scripts in `tools/` are not mutation-tested (§6.3 scope does not list them).
 
 ### Plan errata found in phase 0 (the plan itself stays unchanged)
 - §5.0 says R5's 8 exclusions are in `manual_exclusions.jsonl`; for `HUMAN_DEC_TO_HEX_simple` they are only
@@ -125,6 +86,25 @@ Tooling (orchestrator's call, provisional):
       at init); conversion time on large projects (SEQUENCE_8 > 3600 s).
 
 ## Decided
+- 2026-12-07 (checkpoint 1): the phase 1 interfaces (`platforms/base.py`, config schema, session schema,
+  CLI surface, `AGENTS.md`), the 12 rows of `docs/mutation-exclusions.md`, the e2e snapshots and the work
+  done ahead of its phase were reviewed by the author. Confirmed as built: a missing or stale check exits
+  2; a busy run lock exits 4; a per-mutant timeout counts as killed; `obsolete` mutants are kept, never
+  run and not scored, and `obsolete` wins over `excluded`; `mutants exclude` and `plan import` are
+  allowed during a run (session lock); report schema `mt4plc.report/0` until phase 6, then `/1`;
+  `PLATFORMS` is a lazy read-only mapping; the WSL clone uses uv-managed Python 3.12.14;
+  `gen_expected.py` stays outside ruff/mypy; the gate scripts in `tools/` are not mutation-tested.
+  Settled by the plan and built: a failed baseline drops the verdicts of the mutants that target
+  evaluates; with `--json`, an argparse usage error prints nothing on stdout.
+- 2026-12-07 (checkpoint 1): the detect-secrets exclusion of `Libraries.lock.json` is approved.
+- 2026-12-07 (checkpoint 1): the phase 0 provisional choices are confirmed (check-record versions,
+  application login proved by phase 4's `check`, fixture contents, CRLF fixtures and positions,
+  one `expected.toml` schema in phase 2, R1's derived formal stage, R2 `_simple` via the flag, R4's
+  sibling compile-error logs, `--mutant` without `--target`), except R4/R5's position-based exclusions:
+  campaign UUIDs are mapped to mutants instead (phase 2 to-do).
+- 2026-12-07 (checkpoint 1): the campaign's hardcoded credential defaults stay as they are (author: does
+  not matter); mt4plc never copies them.
+- 2026-12-07 (checkpoint 1): the commit trailer names the model that made the change, not always Opus.
 - 2026-12-07: **methods and properties**: the copied CoUnit harness is extended to carry user METHODs and
   PROPERTYs on the interface/wrapper/mutant copies and to mutate inside them (an approved change beyond
   §9.0, phase 4). R6's method/property entries in `expected.toml` are no longer provisional.
