@@ -457,10 +457,12 @@ code), and the author decided the open phase 2 questions (2026-12-07). No CODESY
 4. **The source hash is an allow-list.** It covers `Application.iecapp` and, in the application
    folder `Application.iecapp^/` and its sub-folders (not folders starting with `.`), the files
    `*.st` (POUs, METHODs, PROPERTYs and any other ST object) and `*.alias` (`TYPE` declarations,
-   R3). Nothing else: no `*.json` (`Communication.settings.json`, `Libraries.json`,
-   `Libraries.lock.json`, `TaskConfiguration.json`), no `Devices/`, no `ProjectInfo.json`, no caches.
-   These are also the only files the reader keeps. A project without `Application.iecapp` is now
-   refused (`FileNotFoundError`, reported as a config error by the workspace).
+   R3), and, directly in `Application.iecapp^/` only, the settings `Libraries.json`,
+   `Libraries.lock.json` and `TaskConfiguration.json` (added by a second author decision, below).
+   Nothing else: no `Communication.settings.json`, no other `*.json`, no `Devices/`, no
+   `ProjectInfo.json`, no caches. The reader keeps only the ST and alias files. A project without
+   `Application.iecapp` is now refused (`FileNotFoundError`, reported as a config error by the
+   workspace).
    - Tests (`test_project.py`): changing `Communication.settings.json` (root and application
      folder), the other settings, `Devices/DeviceTree.json`, `ProjectInfo.json`, caches (also an
      ST file inside a cache folder) leaves the hash unchanged; changing a POU, a METHOD, a PROPERTY,
@@ -469,9 +471,15 @@ code), and the author decided the open phase 2 questions (2026-12-07). No CODESY
    - **Test changed:** `test_the_source_hash_covers_the_project_but_not_caches` asserted that a
      change of `Libraries.json` changes the hash. Under the allow-list it does not; the test is
      replaced by the two tests above.
-   - **New open item** (TODO, provisional): the literal allow-list leaves the library and task
-     settings out, so a library version change leaves the cached `check` valid. Recommendation:
-     add `Libraries.json`, `Libraries.lock.json` and `TaskConfiguration.json`.
+   - **Settings added (author decision "Add the three files", commit 2befebb).** The literal
+     allow-list left the library and task settings out, so a library version change would have left
+     the cached `check` valid. The hash now also covers `Libraries.json`, `Libraries.lock.json` and
+     `TaskConfiguration.json`, matched case-insensitively and only directly in the application
+     folder (`Application.iecapp^/INCLUDE/Libraries.json` stays out). Tests (`test_project.py`):
+     changing each of the three, and an upper-case `LIBRARIES.JSON`, changes the hash; the nested
+     `Libraries.json` is in the "leaves out" list, which no longer has the two top-level files. The
+     remaining open item (TODO) is the object suffix list (`*.st`, `*.alias`) for GVLs and DUTs,
+     checked in phase 4.
 
 The §9.2 checkpoint items (TODO.md) now also list the triage's two reader behaviour changes
 (`x y :` reports "without a name"; `_header` ignores `EXTENDS` / `IMPLEMENTS` after a return type),
@@ -480,6 +488,8 @@ the grammar divergence and the tests changed here.
 ### Commits
 
 ```
+2befebb platforms/codesys: the source hash also covers the library and task settings
+bbd5c23 phase 2 report: review fixes, author decisions, the gate runs after them
 09e67b0 platforms/codesys: docstring names the cache files the working copy leaves out
 dfdf170 analysis: test a body span that starts and ends inside a line (kills the blanking mutant)
 54c2b8b TODO, EXPECTED.md: the author's phase 2 decisions; checkpoint items
@@ -529,7 +539,8 @@ body starts right after `END_VAR`). Killed by a new test,
 at column 29, counted by hand). Checked by hand: the test fails with the mutant applied and passes
 without it (commit dfdf170). No pragma, no exclusion, no threshold change.
 
-**Run 2: `uv run nox -s gates` on 09e67b0, not complete.** Tests, coverage and the ANTLR sync passed:
+**Run 2: `uv run nox -s gates` on 09e67b0, not complete (superseded by run 3).** Tests, coverage
+and the ANTLR sync passed:
 
 ```
 801 passed, 1 skipped, 2 xfailed in 43.23s
@@ -543,10 +554,59 @@ The mutation stage was stopped by Claude Code while it ran because the machine w
 (not a failure of the run; no mutmut process was left in WSL). It was not restarted without the
 author. The only code change between run 1 and run 2 is the new test (dfdf170) and a docstring
 (09e67b0), so the expected result is run 1 with `analysis` at 100 % (killed 68, timeout 1), but this
-is **not yet confirmed by a mutation run on 09e67b0**. To finish: `uv run nox -s gates` (or
-`uv run nox -s mutate -- analysis` for the one changed package) when memory allows.
+was confirmed by run 3.
+
+**Run 3: `uv run nox -s gates` on bbd5c23 (report only after 09e67b0), exit 0 (19 minutes,
+`MT4PLC_MUTATE_JOBS=2`).**
+
+```
+801 passed, 1 skipped, 2 xfailed in 42.90s
+Required test coverage of 90% reached. Total coverage: 99.25%
+branch coverage per package (gate 95 %): config, model, analysis, mutation, plans, report 100.00 %;
+app 99.90 %; plcverif no code. gate passed
+ANTLR sync check OK (8 files, ANTLR 4.13.2)
+mutate: rerunning 1 suspicious mutants once
+mutation score per package (gate 85 %)
+ok    config     100.00 % (killed 375)
+ok    model      100.00 % (killed 1221)
+ok    analysis   100.00 % (killed 68, timeout 1)
+ok    mutation   100.00 % (killed 135)
+ok    plans      100.00 % (killed 209)
+ok    app        100.00 % (killed 1504)
+ok    report     100.00 % (killed 185)
+ok    plcverif   no mutants
+ok    platforms  100.00 % (killed 905, timeout 19)
+gate passed
+```
+
+**Run 4 (final): `uv run nox -s gates` on 2befebb, exit 0 (20 minutes, `MT4PLC_MUTATE_JOBS=2`).**
+A first attempt on 2befebb was stopped by Claude Code for low memory before the mutation stage
+finished; the author turned the automatic stop off and this run completed.
+
+```
+805 passed, 1 skipped, 2 xfailed in 50.54s
+Required test coverage of 90% reached. Total coverage: 99.25%
+branch coverage per package (gate 95 %): config, model, analysis, mutation, plans, report 100.00 %;
+app 99.90 %; plcverif no code. gate passed
+ANTLR sync check OK (8 files, ANTLR 4.13.2)
+mutate: rerunning 2 suspicious mutants once
+mutation score per package (gate 85 %)
+ok    config     100.00 % (killed 375)
+ok    model      100.00 % (killed 1221)
+ok    analysis   100.00 % (killed 68, timeout 1)
+ok    mutation   100.00 % (killed 135)
+ok    plans      100.00 % (killed 209)
+ok    app        100.00 % (killed 1504)
+ok    report     100.00 % (killed 185)
+ok    plcverif   no mutants
+ok    platforms  100.00 % (killed 913, timeout 19)
+gate passed
+nox > Session gates was successful in 20 minutes.
+```
 
 - Gate changes: none. No threshold, pragma, snapshot or exclusion changed; `docs/mutation-exclusions.md`
   still has 12 rows.
 - Tests changed (not loosened), each listed above: the comment-before-body candidate test and the
-  `Libraries.json` source hash test, both replaced by tests of the author's new rules.
+  `Libraries.json` source hash test, both replaced by tests of the author's new rules; the "leaves
+  out" list of the allow-list test, which lost the two top-level settings files when they were
+  added to the hash (2befebb).
