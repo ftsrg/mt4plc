@@ -1,11 +1,13 @@
-"""mutation/engine.py and operators.py: operator tokens inside body spans (provisional, phase 1)."""
+"""mutation/engine.py and operators.py: the old tool's operator sets on parse-tree candidates."""
 
 from __future__ import annotations
 
 import pytest
 
 from mt4plc.model import Position, PouKind, PouSource, SourceRef, Span
-from mt4plc.mutation import OPERATORS, generate, mutant_id, replacements
+from mt4plc.model.source import sha256_text
+from mt4plc.mutation import OPERATORS, apply, generate, mutant_id, replacements
+from mt4plc.mutation.operators import OPERATOR_TEXTS
 
 REF = SourceRef("FB_A", "a.st")
 # line 1 header, line 2 declaration with an operator-like default, lines 3-4 body, line 5 end.
@@ -28,7 +30,7 @@ def _source(text: str = TEXT) -> PouSource:
     )
 
 
-def test_operator_tables_are_the_old_binary_sets() -> None:
+def test_operator_tables_are_the_old_tools_sets() -> None:
     assert replacements("ROR", ">") == (">=", "<=")
     assert replacements("ROR", "<") == (">=", "<=")
     assert replacements("ROR", ">=") == (">", "<")
@@ -43,8 +45,14 @@ def test_operator_tables_are_the_old_binary_sets() -> None:
     assert replacements("LCR", "AND") == ("OR", "XOR")
     assert replacements("LCR", "or") == ("AND", "XOR")
     assert replacements("LCR", "XOR") == ("AND", "OR")
+    assert replacements("LCR", "NOT") == ("",)
+    assert replacements("LCR", "not") == ("",)
     assert replacements("LCR", ">") == ()
+    assert replacements("AOR", "NOT") == ()
     assert list(OPERATORS) == ["AOR", "ROR", "LCR"]
+    assert sorted(OPERATOR_TEXTS) == sorted(
+        ["+", "-", "*", "/", "MOD", ">", "<", ">=", "<=", "=", "<>", "AND", "OR", "XOR", "NOT"]
+    )
 
 
 def test_generate_only_inside_the_body() -> None:
@@ -109,3 +117,21 @@ def test_skipping_division_and_mod_keeps_the_replacements_listed_after_them(
     assert [m.replacement for m in kept] == ["+", "-"]
     everything = generate(_source(text), ["AOR"], skip_division_mod=False)
     assert [m.replacement for m in everything] == ["/", "+", "MOD", "-"]
+
+
+def test_not_is_removed() -> None:
+    text = "FUNCTION_BLOCK FB_A" + chr(10) * 2 + "IF NOT a THEN b := 1; END_IF;" + chr(10) * 3
+    (mutant,) = generate(_source(text), ["LCR"])
+    assert (mutant.line, mutant.col, mutant.original, mutant.replacement) == (3, 4, "NOT", "")
+    assert apply(text, mutant).split(chr(10))[2] == "IF  a THEN b := 1; END_IF;"
+
+
+def test_every_mutant_records_the_hash_of_the_whole_text() -> None:
+    mutants = generate(_source(), ["AOR", "ROR", "LCR"])
+    assert {m.file_hash for m in mutants} == {sha256_text(TEXT)}
+    assert sha256_text(TEXT).startswith("sha256:")
+    # The hash is not part of the id.
+    changed = TEXT.replace("END_FUNCTION_BLOCK", "END_FUNCTION_BLOCK (* changed *)")
+    again = generate(_source(changed), ["AOR", "ROR", "LCR"])
+    assert [m.id for m in again] == [m.id for m in mutants]
+    assert {m.file_hash for m in again} == {sha256_text(changed)}
