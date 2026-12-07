@@ -1,0 +1,17 @@
+Command: <USERPROFILE>\Egyetem\plcverif-cli\plcverif-clic.exe -id=mutant-fb465ed5 -job=verif -lf=step7 -job.backend=nusmv -job.req=pattern -output=<USERPROFILE>\c4-ws\HUMAN_GEN_BIT_enhanced\mutation_output\plcverif-analysis\fb465ed5-fe03-418d-9153-e7c7abcdc92d "-sourcefiles={<USERPROFILE>\c4-ws\HUMAN_GEN_BIT_enhanced\mutation_output\plcverif-analysis\fb465ed5-fe03-418d-9153-e7c7abcdc92d\GEN_BIT.scl, <USERPROFILE>\c4-ws\HUMAN_GEN_BIT_enhanced\mutation_output\plcverif-analysis\fb465ed5-fe03-418d-9153-e7c7abcdc92d\GEN_BIT_Mut_fb465ed5_fe03_418d_9153_e7c7abcdc92d.scl, <USERPROFILE>\c4-ws\HUMAN_GEN_BIT_enhanced\mutation_output\plcverif-analysis\fb465ed5-fe03-418d-9153-e7c7abcdc92d\test.scl}" -job.backend.binary_path=<USERPROFILE>\Egyetem\nusmv\bin\NuSMV.exe -job.backend.timeout=60 -job.req.pattern_id=pattern-invariant -job.req.pattern_params.1=instance.outputs_match -lf.entry=aggr -job.reporters={html}
+Exit code: 0
+
+STDOUT
+PLCverif    by CERN BE-ICS-TMA, (c) 2013-2024
+   CLI version: 1.0.0.202607060841
+--------------------------------------------
+Arguments: -id=mutant-fb465ed5  -job=verif  -lf=step7  -job.backend=nusmv  -job.req=pattern  -output=<USERPROFILE>\c4-ws\HUMAN_GEN_BIT_enhanced\mutation_output\plcverif-analysis\fb465ed5-fe03-418d-9153-e7c7abcdc92d  -sourcefiles={<USERPROFILE>\c4-ws\HUMAN_GEN_BIT_enhanced\mutation_output\plcverif-analysis\fb465ed5-fe03-418d-9153-e7c7abcdc92d\GEN_BIT.scl, <USERPROFILE>\c4-ws\HUMAN_GEN_BIT_enhanced\mutation_output\plcverif-analysis\fb465ed5-fe03-418d-9153-e7c7abcdc92d\GEN_BIT_Mut_fb465ed5_fe03_418d_9153_e7c7abcdc92d.scl, <USERPROFILE>\c4-ws\HUMAN_GEN_BIT_enhanced\mutation_output\plcverif-analysis\fb465ed5-fe03-418d-9153-e7c7abcdc92d\test.scl}  -job.backend.binary_path=<USERPROFILE>\Egyetem\nusmv\bin\NuSMV.exe  -job.backend.timeout=60  -job.req.pattern_id=pattern-invariant  -job.req.pattern_params.1=instance.outputs_match  -lf.entry=aggr  -job.reporters={html}
+Program directory: <USERPROFILE>\Egyetem\plcverif-cli
+Warning: Timeout during the execution of verification backend. (60 sec) [NuSMV execution]
+Warning: The NuSMV backend execution has not been successful: Timeout. [NuSMV execution]
+
+
+STDERR
+log4j:WARN No appenders could be found for logger (org.eclipse.xtext.parser.antlr.AbstractInternalAntlrParser).
+log4j:WARN Please initialize the log4j system properly.
+log4j:WARN See http://logging.apache.org/log4j/1.2/faq.html#noconfig for more info.

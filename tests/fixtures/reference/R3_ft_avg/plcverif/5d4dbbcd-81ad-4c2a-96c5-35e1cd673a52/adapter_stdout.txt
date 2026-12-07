@@ -1,0 +1,16 @@
+Loaded project with 5 POUs and 0 ITFs
+Traceback (most recent call last):
+  File "<USERPROFILE>\Egyetem\student-serban-bsc\new-src\src\plcmutation\cli\main.py", line 550, in main
+    return handler(args)
+  File "<USERPROFILE>\Egyetem\student-serban-bsc\new-src\src\plcmutation\cli\main.py", line 467, in cmd_plcverif_analyze
+    csv_path = manager.analyze_live_mutants_with_plcverif(
+        plcverif_binary=args.plcverif_cli,
+    ...<9 lines>...
+        mutant_id=args.mutant_id,
+    )
+  File "<USERPROFILE>\Egyetem\student-serban-bsc\new-src\src\plcmutation\core\manager.py", line 1063, in analyze_live_mutants_with_plcverif
+    verification_result = parse_verification_result(report_html)
+  File "<USERPROFILE>\Egyetem\student-serban-bsc\new-src\src\plcmutation\adapters\plcverif_results.py", line 27, in parse_verification_result
+    raise PlcverifResultError(f"Unsupported PLCverif verification result: {result}")
+plcmutation.adapters.plcverif_results.PlcverifResultError: Unsupported PLCverif verification result: error
+Error: Unsupported PLCverif verification result: error

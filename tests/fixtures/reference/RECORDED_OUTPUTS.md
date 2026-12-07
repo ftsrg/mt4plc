@@ -57,9 +57,11 @@ Per mutant directory: `<mo>/plcverif-analysis/<mutant-uuid>/`. Counts are from `
 | `source_generation_error` | R3 | 10 | adapter_stdout only (no PLCverif run) | 1119-1125 | **This is the old tool's own failure**, not PLCverif output: `Codesys4MutationError: Mutation token mismatch in DELAY at 22:23: expected '-', found ''` (helper-POU positions). Relevant for the rewrite's `mutate_helpers` position mapping |
 | `number_format`, `empty_nusmv_output`, `other_error` | none of R1-R5 | 0 | | | Classes in the DB schema that no reference project exercises. Other campaign pairs have them (`<campaign>/reports/plcverif_outcomes_snapshot_20261031.csv`, 81860 bytes, columns `project, mutant_id, outcome, runtime_s, cex_rows, detail, construct`) |
 
-Not path-clean (must be scrubbed or approved before copying): `adapter_stdout.txt`, `*.cli.log`,
-`*.smv.script`, and the `plcverif-analysis/summary.json`. Clean: `*.smv`, `*.smv.cex`,
-`*.req-cfd.txt`, `*.scl`, `tests.csv`; these are already in the fixtures R1-R3 under `plcverif/`.
+**In the fixture since phase 5:** `adapter_stdout.txt`, `*.cli.log`, `*.report.html`, R3's `dependencies/` and the
+analysis `summary.json` (as `<fixture>/plcverif/summary.json`), copied by `copy_plcverif_logs.py` with the user profile
+folder replaced by `<USERPROFILE>` (author decision 2026-12-07). R3's 10 `source_generation_error` mutants have only
+`adapter_stdout.txt`. Not copied: `*.smv.script`. Clean from the start (phase 0): `*.smv`, `*.smv.cex`,
+`*.req-cfd.txt`, `*.scl`, `tests.csv`.
 
 R1 also has `<mo>/plcverif-full-analysis/20261031-022004/` (49 MB, an older run of the same
 mutants) and `plcverif-analysis/mutant-<id8>/` (a stray directory); neither is used.

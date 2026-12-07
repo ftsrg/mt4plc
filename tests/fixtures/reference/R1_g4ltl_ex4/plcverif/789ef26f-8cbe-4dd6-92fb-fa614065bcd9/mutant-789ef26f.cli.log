@@ -1,0 +1,16 @@
+Command: <USERPROFILE>\Egyetem\plcverif-cli\plcverif-clic.exe -id=mutant-789ef26f -job=verif -lf=step7 -job.backend=nusmv -job.req=pattern -output=<USERPROFILE>\c4-ws\G4LTL_Example_IndustrialAutomation_Example4_simple\mutation_output\plcverif-analysis\789ef26f-8cbe-4dd6-92fb-fa614065bcd9 "-sourcefiles={<USERPROFILE>\c4-ws\G4LTL_Example_IndustrialAutomation_Example4_simple\mutation_output\plcverif-analysis\789ef26f-8cbe-4dd6-92fb-fa614065bcd9\G4LTL_Example_IndustrialAutomation_Example4.scl, <USERPROFILE>\c4-ws\G4LTL_Example_IndustrialAutomation_Example4_simple\mutation_output\plcverif-analysis\789ef26f-8cbe-4dd6-92fb-fa614065bcd9\G4LTL_Example_IndustrialAutomation_Example4_Mut_789ef26f_8cbe_4dd6_92fb_fa614065bcd9.scl, <USERPROFILE>\c4-ws\G4LTL_Example_IndustrialAutomation_Example4_simple\mutation_output\plcverif-analysis\789ef26f-8cbe-4dd6-92fb-fa614065bcd9\test.scl}" -job.backend.binary_path=<USERPROFILE>\Egyetem\nusmv\bin\NuSMV.exe -job.backend.timeout=60 -job.req.pattern_id=pattern-invariant -job.req.pattern_params.1=instance.outputs_match -lf.entry=aggr -job.reporters={html}
+Exit code: 0
+
+STDOUT
+PLCverif    by CERN BE-ICS-TMA, (c) 2013-2024
+   CLI version: 1.0.0.202607060841
+--------------------------------------------
+Arguments: -id=mutant-789ef26f  -job=verif  -lf=step7  -job.backend=nusmv  -job.req=pattern  -output=<USERPROFILE>\c4-ws\G4LTL_Example_IndustrialAutomation_Example4_simple\mutation_output\plcverif-analysis\789ef26f-8cbe-4dd6-92fb-fa614065bcd9  -sourcefiles={<USERPROFILE>\c4-ws\G4LTL_Example_IndustrialAutomation_Example4_simple\mutation_output\plcverif-analysis\789ef26f-8cbe-4dd6-92fb-fa614065bcd9\G4LTL_Example_IndustrialAutomation_Example4.scl, <USERPROFILE>\c4-ws\G4LTL_Example_IndustrialAutomation_Example4_simple\mutation_output\plcverif-analysis\789ef26f-8cbe-4dd6-92fb-fa614065bcd9\G4LTL_Example_IndustrialAutomation_Example4_Mut_789ef26f_8cbe_4dd6_92fb_fa614065bcd9.scl, <USERPROFILE>\c4-ws\G4LTL_Example_IndustrialAutomation_Example4_simple\mutation_output\plcverif-analysis\789ef26f-8cbe-4dd6-92fb-fa614065bcd9\test.scl}  -job.backend.binary_path=<USERPROFILE>\Egyetem\nusmv\bin\NuSMV.exe  -job.backend.timeout=60  -job.req.pattern_id=pattern-invariant  -job.req.pattern_params.1=instance.outputs_match  -lf.entry=aggr  -job.reporters={html}
+Program directory: <USERPROFILE>\Egyetem\plcverif-cli
+(   440ms)> Output to file: <USERPROFILE>\c4-ws\G4LTL_Example_IndustrialAutomation_Example4_simple\mutation_output\plcverif-analysis\789ef26f-8cbe-4dd6-92fb-fa614065bcd9\mutant-789ef26f.smv.cex
+
+
+STDERR
+log4j:WARN No appenders could be found for logger (org.eclipse.xtext.parser.antlr.AbstractInternalAntlrParser).
+log4j:WARN Please initialize the log4j system properly.
+log4j:WARN See http://logging.apache.org/log4j/1.2/faq.html#noconfig for more info.
