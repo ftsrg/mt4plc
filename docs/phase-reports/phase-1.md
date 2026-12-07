@@ -1074,3 +1074,19 @@ f457b7b mutants generate: refuse an id collision between mutants of different PO
 76aed33 sysinfo: a live process that may not be queried is alive on Windows too
 96e866d check_pragmas: see every pragma spelling coverage.py and mutmut accept
 ```
+
+## Final gates (orchestrator, 2026-12-07, at 3338f51)
+
+`nox -s gates` passed in 5 minutes after two machine-resource fixes to `tools/mutate_wsl.sh`:
+WSL crash dumps of SIGXCPU-killed mutants are suppressed (`prlimit --core=1:1`, 01470f2; they had
+filled C:), and mutmut runs at most 4 children (3338f51; 16 had exhausted RAM).
+
+- Tests: 612 passed, 1 skipped, 4 xfailed (CODESYS contract cases, phases 2–4); 4 snapshots passed;
+  total coverage 99.09 %.
+- Branch coverage (gate 95 %): config, model, analysis, mutation, plans, report 100 %; app 99.90 %;
+  plcverif no code.
+- ANTLR sync check OK (8 files, 4.13.2).
+- Mutation (gate 85 %): config 99.73 %, model 100 %, analysis 100 % (1 timeout, blocked on the
+  timeout question), mutation 100 %, plans 100 %, app 99.66 %, report 100 %, platforms 100 %.
+  No survivors. Not killed: 6 `suspicious` (config 1, app 5), a different set on every run;
+  see the TODO item on rerunning `suspicious` once.
