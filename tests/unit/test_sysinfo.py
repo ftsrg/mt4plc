@@ -1,4 +1,4 @@
-"""sysinfo.py: process liveness for the run lock's stale check (plan §3.8 item 3)."""
+"""sysinfo.py: process liveness and the OS file lock behind the run lock (plan §3.8 item 3)."""
 
 from __future__ import annotations
 
@@ -6,8 +6,10 @@ import os
 import socket
 import subprocess
 import sys
+import time
+from pathlib import Path
 
-from mt4plc.sysinfo import host_name, pid_alive
+from mt4plc.sysinfo import host_name, pid_alive, try_lock_file, unlock_file
 
 
 def test_this_process_is_alive() -> None:
@@ -45,3 +47,55 @@ def test_a_pid_that_names_no_process_is_not_alive() -> None:
 
 def test_host_name() -> None:
     assert host_name() == socket.gethostname()
+
+
+HOLD = """
+import os, sys
+from mt4plc.sysinfo import try_lock_file
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0))
+os.write(fd, b"record")
+print("locked" if try_lock_file(fd) else "busy", flush=True)
+sys.stdin.read()  # hold the lock until killed
+"""
+
+
+def _open(path: Path) -> int:
+    return os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0))
+
+
+def test_the_file_lock_excludes_other_handles_in_this_process(tmp_path: Path) -> None:
+    path = tmp_path / "run.lock"
+    first, second = _open(path), _open(path)
+    try:
+        assert try_lock_file(first)
+        assert not try_lock_file(second)
+        unlock_file(first)
+        assert try_lock_file(second)
+        unlock_file(second)
+    finally:
+        os.close(first)
+        os.close(second)
+
+
+def test_the_file_lock_excludes_other_processes_and_dies_with_its_holder(tmp_path: Path) -> None:
+    path = tmp_path / "run.lock"
+    command = [sys.executable, "-c", HOLD, str(path)]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as holder:
+        fd = _open(path)
+        try:
+            assert holder.stdout is not None
+            assert holder.stdout.readline().strip() == b"locked"
+            assert not try_lock_file(fd)
+            # The record stays readable while the lock is held.
+            assert path.read_bytes() == b"record"
+            holder.kill()  # a crash: the OS releases the lock
+            holder.wait()
+            # Windows releases the locks of an ended process shortly after, not at once.
+            deadline = time.monotonic() + 10
+            while not try_lock_file(fd):
+                assert time.monotonic() < deadline, "the lock outlived its holder"
+                time.sleep(0.05)
+            unlock_file(fd)
+        finally:
+            os.close(fd)
+            holder.kill()

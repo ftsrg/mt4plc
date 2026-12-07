@@ -1,4 +1,8 @@
-"""Small operating-system queries that the pure layers receive as injected functions."""
+"""Small operating-system queries and primitives that the pure layers use through thin calls.
+
+Not mutated (pyproject ``[tool.mutmut] do_not_mutate``): each function is one OS call per
+platform, and one of the two branches never runs on a given machine.
+"""
 
 from __future__ import annotations
 
@@ -7,9 +11,19 @@ import os
 import socket
 import sys
 
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
+
 _STILL_ACTIVE = 259
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _ERROR_INVALID_PARAMETER = 87  # OpenProcess: no process has this pid
+# Windows locks byte ranges, and a locked range cannot be read through another handle. The lock
+# is therefore taken on one byte far beyond the holder record, so others can still read the
+# record. Locking past the end of a file is allowed and does not grow it; the offset stays below
+# 2**31 because the C runtime's locking() works with 32-bit file positions.
+_LOCK_OFFSET = 0x7FFF0000
 
 
 def pid_alive(pid: int) -> bool:
@@ -47,3 +61,34 @@ def pid_alive(pid: int) -> bool:
 
 def host_name() -> str:
     return socket.gethostname()
+
+
+def try_lock_file(fd: int) -> bool:
+    """Try to take an exclusive OS lock on the open file ``fd``, without waiting.
+
+    ``False`` when another open handle holds it (in this process or another one). The lock belongs
+    to this handle: the OS releases it when the handle is closed, also when the process dies, so a
+    crash never leaves it held. Windows: ``msvcrt.locking`` on one byte at ``_LOCK_OFFSET``;
+    POSIX: ``flock``.
+    """
+    if sys.platform == "win32":
+        os.lseek(fd, _LOCK_OFFSET, os.SEEK_SET)
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except PermissionError:  # EACCES: another handle holds the range
+            return False
+    else:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+    return True
+
+
+def unlock_file(fd: int) -> None:
+    """Release the lock taken by :func:`try_lock_file` on ``fd``."""
+    if sys.platform == "win32":
+        os.lseek(fd, _LOCK_OFFSET, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_UN)
