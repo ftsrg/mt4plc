@@ -99,6 +99,10 @@ PREFIX = "\\\\?\\"  # the four characters: two backslashes, a question mark, a b
     [
         (r"C:\p\a", True, PREFIX + r"C:\p\a"),
         (PREFIX + r"C:\p\a", True, PREFIX + r"C:\p\a"),  # not twice
+        # UNC: \\server\share\p -> \\?\UNC\server\share\p (the two leading backslashes go)
+        (r"\\server\share\p", True, PREFIX + r"UNC\server\share\p"),
+        (PREFIX + r"UNC\server\share\p", True, PREFIX + r"UNC\server\share\p"),
+        (r"\\server\share\p", False, r"\\server\share\p"),
         (r"C:\p\a", False, r"C:\p\a"),
         ("/home/a", False, "/home/a"),
     ],

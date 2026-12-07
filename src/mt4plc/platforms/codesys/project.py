@@ -60,8 +60,11 @@ APP_SUFFIX: Final = ".iecapp^"
 CACHE_SUFFIXES: Final = (".opt", ".precompilecache", ".compileinfo", ".bootinfo", ".bootinfo_guids")
 # Not copied into a working copy: build output.
 BUILD_DIRS: Final = frozenset({".bootapp", ".intermediate", ".compileContexts"})
-# Windows: a path with this prefix is not limited to 260 characters.
+# Windows: a path with this prefix is not limited to 260 characters. A UNC path
+# (\\server\share\...) takes the prefix \\?\UNC\ in place of its two backslashes.
 EXTENDED_PREFIX: Final = "\\\\?\\"
+UNC_PREFIX: Final = "\\\\"
+EXTENDED_UNC_PREFIX: Final = EXTENDED_PREFIX + "UNC\\"
 WINDOWS: Final = os.name == "nt"
 
 
@@ -182,9 +185,11 @@ class CodesysProject:
 
 def _extended(absolute: str, windows: bool) -> str:
     """``absolute`` with the Windows prefix that lifts the 260-character limit (once)."""
-    if windows and not absolute.startswith(EXTENDED_PREFIX):
-        return EXTENDED_PREFIX + absolute
-    return absolute
+    if not windows or absolute.startswith(EXTENDED_PREFIX):
+        return absolute
+    if absolute.startswith(UNC_PREFIX):
+        return EXTENDED_UNC_PREFIX + absolute.removeprefix(UNC_PREFIX)
+    return EXTENDED_PREFIX + absolute
 
 
 def _long(path: Path) -> str:
