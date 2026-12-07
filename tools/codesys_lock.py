@@ -10,6 +10,8 @@ Usage:
 `run` holds an OS-level lock on a file in %LOCALAPPDATA%\\mt4plc while the command runs.
 The OS releases the lock when the process dies, so a crash never leaves a stale lock.
 The holder's pid, label, command and start time are written next to it for `status`.
+The command runs with MT4PLC_CODESYS_LOCK_HELD=<holder pid> in its environment, so that mt4plc
+(which takes the same lock itself when it drives CODESYS) knows the lock is already held for it.
 
 Stdlib only. Windows (msvcrt) with a POSIX (fcntl) fallback.
 """
@@ -112,7 +114,8 @@ def cmd_run(wait: float, label: str, command: list[str]) -> int:
     INFO_FILE.write_text(json.dumps(info), encoding="utf-8")
     started = time.monotonic()
     try:
-        rc = subprocess.call(command)
+        env = dict(os.environ, MT4PLC_CODESYS_LOCK_HELD=str(os.getpid()))
+        rc = subprocess.call(command, env=env)
     finally:
         try:
             INFO_FILE.unlink()
