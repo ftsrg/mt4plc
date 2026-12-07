@@ -8,6 +8,7 @@ Plan-project numbers (tests/support.py): the plan renders TS_FB_Conveyor_<short 
 from __future__ import annotations
 
 import json
+import os
 from typing import TYPE_CHECKING
 
 import pytest
@@ -20,7 +21,7 @@ from mt4plc.model import MutantStatus
 from mt4plc.model.session import session_from_json
 from mt4plc.plans import TestPlan, read_csv
 from mt4plc.report import ScoreMode
-from tests.support import PLAN_CSV, PLAN_TOML, write_project
+from tests.support import PLAN_CSV, PLAN_TOML, exact, write_project
 from tests.unit.app.conftest import LINE10, LINE11, SCALE18, Env, ids, make_services
 
 if TYPE_CHECKING:
@@ -252,3 +253,31 @@ def test_merge_errors(tmp_path: Path) -> None:
     with pytest.raises(UsageError):
         app.plan_merge(good, other, tmp_path / "out.csv")
     assert not (tmp_path / "out.csv").exists()
+
+
+# ====================================================================== triage additions
+
+
+def test_merge_reads_and_writes_utf8_with_lf_endings(tmp_path: Path) -> None:
+    first = tmp_path / "a.csv"
+    second = tmp_path / "b.csv"
+    first.write_bytes("t1,s1,i,FB_A.Name,Größe\r\nt1,s1,o,FB_A.Out,ok\r\n".encode())
+    second.write_bytes("t1,s1,o,FB_A.Out,ok\nt2,s1,o,FB_A.Out,→ überläuft\n".encode())
+    out = tmp_path / "merged.csv"
+    app.plan_merge(first, second, out)
+    assert out.read_bytes() == (
+        "t1,s1,i,FB_A.Name,Größe\nt1,s1,o,FB_A.Out,ok\nt2,s1,o,FB_A.Out,→ überläuft\n".encode()
+    )
+
+
+def test_merge_error_messages(tmp_path: Path) -> None:
+    good = tmp_path / "a.csv"
+    good.write_text(PLAN_CSV, encoding="utf-8")
+    missing = tmp_path / "missing.csv"
+    with pytest.raises(UsageError, match=exact(f"cannot read {missing}: {os.strerror(2)}")):
+        app.plan_merge(good, missing, tmp_path / "out.csv")
+    other = tmp_path / "other.csv"
+    other.write_text(PLAN_CSV.replace("FB_Conveyor.", "FB_Pump."), encoding="utf-8")
+    message = "cannot merge plans for different FBs (FB_Conveyor, FB_Pump)"
+    with pytest.raises(UsageError, match=exact(message)):
+        app.plan_merge(good, other, tmp_path / "out.csv")

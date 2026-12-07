@@ -8,6 +8,7 @@ from mt4plc.app.workspace import open_workspace
 from mt4plc.errors import UsageError
 from mt4plc.model import PlanRecord
 from mt4plc.plans import PlanFormatError, TestPlan, merge, parse_origin, read_csv, write_csv
+from mt4plc.textfile import ENCODING
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -51,7 +52,7 @@ def plan_merge(first: Path, second: Path, output: Path) -> TestPlan:
     plans = []
     for path in (first, second):
         try:
-            plans.append(TestPlan(read_csv(path.read_text(encoding="utf-8"))))
+            plans.append(TestPlan(read_csv(path.read_text(encoding=ENCODING))))
         except OSError as error:
             raise UsageError(f"cannot read {path}: {error.strerror or error}") from None
         except PlanFormatError as error:
@@ -60,7 +61,7 @@ def plan_merge(first: Path, second: Path, output: Path) -> TestPlan:
         merged = merge(plans[0], plans[1])
     except PlanFormatError as error:
         raise UsageError(str(error)) from None
-    output.write_text(write_csv(merged.rows), encoding="utf-8", newline="\n")
+    output.write_text(write_csv(merged.rows), encoding=ENCODING, newline="\n")
     return merged
 
 
@@ -76,7 +77,8 @@ def plan_render(config_path: Path, services: Services, *, plan: str) -> PlanReco
         matches = [p for p in session.plans if p.id.removeprefix("sha256:").startswith(prefix)]
         if len(prefix) < MIN_ID_PREFIX or len(matches) != 1:
             raise UsageError(f"{plan} is neither a plan file nor the id of exactly one known plan")
-        test_plan = ws.read_plan(ws.config.root / matches[0].path, matches[0].origin)
+        # The session already knows this plan, so ``ws.render`` keeps the recorded origin.
+        test_plan = ws.read_plan(ws.config.root / matches[0].path)
     target = ws.config.target(test_plan.target)
     if target is None:
         raise UsageError(f"the plan is for {test_plan.target}, which is not a configured target")

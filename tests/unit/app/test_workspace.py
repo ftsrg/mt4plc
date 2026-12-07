@@ -1,0 +1,267 @@
+"""app/workspace.py: the files under ``.mt4plc`` and the services a use case works with.
+
+Every test in this folder runs with the text-file defaults of a Windows machine
+(tests/conftest.py: ``windows_text_defaults``), so a file written or read without an explicit
+encoding or newline shows up here whatever the OS of the test run is.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import errno
+import hashlib
+import json
+import os
+from datetime import UTC, timedelta
+from typing import TYPE_CHECKING
+
+import pytest
+
+from mt4plc.app.workspace import Services, Workspace, open_workspace, rendered_hash
+from mt4plc.config import Target
+from mt4plc.errors import UsageError
+from mt4plc.model import Exclusion, Mutant, PlanRecord, Session, SourceRef
+from mt4plc.model.session import session_to_json
+from mt4plc.plans import Manifest, TestPlan, read_csv
+from mt4plc.platforms.base import RenderedTests
+from tests.platforms.fake import FAKE, FakeRenderer
+from tests.support import PLAN_CSV, exact
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from mt4plc.platforms.base import Project
+    from tests.unit.app.conftest import Env
+
+HEX = "ab" * 32
+MANIFEST = Manifest(
+    plan_id=f"sha256:{HEX}",
+    renderer="fake/trivial@1",
+    test_fb="TS_X",
+    cases={"case_é": ("TS_X.Test_é",), "b": ("TS_X.Test_b",)},
+    semantics={"kill_rule": "a rule"},
+    files=(),
+)
+
+
+def _workspace(env: Env) -> Workspace:
+    return open_workspace(env.config, env.services)
+
+
+# ---------------------------------------------------------------------- services
+
+
+def test_the_default_clock_is_utc() -> None:
+    now = Services().now()
+    assert now.tzinfo is UTC
+    assert now.utcoffset() == timedelta(0)
+
+
+# ---------------------------------------------------------------------- session file
+
+
+def test_the_session_file_is_two_space_indented_json_with_lf_endings(env: Env) -> None:
+    ws = _workspace(env)
+    ws.save_session(Session("fake", "sha256:ignored"))
+    config_hash = ws.config.config_hash
+    assert (env.root / ".mt4plc" / "session.json").read_bytes() == (
+        "{\n"
+        '  "schema": "mt4plc.session/1",\n'
+        '  "platform": "fake",\n'
+        f'  "config_hash": "{config_hash}",\n'
+        '  "checks": [],\n'
+        '  "plans": [],\n'
+        '  "mutants": [],\n'
+        '  "runs": [],\n'
+        '  "analyses": []\n'
+        "}\n"
+    ).encode("ascii")
+
+
+def test_saving_twice_keeps_the_state_folder_and_leaves_no_temporary_file(env: Env) -> None:
+    ws = _workspace(env)
+    ws.save_session(Session("fake", "c"))
+    ws.save_session(Session("fake", "c"))
+    assert sorted(p.name for p in (env.root / ".mt4plc").iterdir()) == ["session.json"]
+
+
+def test_the_session_is_read_as_utf8_whatever_the_locale(env: Env) -> None:
+    mutant = Mutant(
+        "m_1", SourceRef("FB_Conveyor", "conveyor.st"), 10, 18, "LCR", "AND", "OR",
+        Exclusion("überläuft → hängt"),
+    )  # fmt: skip
+    session = Session("fake", "c").with_mutants([mutant])
+    # An editor may save the file with raw UTF-8 characters instead of \u escapes.
+    raw = json.dumps(session_to_json(session), ensure_ascii=False).encode("utf-8")
+    state = env.root / ".mt4plc"
+    state.mkdir()
+    (state / "session.json").write_bytes(raw)
+    loaded = _workspace(env).load_session()
+    assert loaded.mutants[0].excluded == Exclusion("überläuft → hängt")
+
+
+# ---------------------------------------------------------------------- plan files
+
+
+def test_a_plan_is_read_as_utf8_whatever_the_locale(env: Env, tmp_path: Path) -> None:
+    path = env.root / "plan.csv"
+    path.write_bytes("t1,s1,i,FB_A.Name,Größe → 5\nt1,s1,o,FB_A.Out,überläuft\n".encode())
+    plan = _workspace(env).read_plan(path)
+    assert [row.value for row in plan.rows] == ["Größe → 5", "überläuft"]
+
+
+def test_an_unreadable_plan_gives_the_system_message(env: Env) -> None:
+    missing = env.root / "missing.csv"
+    expected = f"cannot read the plan {missing}: {os.strerror(errno.ENOENT)}"
+    with pytest.raises(UsageError, match=exact(expected)):
+        _workspace(env).read_plan(missing)
+
+
+def test_a_plan_read_with_an_origin_keeps_it(env: Env) -> None:
+    path = env.root / "plan.csv"
+    path.write_text(PLAN_CSV, encoding="utf-8")
+    origin = {"source": "llm", "model": "m"}
+    assert _workspace(env).read_plan(path, origin).origin == origin
+    assert _workspace(env).read_plan(path).origin == {"source": "human"}
+
+
+# ---------------------------------------------------------------------- rendered plans
+
+
+def _rendered(files: dict[str, str]) -> RenderedTests:
+    return RenderedTests(files=files, manifest=MANIFEST)
+
+
+FILES = {
+    "TS_X.st": "FUNCTION_BLOCK TS_X\r\n(* ö → ü *)\nEND_FUNCTION_BLOCK\r\n",
+    "sub/one.st": "one\n",
+    "sub/two.st": "two\r\n",
+}
+
+
+def test_save_rendered_writes_the_files_byte_for_byte(env: Env) -> None:
+    ws = _workspace(env)
+    relative = ws.save_rendered(_rendered(FILES))
+    folder = env.root / ".mt4plc" / "rendered" / HEX
+    assert relative == f".mt4plc/rendered/{HEX}/manifest.json"
+    for name, text in FILES.items():
+        assert (folder / "files" / name).read_bytes() == text.encode("utf-8")
+
+
+def test_save_rendered_writes_the_manifest(env: Env) -> None:
+    ws = _workspace(env)
+    ws.save_rendered(_rendered(FILES))
+    folder = env.root / ".mt4plc" / "rendered" / HEX
+    assert (folder / "manifest.json").read_bytes() == (
+        "{\n"
+        '  "schema": "mt4plc.manifest/1",\n'
+        f'  "plan_id": "sha256:{HEX}",\n'
+        '  "renderer": "fake/trivial@1",\n'
+        '  "test_fb": "TS_X",\n'
+        '  "semantics": {\n'
+        '    "kill_rule": "a rule"\n'
+        "  },\n"
+        '  "cases": {\n'
+        '    "case_\\u00e9": [\n'
+        '      "TS_X.Test_\\u00e9"\n'
+        "    ],\n"
+        '    "b": [\n'
+        '      "TS_X.Test_b"\n'
+        "    ]\n"
+        "  },\n"
+        '  "files": [\n'
+        '    "TS_X.st",\n'
+        '    "sub/one.st",\n'
+        '    "sub/two.st"\n'
+        "  ]\n"
+        "}\n"
+    ).encode("ascii")
+
+
+def test_load_rendered_round_trips_and_reads_utf8(env: Env) -> None:
+    ws = _workspace(env)
+    assert ws.load_rendered(f"sha256:{HEX}") is None
+    ws.save_rendered(_rendered(FILES))
+    loaded = ws.load_rendered(f"sha256:{HEX}")
+    assert loaded is not None
+    assert dict(loaded.files) == FILES
+    assert loaded.manifest == dataclasses.replace(MANIFEST, files=tuple(sorted(FILES)))
+    # A manifest saved by another tool may hold raw UTF-8 characters.
+    folder = env.root / ".mt4plc" / "rendered" / HEX
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    (folder / "manifest.json").write_bytes(json.dumps(manifest, ensure_ascii=False).encode("utf-8"))
+    again = ws.load_rendered(f"sha256:{HEX}")
+    assert again is not None
+    assert "case_é" in again.manifest.cases
+
+
+def test_all_rendered_lists_every_plan_folder(env: Env) -> None:
+    ws = _workspace(env)
+    assert ws.all_rendered() == []
+    ws.save_rendered(_rendered({"a.st": "a\n"}))
+    other = dataclasses.replace(MANIFEST, plan_id="sha256:" + "cd" * 32, test_fb="TS_Y")
+    ws.save_rendered(RenderedTests({"b.st": "b\n"}, other))
+    assert [r.manifest.test_fb for r in ws.all_rendered()] == ["TS_X", "TS_Y"]
+
+
+def test_rendered_hash_covers_names_and_texts_in_path_order() -> None:
+    rendered = _rendered({"b.st": "2", "a.st": "1"})
+    expected = "sha256:" + hashlib.sha256(b"a.st\x001\x00b.st\x002\x00").hexdigest()
+    assert rendered_hash(rendered) == expected
+    assert rendered_hash(_rendered({"a.st": "1", "b.st": "2"})) == expected
+
+
+# ---------------------------------------------------------------------- render
+
+
+PLAN = TestPlan(read_csv(PLAN_CSV))
+TARGET = Target("FB_Conveyor", ("Fn_Scale",), plan="plans/conveyor.csv")
+
+
+class _SpyRenderer(FakeRenderer):
+    def __init__(self) -> None:
+        self.projects: list[Project] = []
+
+    def render(self, plan: TestPlan, target: Target, project: Project) -> RenderedTests:
+        self.projects.append(project)
+        return super().render(plan, target, project)
+
+
+def test_render_hands_the_project_to_the_renderer(env: Env) -> None:
+    spy = _SpyRenderer()
+    platforms = {**env.services.platforms, "fake": dataclasses.replace(FAKE, renderer=spy)}
+    services = dataclasses.replace(env.services, platforms=platforms)
+    ws = open_workspace(env.config, services)
+    ws.render(PLAN, TARGET, Session("fake", "c"))
+    assert spy.projects == [ws.project]
+    # Rendered once per plan id: the second call reads the files back.
+    ws.render(PLAN, TARGET, Session("fake", "c"))
+    assert len(spy.projects) == 1
+
+
+def test_render_keeps_what_the_session_knows_about_the_plan(env: Env) -> None:
+    known = PlanRecord(
+        PLAN.id, "elsewhere/p.csv", "FB_Conveyor", {"source": "llm", "model": "gpt-x"}
+    )
+    ws = _workspace(env)
+    _, session = ws.render(PLAN, TARGET, Session("fake", "c").with_plan(known))
+    record = session.plan(PLAN.id)
+    assert record is not None
+    assert record.path == "elsewhere/p.csv"
+    assert record.origin == {"source": "llm", "model": "gpt-x"}
+    assert record.id == PLAN.id
+    assert record.target == "FB_Conveyor"
+    assert record.rendered is not None
+    assert record.rendered.renderer == "fake/trivial@1"
+
+
+def test_render_of_an_unknown_plan_records_the_targets_plan_path_and_the_plans_origin(
+    env: Env,
+) -> None:
+    origin = {"source": "llm", "model": "m"}
+    plan = TestPlan(read_csv(PLAN_CSV), origin=origin)
+    _, session = _workspace(env).render(plan, TARGET, Session("fake", "c"))
+    record = session.plan(plan.id)
+    assert record is not None
+    assert record.path == "plans/conveyor.csv"
+    assert record.origin == origin

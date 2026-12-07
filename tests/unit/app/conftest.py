@@ -45,6 +45,11 @@ def make_services(platforms: Mapping[str, Platform], events: list[Event]) -> Ser
     )
 
 
+@pytest.fixture(autouse=True)
+def _windows_files(windows_text_defaults: None) -> None:
+    """Every app test runs with a Windows machine's text file defaults (see tests/conftest.py)."""
+
+
 @pytest.fixture
 def env(tmp_path: Path, platforms: Mapping[str, Platform]) -> Env:
     """The two-target sample project (tests/support.py) with injected services."""

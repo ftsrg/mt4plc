@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Self
 
 from mt4plc.errors import ToolFailure
+from mt4plc.textfile import ENCODING
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -78,7 +79,11 @@ class RunLock:
             fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
             return False
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(
+            fd,
+            "w",
+            encoding=ENCODING,  # pragma: no mutate - json.dump escapes non-ASCII: text is ASCII
+        ) as handle:
             json.dump(asdict(self.holder), handle)
         return True
 
@@ -90,7 +95,7 @@ class RunLock:
         if self._create():
             return
         try:
-            text = self.path.read_text(encoding="utf-8")
+            text = self.path.read_text(encoding=ENCODING, errors="replace")
         except FileNotFoundError:
             text = None  # released between our attempt and the read: try once more below
         other = None if text is None else LockHolder.from_text(text)
@@ -104,7 +109,7 @@ class RunLock:
 
     def release(self) -> None:
         try:
-            current = LockHolder.from_text(self.path.read_text(encoding="utf-8"))
+            current = LockHolder.from_text(self.path.read_text(encoding=ENCODING, errors="replace"))
         except FileNotFoundError:
             return
         if current == self.holder:

@@ -3,7 +3,8 @@ from __future__ import annotations
 import io
 import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import IO, TYPE_CHECKING, Any
 
 import pytest
 
@@ -15,6 +16,36 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from mt4plc.platforms.base import Platform
+
+
+@pytest.fixture
+def windows_text_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Text files opened through ``pathlib`` use the defaults of a Windows machine.
+
+    On Windows a text file opened without ``encoding`` uses the ANSI code page (cp1252 here) and
+    one opened for writing without ``newline`` turns ``"\n"`` into ``"\r\n"``. Linux (and the WSL
+    mutation clone) uses UTF-8 and no translation, so a missing ``encoding=`` or ``newline=`` in
+    the code under test only shows up there if the test runs under these defaults. Binary mode and
+    explicit arguments are left alone.
+    """
+    real_open = Path.open
+
+    def windows_open(
+        self: Path,
+        mode: str = "r",
+        buffering: int = -1,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+    ) -> IO[Any]:
+        if "b" not in mode:
+            if encoding in (None, "locale"):  # "locale" is what pathlib passes for None
+                encoding = "cp1252"
+            if newline is None and any(c in mode for c in "wax"):
+                newline = "\r\n"
+        return real_open(self, mode, buffering, encoding, errors, newline)
+
+    monkeypatch.setattr(Path, "open", windows_open)
 
 
 @pytest.fixture

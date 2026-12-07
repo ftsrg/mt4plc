@@ -29,6 +29,7 @@ from mt4plc.model.source import sha256_text
 from mt4plc.plans import Manifest, ManifestFormatError, PlanFormatError, TestPlan, read_csv
 from mt4plc.platforms.base import PLATFORMS, RenderedTests, ResolveError, TestRef
 from mt4plc.sysinfo import host_name, pid_alive
+from mt4plc.textfile import ENCODING
 
 if TYPE_CHECKING:
     from mt4plc.config import Config, Target
@@ -94,7 +95,8 @@ class Workspace:
         if not self.has_session():
             raise UsageError(f"no session in {self.state_dir}; run `mt4plc init` first")
         try:
-            session = session_from_json(json.loads(self.session_path.read_text(encoding="utf-8")))
+            text = self.session_path.read_text(encoding=ENCODING)
+            session = session_from_json(json.loads(text))
         except (ValueError, SessionFormatError) as error:
             raise UsageError(f"{self.session_path} is not a valid session: {error}") from None
         if session.platform != self.platform.name:
@@ -106,10 +108,13 @@ class Workspace:
 
     def save_session(self, session: Session) -> None:
         session = session.with_config_hash(self.config.config_hash)
-        self.state_dir.mkdir(parents=True, exist_ok=True)
-        tmp = self.session_path.with_suffix(".json.tmp")
+        self.state_dir.mkdir(exist_ok=True)  # the config folder exists: it holds the config file
+        tmp = self.session_path.with_suffix(".json.tmp")  # pragma: no mutate - temp name unseen
+        text = json.dumps(session_to_json(session), indent=2) + "\n"
         tmp.write_text(
-            json.dumps(session_to_json(session), indent=2) + "\n", encoding="utf-8", newline="\n"
+            text,
+            encoding=ENCODING,  # pragma: no mutate - json.dumps escapes non-ASCII: text is ASCII
+            newline="\n",
         )
         os.replace(tmp, self.session_path)
 
@@ -146,7 +151,7 @@ class Workspace:
     # ------------------------------------------------------------------ plans and rendered tests
     def read_plan(self, path: Path, origin: Mapping[str, str] | None = None) -> TestPlan:
         try:
-            text = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding=ENCODING)
         except OSError as error:
             raise UsageError(f"cannot read the plan {path}: {error.strerror or error}") from None
         try:
@@ -165,9 +170,11 @@ class Workspace:
         if not manifest_path.is_file():
             return None
         try:
-            manifest = Manifest.from_json(json.loads(manifest_path.read_text(encoding="utf-8")))
+            manifest = Manifest.from_json(json.loads(manifest_path.read_text(encoding=ENCODING)))
+            # Bytes, not text mode: save_rendered writes the files untranslated, so a CRLF in a
+            # rendered file must come back as CRLF (its hash is part of the run's staleness check).
             files = {
-                name: (directory / "files" / name).read_text(encoding="utf-8")
+                name: (directory / "files" / name).read_bytes().decode(ENCODING)
                 for name in manifest.files
             }
         except (OSError, ValueError, ManifestFormatError) as error:
@@ -187,7 +194,7 @@ class Workspace:
         for name, text in rendered.files.items():
             path = directory / "files" / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8", newline="")
+            path.write_text(text, encoding=ENCODING, newline="")
         manifest = Manifest(
             plan_id=rendered.manifest.plan_id,
             renderer=rendered.manifest.renderer,
@@ -198,7 +205,9 @@ class Workspace:
         )
         manifest_path = directory / MANIFEST_FILE
         manifest_path.write_text(
-            json.dumps(manifest.to_json(), indent=2) + "\n", encoding="utf-8", newline="\n"
+            json.dumps(manifest.to_json(), indent=2) + "\n",
+            encoding=ENCODING,  # pragma: no mutate - json.dumps escapes non-ASCII: text is ASCII
+            newline="\n",
         )
         return manifest_path.relative_to(self.config.root).as_posix()
 
