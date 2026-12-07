@@ -1,0 +1,111 @@
+"""The virtual PLC (CODESYS Control Win) must be running before every PLC execution (plan §3.3b).
+
+Copied (plan §9.0, copy-first) from the measurement campaign, ``src/mutation/plcmutation_adapter.py``
+(``PlcmutationAdapter.get_codesys_service_status`` and ``restart_codesys_control_service``) at the
+commit pinned in ``docs/reference-pins.md``. Changes:
+
+* the two methods are methods of :class:`PlcService`, whose settings (service name and systray
+  binary) come from ``.env`` (``MT4PLC_PLC_SERVICE``, ``MT4PLC_PLC_SYSTRAY``) through the config
+  layer; the campaign's hardcoded defaults (including its credential defaults) are not copied;
+* ``print`` goes to an ``on_log`` callback (mt4plc reports progress as events, plan §3.8);
+* approved change (TODO.md, Decided 2026-12-07): the campaign's ``_cleanup_headless_codesys``
+  (``taskkill /F /IM CODESYS.exe``, which kills every CODESYS 3.5 process on the machine) is not
+  called. mt4plc kills only the CODESYS process it started (``scriptengine``).
+
+Observed here (phase 0, S3): ``sc.exe stop/start`` is denied for a non-elevated user (rc 5), and
+the systray's ``start:`` returns rc 1 although the service starts; success is judged by polling
+the service state, as below.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+def _ignore(message: str) -> None:
+    del message
+
+
+@dataclass
+class PlcService:
+    plc_service_name: str
+    plc_systray_bin: Path | None
+    on_log: Callable[[str], None] = field(default=_ignore)
+
+    def get_codesys_service_status(self) -> str:
+        """
+        Returns the current state of the CODESYS Control Win V3 service ('RUNNING', 'STOPPED', etc.).
+        """
+        try:
+            res = subprocess.run(
+                ["sc.exe", "query", self.plc_service_name],
+                capture_output=True,
+                text=True,
+                errors="replace"
+            )
+            for line in res.stdout.splitlines():
+                if "STATE" in line:
+                    for state in ["RUNNING", "STOPPED", "STOP_PENDING", "START_PENDING", "PAUSED"]:
+                        if state in line:
+                            return state
+        except Exception as ex:
+            self.on_log(f"   [Virtual PLC] Warning querying service state: {ex}")
+        return "UNKNOWN"
+
+    def restart_codesys_control_service(self, timeout: float = 20.0, settle_delay: float = 3.0) -> bool:
+        """
+        Restarts the CODESYS Control Win V3 - x64 virtual PLC service before test execution.
+        Supports both elevated admin commands (sc.exe stop/start) and standard user sessions
+        via CODESYSControlSysTray.exe fallback.
+        """
+        self.on_log(f"[Virtual PLC] Restarting service '{self.plc_service_name}' before execution...")
+        st = self.get_codesys_service_status()
+        self.on_log(f"   [Virtual PLC] Initial service status: {st}")
+
+        # If not stopped, initiate stop
+        if st != "STOPPED":
+            self.on_log("   [Virtual PLC] Stopping service...")
+            res = subprocess.run(["sc.exe", "stop", self.plc_service_name], capture_output=True, text=True, errors="replace")
+            # If access denied (error 5) or failed, fall back to CODESYSControlSysTray.exe
+            if res.returncode != 0 or "FAILED 5" in (res.stdout + res.stderr):
+                if self.plc_systray_bin and self.plc_systray_bin.exists():
+                    subprocess.run([str(self.plc_systray_bin), "stop"], capture_output=True, text=True, check=False)
+
+            # Wait for STOPPED status
+            start_t = time.time()
+            while time.time() - start_t < timeout:
+                if self.get_codesys_service_status() == "STOPPED":
+                    break
+                time.sleep(0.5)
+
+            st = self.get_codesys_service_status()
+            self.on_log(f"   [Virtual PLC] Status after stop attempt: {st}")
+
+        # Start service
+        self.on_log("   [Virtual PLC] Starting service...")
+        res = subprocess.run(["sc.exe", "start", self.plc_service_name], capture_output=True, text=True, errors="replace")
+        if res.returncode != 0 or "FAILED 5" in (res.stdout + res.stderr):
+            if self.plc_systray_bin and self.plc_systray_bin.exists():
+                subprocess.run([str(self.plc_systray_bin), "start:"], capture_output=True, text=True, check=False)
+
+        # Wait for RUNNING status
+        start_t = time.time()
+        while time.time() - start_t < timeout:
+            if self.get_codesys_service_status() == "RUNNING":
+                break
+            time.sleep(0.5)
+
+        final_st = self.get_codesys_service_status()
+        self.on_log(f"   [Virtual PLC] Status after start attempt: {final_st}")
+
+        if final_st == "RUNNING":
+            self.on_log(f"   [Virtual PLC] Service '{self.plc_service_name}' is running. Settling for {settle_delay}s...")
+            time.sleep(settle_delay)
+            return True
+        else:
+            self.on_log(f"   [!] [Virtual PLC] Warning: Service '{self.plc_service_name}' status is {final_st} (expected RUNNING).")
+            return False
