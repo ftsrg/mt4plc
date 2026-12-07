@@ -94,6 +94,9 @@ ignore = [
     "PLR0917",  # mutant identity has six positional fields (plan §3.5)
 ]
 
+[tool.ruff.lint.isort]
+known-first-party = ["mt4plc", "tests", "tools"]
+
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["PLC0415", "S101"]
 
@@ -164,7 +167,8 @@ forbidden_modules = [
 # ---------------------------------------------------------------- mutmut 3.10 (runs only in WSL, plan §6.3)
 [tool.mutmut]
 source_paths = ["src/mt4plc"]
-pytest_add_cli_args_test_selection = ["tests"]
+# tests/tools tests the gate scripts, not mt4plc (and tools/ is not copied into mutants/).
+pytest_add_cli_args_test_selection = ["tests/unit", "tests/contract", "tests/e2e"]
 do_not_mutate = [
     # Not mutated (plan §6.3): the generated ANTLR parser and the CLI argument wiring.
     "src/mt4plc/analysis/generated/*",
