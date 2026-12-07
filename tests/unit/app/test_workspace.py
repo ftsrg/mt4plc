@@ -25,7 +25,7 @@ from mt4plc.model.session import session_to_json
 from mt4plc.plans import Manifest, TestPlan, read_csv
 from mt4plc.platforms.base import RenderedTests
 from tests.platforms.fake import FAKE, FakeRenderer
-from tests.support import PLAN_CSV, exact
+from tests.support import PLAN_CSV, PLAN_TOML, PUMP_ST, exact, write_project
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -266,3 +266,32 @@ def test_render_of_an_unknown_plan_records_the_given_path_and_the_plans_origin(
     assert record is not None
     assert record.path == "p.csv"
     assert record.origin == origin
+
+
+# ---------------------------------------------------------------------- current test FBs
+
+
+def test_current_test_fbs_of_targets_with_a_test_fb(env: Env) -> None:
+    text = env.config.read_text(encoding="utf-8")
+    env.config.write_text(text.replace('"TS_Pump"', '"ts_pump"'), encoding="utf-8", newline="\n")
+    # The name as the project spells it (the run records that one too).
+    assert _workspace(env).current_test_fbs() == {
+        "FB_Conveyor": "TS_Conveyor",
+        "FB_Pump": "TS_Pump",
+    }
+    pump = env.root / "src" / "pump.st"
+    pump.write_text(PUMP_ST.replace("TS_Pump", "TS_Other"), encoding="utf-8", newline="\n")
+    assert _workspace(env).current_test_fbs() == {"FB_Conveyor": "TS_Conveyor", "FB_Pump": None}
+
+
+def test_current_test_fbs_of_a_target_with_a_plan(env: Env) -> None:
+    config = write_project(env.root, PLAN_TOML, plan=True)
+    plan_file = env.root / "plans" / "conveyor.csv"
+    ws = open_workspace(config, env.services)
+    assert ws.current_test_fbs() == {"FB_Conveyor": None}  # not rendered yet
+    ws.render(PLAN, TARGET, Session("fake", "c"), path="plans/conveyor.csv")
+    assert ws.current_test_fbs() == {"FB_Conveyor": f"TS_FB_Conveyor_{PLAN.short_id}"}
+    plan_file.write_text("only,three,fields\n", encoding="utf-8", newline="\n")
+    assert ws.current_test_fbs() == {"FB_Conveyor": None}  # the plan is invalid
+    plan_file.unlink()
+    assert ws.current_test_fbs() == {"FB_Conveyor": None}  # the plan is gone

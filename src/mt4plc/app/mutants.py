@@ -41,7 +41,8 @@ def verdicts(ws: Workspace, session: Session) -> dict[str, Verdict]:
         names.extend(run.pou_hashes)
         names.extend(run.test_fb_hashes)
     current = ws.current_hashes(names)
-    return {m.id: derive(session, m, current) for m in session.mutants}
+    test_fbs = ws.current_test_fbs()
+    return {m.id: derive(session, m, current, test_fbs) for m in session.mutants}
 
 
 @dataclass(frozen=True)

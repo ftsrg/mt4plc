@@ -566,6 +566,21 @@ def test_verdicts_go_stale_when_a_test_fb_changes(env: Env) -> None:
     assert [statuses[m] for m in ids(SCALE18)] == [MutantStatus.LIVE] * 2
 
 
+def test_verdicts_go_stale_when_a_target_switches_to_another_test_fb(env: Env) -> None:
+    # Review finding 8 (plan §3.3a): FB_Pump's tests are now TS_Conveyor. TS_Pump itself did not
+    # change, but it no longer evaluates FB_Pump's mutants, so their verdicts are stale.
+    _ready(env)
+    app.run(env.config, env.services, selection=Selection())
+    text = env.config.read_text(encoding="utf-8")
+    env.config.write_text(
+        text.replace('test = "TS_Pump"', 'test = "TS_Conveyor"'), encoding="utf-8", newline="\n"
+    )
+    app.check(env.config, env.services)
+    rows = app.list_mutants(env.config, env.services, selection=Selection(statuses=("stale",)))
+    # FB_Pump evaluated Fn_Scale's and its own mutants.
+    assert [r.mutant.id for r in rows] == ids(SCALE18 + PUMP8 + PUMP9)
+
+
 # ====================================================================== report
 
 

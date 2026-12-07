@@ -139,6 +139,27 @@ def test_a_corrupt_rendered_manifest(plan_env: Env) -> None:
         app.run(plan_env.config, plan_env.services, selection=Selection())
 
 
+def test_a_changed_plan_makes_the_verdicts_of_its_target_stale(plan_env: Env) -> None:
+    # Review finding 8 (plan §3.3a): the evaluating test FB of FB_Conveyor is now the one rendered
+    # from the new plan. The old rendered test FB is unchanged on disk, so only the comparison of
+    # the run's test FB with the target's current one shows that the verdicts are stale.
+    app.init(plan_env.config, plan_env.services)
+    app.check(plan_env.config, plan_env.services)
+    app.generate_mutants(plan_env.config, plan_env.services)
+    app.run(plan_env.config, plan_env.services, selection=Selection())
+    plan_file = plan_env.root / "plans" / "conveyor.csv"
+    plan_file.write_text(PLAN_CSV.replace("Speed,5", "Speed,6"), encoding="utf-8", newline="\n")
+    stale = Selection(statuses=("stale",))
+    # Before the new plan is rendered the target's current test FB is unknown: stale as well.
+    assert len(app.list_mutants(plan_env.config, plan_env.services, selection=stale)) == 8
+    app.check(plan_env.config, plan_env.services)
+    rows = app.list_mutants(plan_env.config, plan_env.services, selection=stale)
+    assert [r.mutant.id for r in rows] == ids(LINE10 + LINE11 + SCALE18)
+    # Rerunning them with the new plan's test FB makes them current again.
+    app.run(plan_env.config, plan_env.services, selection=stale)
+    assert app.list_mutants(plan_env.config, plan_env.services, selection=stale) == ()
+
+
 def test_rendered_test_fb_hashes_make_verdicts_stale(plan_env: Env) -> None:
     app.init(plan_env.config, plan_env.services)
     app.check(plan_env.config, plan_env.services)

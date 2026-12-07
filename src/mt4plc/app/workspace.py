@@ -140,6 +140,28 @@ class Workspace:
                 return rendered_hash(rendered)
         return None
 
+    def current_test_fbs(self) -> dict[str, str | None]:
+        """The test FB that evaluates each configured target now (plan §3.3a, verdict staleness).
+
+        A target with ``test`` has that FB; a target with ``plan`` has the test FB rendered from the
+        plan its file holds now. ``None`` when it cannot be known without new work: the test FB
+        does not resolve, the plan is unreadable, or it is not rendered yet (``check`` renders it).
+        """
+        return {target.fb: self._current_test_fb(target) for target in self.config.targets}
+
+    def _current_test_fb(self, target: Target) -> str | None:
+        if target.plan is None:
+            assert target.test is not None  # config validation: exactly one of test / plan
+            try:
+                return self.project.resolve(target.test).pou
+            except ResolveError:
+                return None
+        try:
+            rendered = self.load_rendered(self.read_plan(self.config.root / target.plan).id)
+        except UsageError:
+            return None
+        return None if rendered is None else rendered.manifest.test_fb
+
     def current_hashes(self, names: Iterable[str]) -> dict[str, str]:
         hashes: dict[str, str] = {}
         for name in dict.fromkeys(names):
