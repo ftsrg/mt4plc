@@ -162,13 +162,12 @@ def mutation_gate(text: str, packages: list[str], minimum: float) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="gates")
-    sub = parser.add_subparsers(dest="gate", required=True)
-    for name in ("coverage", "mutation"):
-        p = sub.add_parser(name)
-        p.add_argument("report", type=Path)
-        p.add_argument("--min", type=float, required=True, dest="minimum")
-        p.add_argument("packages", nargs="*")
-    args = parser.parse_args(argv)
+    parser.add_argument("gate", choices=["coverage", "mutation"])
+    parser.add_argument("report", type=Path)
+    parser.add_argument("--min", type=float, required=True, dest="minimum")
+    parser.add_argument("packages", nargs="*")
+    # Intermixed: the packages may follow --min on every 3.12.x (3.12.3 in WSL needs it).
+    args = parser.parse_intermixed_args(argv)
     text = args.report.read_text(encoding="utf-8")
     if args.gate == "coverage":
         if not args.packages:
