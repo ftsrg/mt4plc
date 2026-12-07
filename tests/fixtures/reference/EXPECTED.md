@@ -79,6 +79,12 @@ The excluded mutants: `campaign_uuid`, `pou`, `line`, `col`, `operator`, `origin
 | `latest_json_status` | campaign | present where `latest.json` gives another status than the database (R1: `equivalent`, set after the PLCverif analysis) |
 | `evaluated_by`, `killed_by`, `equivalent`, `note` | hand | the expected verdict's reasons |
 
+Which tokens are mutants: every operator token of a body (`analysis/candidates.py`). A unary `+`
+or `-` is an AOR mutant like a binary one, as in the old tool (author decision 2026-12-07, for
+campaign parity). mt4plc's grammar differs from the old tool's in pragmas (`{...}` only), strings
+(IEC `$` escapes) and the `=>` token (phase 2 report, "Review fixes and author decisions"); no
+mutant of R1-R6 is affected, so the campaign sets above hold unchanged.
+
 The old tool reported columns on a POU's first non-blank implementation line too small by that
 line's indentation (it stripped the implementation text). `col` is the true column, checked against
 the source by the script; `column_note` says by how much the stored column differs (R3: DELAY line

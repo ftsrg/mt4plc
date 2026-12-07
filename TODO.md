@@ -27,40 +27,43 @@ Phase 2 (done on branch `phase-2-core`, see `docs/phase-reports/phase-2.md`):
       the contract tests run on R6's CRLF files.
 
 Phase 2 follow-ups (open; each needs the author):
-- [ ] **Grammar: the `OTHER` rule hides operators** (bug in both tools, found in phase 2). `st.g4`
-      skips from `{` or from an identifier that starts with `NAME`, `TITLE`, `VERSION`, `FAMILY`,
-      `AUTHOR`, `NON_RETAIN` or `UNLINKED` to the end of the line, so `{attribute 'x'} a := b + c;` and
-      `x := NAMEd + 1;` give no candidates after the pragma or the name; a multi-line `{...}` pragma
-      (T_PLC_MS) is lexed as code from its second line. The old tool used the same grammar, so the
-      campaign has the same gap; no mutated POU of R1–R6 hits it. Options: (a) fix the lexer rules
-      (pragma `'{' .*? '}'` skipped, the keyword words only as whole words), (b) mask pragmas before
-      lexing in `candidates.py`, (c) keep it and document. Recommendation: (a), with a test per case;
-      it changes the grammar, which phase 2 was told not to do.
-- [ ] **Unary `+` / `-` are AOR candidates** (provisional: old behaviour, for campaign parity). The
-      parse tree knows unary from binary only where the grammar parses the statement; error recovery
-      (e.g. `LIMIT(0,N,32) - 1`, multi-argument calls) can make a binary minus look unary. Options:
-      keep; skip unary; a separate operator. Recommendation: keep for release 1, revisit with (a) above.
 - [ ] **CODESYS 4 property layout** (provisional): R6 has only `PROPERTY_GET IsOpen : BOOL` ...
       `END_PROPERTY`. The reader also accepts `PROPERTY_GET` ... `PROPERTY_SET` ... `END_PROPERTY` in one
       file (a guess) and refuses a plain `PROPERTY` header. Recommendation: the author saves one property
       with GET and SET in CODESYS 4 so a fixture can confirm the layout.
-- [ ] **Other children are not read** (provisional): only `*.meth.st` and `*.prop.st` in `<pou file>^/`
-      are children. ACTIONs or other objects there are not mutated. Decide with the harness (phase 4).
-- [ ] **CODESYS source hash scope** (provisional): every file of the `.fbsdev` except folders starting
-      with `.` and `*.opt`, `*.precompilecache`, `*.compileinfo`, `*.bootinfo*`. So
-      `Communication.settings.json`, if present, is hashed (a gateway change makes the check stale).
-      Alternative: an allowlist (sources, `*.json`, `Application.iecapp`). Recommendation: keep.
+- [ ] **Source hash allow-list: settings left out** (provisional, follows the author's decision of
+      2026-12-07 literally). The hash covers `Application.iecapp` and the `*.st` / `*.alias` objects in
+      its `^` folder. So `Libraries.json`, `Libraries.lock.json` and `TaskConfiguration.json` are not
+      hashed: a library version change or a task change leaves the cached `check` valid and the
+      verdicts current, although it changes what is compiled. Also, an object suffix not seen in
+      R1–R6 (a GVL or DUT saved as something other than `*.st` / `*.alias`) would not be hashed.
+      Options: (a) keep; (b) add the three JSON files (they are not connection settings);
+      (c) also hash every non-JSON file of the application folder. Recommendation: (b), and phase 4
+      lists the suffixes CODESYS 4 writes for GVLs, DUTs and interfaces.
 - [ ] **CODESYS working copy contents** (provisional): copies everything except `.bootapp`,
-      `.intermediate`, `.compileContexts` and the cache files above; keeps `.library-cache` (saves a
+      `.intermediate`, `.compileContexts` and the `*.opt`, `*.precompilecache`, `*.compileinfo`,
+      `*.bootinfo*` files; keeps `.library-cache` (saves a
       `library restore`). Phase 4 confirms with a c4-cli build of a working copy.
 - [ ] **POU names come from file names** (provisional): `GEN_BIT.fb.st` is `GEN_BIT`; reading it checks
       that its header names the same object and kind (case-insensitively), else a config error.
 - [ ] **Rule 3 instance check** (provisional): a variable counts as an instance of `fb` when its type is
       exactly the name `fb` (case-insensitive), in any VAR section; `App.FB_Valve`, arrays, pointers
       and references do not count.
-- [ ] **Interfaces added in phase 2** for the author's review: `Project.children`,
-      `Platform.validate_target` (default: no extra rule), `PouInterface.locals`, `Mutant.file_hash`
-      (session JSON `mutants[].file_hash`, required).
+
+For the §9.2 checkpoint after phase 2 (review items; see `docs/phase-reports/phase-2.md`):
+- [ ] **Interfaces added in phase 2**: `Project.children`, `Platform.validate_target` (default: no
+      extra rule), `PouInterface.locals`, `Mutant.file_hash` (session JSON `mutants[].file_hash`,
+      required).
+- [ ] **Reader behaviour changed by the mutation triage**: a declaration such as `x y :` now reports
+      "without a name" (it was "without a type"); `_header` stops at a return type (`: T`) and no
+      longer looks for `EXTENDS` / `IMPLEMENTS` after it (a METHOD, FUNCTION or accessor has neither).
+- [ ] **Grammar diverges from the old tool's** (approved 2026-12-07; rules listed in the phase 2
+      report): pragmas, IEC strings, `=>`; the quoted identifier `"abc"` is now a WSTRING literal.
+- [ ] **Tests changed by the review fixes**: the candidate test that relied on a comment opened
+      before the body now asserts body-only lexing; the source hash test asserts the allow-list
+      (`Libraries.json` no longer changes the hash). A project without `Application.iecapp` is
+      refused.
+- [ ] `platforms/codesys` imports `mt4plc.textfile` (`ENCODING`); import-linter passes.
 
 Phase 3:
 - [ ] **`plan merge`** (author): a test case is a group of rows. Merge drops a test case when another
@@ -68,6 +71,11 @@ Phase 3:
       plan's origin records the ids of the merged plans.
 
 Phase 4:
+- [ ] **ACTIONs and other `^` objects** (author, 2026-12-07): read and mutate ACTIONs and the other
+      non-METHOD/PROPERTY objects in a POU's `^` folder, together with the harness. Until then the
+      reader skips them on purpose (no error): they are in the source hash (`check` goes stale) but
+      not in the POU's hash, so editing an ACTION does not make the POU's verdicts stale. When they
+      are read, include them in `Workspace.pou_hash` through `Project.children`.
 - [ ] **R6 baseline**: the author opened R6 in CODESYS 4; it compiles. The test results could only be
       seen in CODESYS 3.5 and were not checked, so phase 4's first `check` on R6 confirms that
       `TS_Valve` and `TS_Pump` pass.
@@ -116,6 +124,18 @@ Later:
       at init); conversion time on large projects (SEQUENCE_8 > 3600 s).
 
 ## Decided
+- 2026-12-07 (author, phase 2 review): **the grammar is fixed** although the plan says "keep the
+  grammar": pragmas are `{...}` only (also over several lines), the words TITLE, VERSION, FAMILY,
+  AUTHOR, NAME, NON_RETAIN, UNLINKED no longer hide the rest of a line, `=>` is a token, strings
+  follow IEC rules (`$` escapes, no backslash escapes). R1–R6 mutant sets and UUID map unchanged.
+- 2026-12-07 (author): **unary `+` / `-` stay AOR candidates** (old-tool parity); documented in
+  `analysis/candidates.py` and `tests/fixtures/reference/EXPECTED.md`.
+- 2026-12-07 (author): **ACTIONs and other `^` objects** are read and mutated in phase 4 with the
+  harness; phase 2 skips them on purpose (Phase 4 to-do above).
+- 2026-12-07 (author): **the CODESYS source hash is an allow-list** of source files (POU sources and
+  the project structure files), not "everything but caches"; connection settings such as
+  `Communication.settings.json` are covered by `[codesys]` in the config hash. Built as
+  `Application.iecapp` + `*.st` + `*.alias` in the application folder (see the open item on settings).
 - 2026-12-07 (checkpoint 1): the phase 1 interfaces (`platforms/base.py`, config schema, session schema,
   CLI surface, `AGENTS.md`), the 12 rows of `docs/mutation-exclusions.md`, the e2e snapshots and the work
   done ahead of its phase were reviewed by the author. Confirmed as built: a missing or stale check exits
