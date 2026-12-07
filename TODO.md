@@ -8,10 +8,10 @@ date, and become an ADR in `docs/adr/` if they shape the architecture.
 ## Open
 
 ### To do, by phase (from checkpoint 1, 2026-12-07)
-Phase 1 follow-ups (orchestrator, before phase 2 merges):
-- [ ] **mutmut `suspicious` mutants are rerun once**; the gate fails only if they are still suspicious
+Phase 1 follow-ups (done 2026-12-07, merged; see phase-1 report "Follow-ups after checkpoint 1"):
+- [x] **mutmut `suspicious` mutants are rerun once**; the gate fails only if they are still suspicious
       or survive (author). Change in `tools/mutate_wsl.sh` / `tools/gates.py`, listed as a gate change.
-- [ ] **Scripted UTF-8/LF check**: a test that runs the fake pipeline and asserts that every text file
+- [x] **Scripted UTF-8/LF check**: a test that runs the fake pipeline and asserts that every text file
       mt4plc wrote is valid UTF-8 without CR (author: checked by script, not by hand).
 
 Phase 2:
