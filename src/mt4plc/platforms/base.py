@@ -21,6 +21,8 @@ Adaptations of the §3.2 sketch, each needed to make the types concrete:
 * ``Platform.validate_target`` (phase 2, provisional): the platform's own part of config rule 3
   (plan §3.1; on ``codesys`` the test FB extends ``FB_TestSuite`` and declares exactly one
   instance of ``fb``). It raises ``ConfigError``; the default checks nothing.
+* ``Project.declarations`` (phase 5, provisional): the texts of the source objects that are not
+  POUs (data types, global variables), which PLCverif needs next to the POUs it analyses.
 """
 
 from __future__ import annotations
@@ -82,6 +84,14 @@ class Project(Protocol):
 
     def interface(self, ref: SourceRef) -> PouInterface:
         """Inputs and outputs (for renderers and checks)."""
+        ...
+
+    def declarations(self) -> tuple[str, ...]:
+        """The texts of the source objects that are neither POUs nor their children.
+
+        Data types (``TYPE`` ... ``END_TYPE``), global variable lists and the like, in a stable
+        order. PLCverif needs them next to the POUs it analyses (phase 5, provisional).
+        """
         ...
 
     def working_copy(self, dest: Path) -> Project:

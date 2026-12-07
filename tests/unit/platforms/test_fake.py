@@ -68,3 +68,14 @@ def test_load_and_working_copy_keep_bytes(tmp_path: Path) -> None:
     assert copy.source_hash() == project.source_hash()
     with pytest.raises(FileNotFoundError):
         FakeProject.load(tmp_path / "missing")
+
+
+def test_type_blocks_are_declarations_not_pous() -> None:
+    text = "TYPE T_A :\r\n  INT;\r\nEND_TYPE\r\nFUNCTION F : INT\r\nEND_FUNCTION\r\n"
+    project = FakeProject({"b.st": text, "a.st": "  type T_B :\n BOOL;\n  end_type (* x *)\n"})
+    # in path order; a block ends at the end of its END_TYPE line (before the LF)
+    assert project.declarations() == (
+        "  type T_B :\n BOOL;\n  end_type (* x *)",
+        "TYPE T_A :\r\n  INT;\r\nEND_TYPE\r",
+    )
+    assert [p.ref.pou for p in project.pous] == ["F"]

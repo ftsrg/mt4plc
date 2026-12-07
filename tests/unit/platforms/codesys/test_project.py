@@ -448,3 +448,39 @@ def test_settings_are_kept_for_the_working_copy(tmp_path: Path) -> None:
     settings = PlatformSettings()
     copied = open_project(R6, settings).working_copy(tmp_path / "w")
     assert copied.settings is settings
+
+
+# ---------------------------------------------------------------------- declarations (phase 5)
+
+R3 = REFERENCE / "R3_ft_avg" / "human_plcbead_FT_AVG_enhanced.fbsdev"
+
+
+def test_declarations_are_the_type_objects() -> None:
+    # R3's application folder holds DELAY.fb.st, FT_AVG.fb.st, FT_AVG_Tests.fb.st (+ ^ methods),
+    # INC1.fn.st, PLC_PRG.prg.st, oscat_delay_buf.alias and settings files: only the alias is a
+    # declaration (its text read off the fixture file).
+    (alias,) = open_project(R3, SETTINGS).declarations()
+    assert alias == "TYPE oscat_delay_buf :\r\n\tARRAY [0..31]   OF REAL;\r\nEND_TYPE\r\n"
+    assert open_project(R6, SETTINGS).declarations() == ()
+
+
+def test_declarations_leave_out_pous_children_and_other_files(copy: Path) -> None:
+    app = _app(copy)
+    (app / "B_Types.alias").write_bytes(b"TYPE B : INT; END_TYPE")
+    (app / "Lib").mkdir()
+    (app / "Lib" / "GVL_A.gvl.st").write_bytes(b"VAR_GLOBAL\r\nEND_VAR\r\n")
+    (app / "Lib" / "Nested.fn.st").write_bytes(b"FUNCTION Nested : INT\r\nEND_FUNCTION\r\n")
+    (app / "FB_Valve.fb.st^" / "Step.act.st").write_bytes(b"ACTION")  # inside a ^ folder
+    (app / "notes.txt").write_bytes(b"TYPE X : INT; END_TYPE")  # not a source object
+    (copy / "Outside.alias").write_bytes(b"TYPE Y : INT; END_TYPE")  # outside the application
+    # sorted by path: "Application.iecapp^/B_Types.alias" < ".../Lib/GVL_A.gvl.st"
+    assert open_project(copy, SETTINGS).declarations() == (
+        "TYPE B : INT; END_TYPE",
+        "VAR_GLOBAL\r\nEND_VAR\r\n",
+    )
+
+
+def test_a_declaration_it_cannot_read_is_a_config_error(copy: Path) -> None:
+    (_app(copy) / "Bad.alias").write_bytes(b"TYPE \xe9 END_TYPE")
+    with pytest.raises(ConfigError, match=r"^Application\.iecapp\^/Bad\.alias: not UTF-8 text"):
+        open_project(copy, SETTINGS).declarations()
