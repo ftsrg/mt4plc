@@ -32,7 +32,8 @@ Layout (as found in the reference projects R1-R6, plan §5.0)::
   ``[codesys]``), no ``Devices/`` or ``ProjectInfo.json``, no folder whose name starts with ``.``
   (caches and build output) and no other file. These are also the only files read.
 * The working copy copies the project without build output (``.bootapp``, ``.intermediate``,
-  ``.compileContexts``) and the files above.
+  ``.compileContexts``) and the cache files ``*.opt``, ``*.precompilecache``, ``*.compileinfo``
+  and ``*.bootinfo*``.
 
 The project is read once, when it is opened: later reads see that snapshot.
 """
