@@ -147,14 +147,19 @@ class Session:
         return dataclasses.replace(self, plans=plans)
 
     def with_mutants(self, mutants: Iterable[Mutant]) -> Session:
-        """Add the mutants whose ids are new; existing ones (and their exclusions) are kept."""
-        known = {m.id for m in self.mutants}
+        """Add the mutants whose ids are new; existing ones (and their exclusions) are kept.
+
+        An existing mutant that is generated again takes the new ``file_hash``: it was reproduced
+        from the file as it is now.
+        """
+        hashes = {m.id: m.file_hash for m in self.mutants}
         added: list[Mutant] = []
         for mutant in mutants:
-            if mutant.id not in known:
-                known.add(mutant.id)
+            if mutant.id not in hashes:
                 added.append(mutant)
-        return dataclasses.replace(self, mutants=(*self.mutants, *added))
+            hashes[mutant.id] = mutant.file_hash
+        kept = tuple(dataclasses.replace(m, file_hash=hashes[m.id]) for m in self.mutants)
+        return dataclasses.replace(self, mutants=(*kept, *added))
 
     def with_exclusion(self, mutant_id: str, exclusion: Exclusion) -> Session:
         if self.mutant(mutant_id) is None:
@@ -277,6 +282,7 @@ def _mutant_to_json(m: Mutant) -> JsonObject:
         "operator": m.operator,
         "original": m.original,
         "replacement": m.replacement,
+        "file_hash": m.file_hash,
         "excluded": excluded,
     }
 
@@ -304,6 +310,7 @@ def _mutant_from_json(data: object) -> Mutant:
         original=_str(obj, "original", "mutant"),
         replacement=_str(obj, "replacement", "mutant"),
         excluded=excluded,
+        file_hash=_str(obj, "file_hash", "mutant"),
     )
 
 

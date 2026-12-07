@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 from typing import Any
 
@@ -68,6 +69,7 @@ PLAN_EXAMPLE: dict[str, Any] = {
             "operator": "ROR",
             "original": ">",
             "replacement": ">=",
+            "file_hash": "sha256:a1",
             "excluded": {"reason": "infinite loop", "by": "user"},
         }
     ],
@@ -136,6 +138,7 @@ def test_reads_the_plan_example() -> None:
         original=">",
         replacement=">=",
         excluded=Exclusion("infinite loop", "user"),
+        file_hash="sha256:a1",
     )
     run = session.runs[0]
     assert run.selection == {"target": ("FB_Conveyor",), "status": ("live",)}
@@ -427,6 +430,44 @@ def test_with_mutants_keeps_existing_ids_and_their_exclusions() -> None:
     assert session.mutants[0].excluded == Exclusion("hangs")
     assert session.mutant("m_2") == _mutant("m_2")
     assert session.mutant("m_3") is None
+
+
+def test_with_mutants_takes_the_file_hash_of_a_reproduced_mutant() -> None:
+    old = dataclasses.replace(_mutant("m_1", Exclusion("hangs")), file_hash="sha256:old")
+    other = dataclasses.replace(_mutant("m_2"), file_hash="sha256:old")
+    session = Session("f", "c").with_mutants([old, other])
+    again = dataclasses.replace(_mutant("m_1"), file_hash="sha256:new")
+    new = dataclasses.replace(_mutant("m_3"), file_hash="sha256:new")
+    session = session.with_mutants([again, new])
+    assert [(m.id, m.file_hash) for m in session.mutants] == [
+        ("m_1", "sha256:new"),
+        ("m_2", "sha256:old"),  # not generated again: unchanged
+        ("m_3", "sha256:new"),
+    ]
+    assert session.mutants[0].excluded == Exclusion("hangs")  # the exclusion stays
+
+
+def test_mutant_file_hash_round_trips_and_is_required() -> None:
+    mutant = dataclasses.replace(_mutant("m_1"), file_hash="sha256:f")
+    data = session_to_json(Session("f", "c").with_mutants([mutant]))
+    assert data["mutants"] == [
+        {
+            "id": "m_1",
+            "pou": "P",
+            "ref": {"file": "p.st", "child": None},
+            "line": 1,
+            "col": 1,
+            "operator": "ROR",
+            "original": ">",
+            "replacement": ">=",
+            "file_hash": "sha256:f",
+            "excluded": None,
+        }
+    ]
+    assert session_from_json(data).mutants == (mutant,)
+    del data["mutants"][0]["file_hash"]
+    with pytest.raises(SessionFormatError, match=r"^mutant\.file_hash: expected a string$"):
+        session_from_json(data)
 
 
 def test_with_exclusion() -> None:

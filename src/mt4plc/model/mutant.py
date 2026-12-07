@@ -43,6 +43,12 @@ class Mutant:
     """One mutant: replace ``original`` at (``line``, ``col``) of ``ref``'s file by ``replacement``.
 
     ``id`` is deterministic (see :func:`mt4plc.mutation.ids.mutant_id`).
+
+    ``file_hash`` is the hash (``sha256:<hex>``) of the whole source text of ``ref``'s file when
+    the mutant was generated. It is not part of the id. While the file still has this hash, the
+    mutant is known to be current; once it differs, the mutant is checked by generating the
+    current source again (``obsolete`` if that no longer gives its id). An empty ``file_hash``
+    means "not known": the mutant is always checked that way.
     """
 
     id: str
@@ -53,6 +59,7 @@ class Mutant:
     original: str
     replacement: str
     excluded: Exclusion | None = None
+    file_hash: str = ""
 
     @property
     def pou(self) -> str:
