@@ -930,3 +930,147 @@ gate passed
 - The `windows_text_defaults` fixture patches `Path.open` for the tests of `tests/unit/app`; it is a
   test-only device and has its own sanity tests.
 - No new `TODO.md` items were added (I was told not to edit it); the items above are for the author.
+
+## Review fixes
+
+Fixes for the ten code-review findings on phase 1, on branch `phase-1-skeleton` (from `01470f2`).
+For each finding a test reproducing the failure was written first and seen to fail against the
+unchanged code; then the code was fixed and the test passes. Expected values come from the plan
+text or are worked out by hand (§6.0). No CODESYS, c4-cli or PLC run was made (none needed). No
+threshold, exclusion or pragma was added or loosened.
+
+### Per finding
+
+| # | Finding | Reproduced | Fix | Tests |
+|---|---|---|---|---|
+| 1 | `run` (and every other saving command) wrote back a stale session; duplicate run ids | yes: an exclusion saved during a run, a check or a generate was lost; a run that loaded the session before another run finished also got `r0001` and dropped the other run | `Workspace.update_session(change)`: read, change and write under `.mt4plc/session.lock`, an OS-level lock held for milliseconds (waits up to 30 s, then exit 4). `init`, `check`, `mutants generate/exclude`, `plan import/render` and `run` all save through it. `run` works out its selection again under the run lock from the session as it is then, takes the run id there (runs are only added under the run lock) and adds its record and rendered plans to the session as it is at the end. `mutants exclude` and `plan import` stay possible during a run (they do not take the run lock) | `tests/unit/app/test_usecases.py`: `test_an_exclusion_saved_during_a_run_is_kept`, `test_a_run_that_started_before_another_one_finished_keeps_it_and_gets_the_next_id`, `test_an_exclusion_saved_during_a_check_is_kept`, `test_an_exclusion_saved_during_generate_is_kept`, `test_a_mutant_excluded_before_the_run_takes_its_lock_is_not_run`, `test_a_selection_that_is_empty_once_the_run_lock_is_taken_runs_nothing`, `test_commands_that_save_before_init_create_nothing`, `test_a_session_lock_that_is_never_released_is_a_tool_failure`; `tests/unit/test_sysinfo.py::test_waiting_for_the_file_lock` |
+| 2 | stale-lock takeover race in `runlock.py` | yes: with A's whole acquire forced in right after B read the stale record, both held the lock | `run.lock` is held with an OS lock on the file itself (`sysinfo.try_lock_file`: `msvcrt.locking` on one byte at offset `0x7FFF0000`, so the record stays readable; `flock` on POSIX), taken before the record is judged and written. Stale rules unchanged (dead pid on this host is replaced; live, other host or unreadable holder is busy). Release empties the file, then removes it (POSIX while still locked, Windows after closing); an empty lock file means free; a path that no longer names the opened file is reopened (3 attempts) | `tests/unit/app/test_runlock.py::test_two_takeovers_of_one_stale_lock_cannot_both_succeed` plus new tests for the new steps (empty file, reopen, give up, refused takeover lets go of the OS lock, removal after close, file left empty, release twice); `tests/unit/test_sysinfo.py`: the lock excludes another handle and another process, and dies with a killed holder |
+| 3 | id collision between POUs dropped by `setdefault` | yes: a forced collision (Fn_Scale's first mutant given FB_Pump's id) was saved without error | every generated mutant reaches `check_unique`, which merges only equal identities | `test_generate_refuses_an_id_collision_between_two_pous` |
+| 4 | `pid_alive` False for a live process on `ERROR_ACCESS_DENIED` | yes: `pid_alive(4)` (System process, non-admin) was False | `WinDLL(..., use_last_error=True)`; only `ERROR_INVALID_PARAMETER` (87) means dead | `tests/unit/test_sysinfo.py::test_a_live_process_that_may_not_be_queried_is_alive`, `test_a_pid_that_names_no_process_is_not_alive` |
+| 5 | plan outside the config folder stored relative to the cwd | yes: recorded as `p.csv`, `plan render <id>` then failed | outside the config folder the absolute path is recorded (POSIX form) | `test_a_plan_imported_from_outside_by_a_relative_path_can_be_rendered_later` |
+| 6 | `plan render <id>` renders whatever the file holds now; wrong path/origin in the record | yes: a changed file was rendered under the new id; render by path recorded `""` or the target's plan path | refuse when the re-read plan has another id (`<path> no longer holds plan <id> (it now holds <id>); import it again or render the file by its path`); `Workspace.render` takes the path actually read; the origin recorded at import is kept | `test_render_by_id_refuses_a_plan_file_that_changed_since_import`, `test_render_by_path_records_that_path_and_the_imported_origin`; `test_render_by_file_path` now expects `p.csv` |
+| 7 | mutants of old sources still selected and reported `compile_error` | yes: after a line was inserted above `Spare := Demand - 1;`, `run --mutant` on the old ids ran them and recorded `compile_error` twice | **provisional** derived status `obsolete` (see below) | `test_mutants_the_current_sources_no_longer_produce_are_obsolete`, `test_a_mutant_whose_pou_is_gone_is_obsolete`, `test_an_obsolete_mutant_comes_back_with_its_source`, `tests/unit/model/test_status.py::test_obsolete_overrides_everything` |
+| 8 | a new plan (or another `test`) does not make earlier verdicts stale | yes: after the plan changed and `check` rendered it, no verdict was stale; same after switching FB_Pump's `test` to TS_Conveyor | `run_verdict_stale`/`derive` also compare the run's test FB of each evaluating target with the target's current test FB (`Workspace.current_test_fbs`: the resolved test FB, or the one rendered from the plan the file holds now; unknown, for example not rendered yet, counts as changed; a target no longer configured counts as changed) | `test_a_changed_plan_makes_the_verdicts_of_its_target_stale`, `test_verdicts_go_stale_when_a_target_switches_to_another_test_fb`, model tests in `test_status.py`, `test_current_test_fbs_*` in `test_workspace.py` |
+| 9 | `list --with-source` traceback for a removed POU; non-`Mt4plcError` escapes `main` | yes: `UnknownName` traceback; `RuntimeError` escaped `main` with no JSON on stdout | null `source`/`mutated` when the POU is gone (with `--with-source` both keys are always present); `main` turns any other exception into exit 4, `unexpected error: <Type>: <message>`, one JSON document under `--json`, an error line under `--json-events`, traceback on stderr | `test_list_with_source_after_the_pou_is_gone`, `tests/unit/cli/test_cli.py::test_list_with_source_json_after_a_pou_is_gone`, `test_an_unexpected_error_exits_4_without_breaking_json` |
+| 10 | pragma check misses `# pragma no cover`, `# pragma:nocover` | yes: 7 spellings passed unflagged | match coverage.py's default exclusion regex (colon optional, space between `no` and `cover` optional) and mutmut 3's rule (comment holds `# pragma:` and `no mutate` anywhere), case-insensitively; with both pragmas in one comment the reason is the text after the last | `tests/tools/test_check_pragmas.py::test_every_spelling_the_tools_accept_needs_a_reason`, `test_both_pragmas_on_one_line_are_both_reported` |
+
+Existing tests changed because the behaviour they pinned changed (not loosened): the old run-lock
+tests of the create/unlink steps were replaced by tests of the new steps, and the empty-file case
+left `test_an_unreadable_holder_is_busy` (empty now means free);
+`test_import_from_outside_the_config_folder` expects the resolved POSIX path; the `Workspace.render` tests pass `path=`; the status lists and
+report-score expectations gained `obsolete`; `test_status.py` passes the current test FBs.
+
+### Snapshots (for review)
+
+`tests/e2e/__snapshots__/test_pipeline.ambr`: both report snapshots gain `'obsolete': 0` in every
+score and `obsolete 0` in the text score lines. Nothing else changed.
+
+### Provisional choices (for the author's checkpoint)
+
+1. **Obsolete mutants (finding 7; the plan is silent).** A mutant is `obsolete` when generating its
+   POU's current source again (with the operators the session's mutants use, every replacement)
+   does not give its id: the POU is gone, or the token moved or changed. `obsolete` overrides every
+   other status, including `excluded`; `run` never selects it (not even with `--mutant`); scores
+   count it in `total` and a new `obsolete` field but never score it; `mutants list`, `report` and
+   `--status obsolete` show it. Nothing is deleted: when the sources produce the mutant again, its
+   earlier verdict and exclusion come back. The report JSON schema (`mt4plc.report/0`) gained the
+   field.
+2. Session lock: `.mt4plc/session.lock`, never removed, waited for up to 30 s (`SESSION_LOCK_WAIT_S`);
+   a timeout is a tool failure (exit 4).
+3. An empty `run.lock` means free (release empties it before removing it; on Windows the file can
+   stay behind if someone has it open). Windows releases the OS lock of a killed process shortly
+   after, not at once: right after a crash the next run may be told "busy" for a moment.
+4. A verdict whose evaluating target has no known current test FB (plan not rendered yet, test FB
+   gone, target removed from the config) is stale.
+5. `run` works out the selection twice (without the lock for `--dry-run` and the empty case, then
+   under it); a selection that became empty under the lock ends like an empty one (no run id).
+6. Unexpected exceptions: message `unexpected error: <Type>: <message>`, exit 4, traceback on stderr.
+7. The OS lock primitives live in `sysinfo.py`, which stays outside the mutation run (one OS call per
+   platform, one branch never runs on a given machine); `pid_alive` is still used for stale holders.
+
+### Open questions
+
+1. Obsolete mutants (provisional choice 1): keep this rule, or should regeneration remove them,
+   re-map them to the moved token, or keep them selectable?
+2. Should `obsolete` override `excluded` (current) or the other way round?
+3. Should `mutants exclude` and `plan import` really be allowed during a run (current), or wait for
+   the run lock?
+4. The pragma check still ignores pragma text inside string literals, which coverage.py (a regex over
+   the line) and mutmut would also honour there. Check strings too?
+
+### Mutation run on the touched packages
+
+`nox -s mutate -- app model mutation plans report` at `ea30ef2` (before triage), C: had 5.05 GB
+free:
+
+```
+mutation score per package (gate 85 %)
+ok    app         98.59 % (killed 1467, survived 6, suspicious 15)
+ok    model       99.92 % (killed 1200, survived 1)
+ok    mutation   100.00 % (killed 132)
+ok    plans      100.00 % (killed 209)
+ok    report     100.00 % (killed 185)
+gate passed
+```
+
+Survivors and what was done (commit `35723e3`):
+
+| Mutant | Kind | Action |
+|---|---|---|
+| `app.mutants.x_produced_ids__mutmut_10` (`continue` -> `break`) | a gone POU hid the POUs after it | test added |
+| `app.mutants.x_produced_ids__mutmut_14`, `_17` (`skip_division_mod=None` / dropped) | equivalent: `False` is `generate`'s default and `None` is falsy | simplified: argument dropped |
+| `app.runlock.x__read__mutmut_10` (`decode(ENCODING, ...)` -> `decode(...)`) | equivalent: `bytes.decode` is always UTF-8 | simplified: no argument (same for the record's `encode`) |
+| `app.runlock.xǁRunLockǁrelease__mutmut_3`, `_4` (`removed = False` -> `None`/`True`) | dead store: both branches set it | simplified: pre-set removed |
+| `model.status.x_run_verdict_stale__mutmut_13` (`continue` -> `break`) | an evaluator without a recorded target hid the next one | test added |
+
+The 15 `suspicious` mutants of `app` (mutmut exit 35, see Triage, Suspicious mutants; question 14)
+were not rerun: they count as not detected and the gate still passes.
+
+### Final `nox -s gates`
+
+Run at `35723e3`. **Incomplete:** the test half passed; the mutation half (all packages) was
+stopped by Claude Code because the machine ran critically low on memory (1.2 GB of 13.8 GB free
+afterwards), right after the WSL clone was updated to `35723e3` and before any mutant ran. It was
+not started again: it has to be re-run (`nox -s gates`, or `nox -s mutate`) when memory allows.
+An earlier attempt at the targeted mutation run had died with the session at 728/3635 mutants;
+the run reported above is the complete re-run.
+
+```
+nox -s gates (test half, 35723e3)
+================= 612 passed, 1 skipped, 4 xfailed in 31.50s ==================
+Required test coverage of 90% reached. Total coverage: 99.09%
+4 snapshots passed.
+branch coverage per package (gate 95 %)
+ok    config     100.00 %
+ok    model      100.00 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.90 %
+ok    report     100.00 %
+ok    plcverif   no code
+gate passed
+ANTLR sync check OK (8 files, ANTLR 4.13.2)
+mutation half: stopped (low memory) before the first mutant; to be re-run
+```
+
+Mutation scores per package, last complete runs: `app` 98.59 %, `model` 99.92 %, `mutation`,
+`plans`, `report` 100 % (above, at `ea30ef2`; the triage commit only adds tests or removes
+equivalent code, so it can only raise them). `config`, `analysis`, `platforms` and `plcverif` were
+not touched by the review fixes; their scores are those of the final phase 1 gates run (`aa0e299`).
+
+### Commits
+
+```
+35723e3 triage: kill or simplify the survivors in the review-fix code
+ea30ef2 mutants: an obsolete status for mutants the current sources no longer produce (provisional)
+3439c82 session: every save is a read-change-write under a session lock; run ids under the run lock
+c169d85 run lock: take it with an OS-level file lock, so a stale takeover is atomic
+3922100 status: a verdict is stale when its target is now evaluated by another test FB
+bce5e36 mutants list --with-source: null source for a POU that is gone; main: exit 4 on any error
+4c4f3d1 plan render: refuse a plan file that changed since import; record the file read
+eb02050 plan import: record a plan outside the config folder by its absolute path
+f457b7b mutants generate: refuse an id collision between mutants of different POUs
+76aed33 sysinfo: a live process that may not be queried is alive on Windows too
+96e866d check_pragmas: see every pragma spelling coverage.py and mutmut accept
+```
