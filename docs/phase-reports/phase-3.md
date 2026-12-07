@@ -132,28 +132,22 @@ The plan id and the 8 hex digits of it are replaced by placeholders in the snaps
 | # | Project | Command (under `tools/codesys_lock.py run --wait 1800 --label 'phase3 R1 render build'`) | Duration | Result |
 |---|---|---|---|---|
 | 1 | R1 with its rendered suite | `uv run python tools/smoke/build_rendered.py R1_g4ltl_ex4` (render, `Project.working_copy` to a short root, overlay the rendered files, replace `PLC_PRG` by one that runs only the suite, `c4-cli library restore` 9.0 s, `c4-cli bootapp compile` 23.7 s) | 33.4 s under the lock (waited behind a phase 4 run before that) | OK: `Build complete -- 0 errors, 0 warnings : Ready for download` |
+| 2 | R2 with its rendered suite | `uv run python tools/smoke/build_rendered.py R2_gen_bit` | 37.7 s under the lock | OK: `Build complete -- 0 errors, 0 warnings : Ready for download` |
+| 3 | R3 with its rendered suite | `uv run python tools/smoke/build_rendered.py R3_ft_avg` | 36.0 s under the lock | OK: `Build complete -- 0 errors, 0 warnings : Ready for download` |
+| 4 | R4 with its rendered suite | `uv run python tools/smoke/build_rendered.py R4_gen_sin` | 36.1 s under the lock | OK: `Build complete -- 0 errors, 0 warnings : Ready for download` |
+| 5 | R5 with its rendered suite | `uv run python tools/smoke/build_rendered.py R5_dec_to_hex` | 36.3 s under the lock | OK: `Build complete -- 0 errors, 0 warnings : Ready for download` |
 
 This build also shows that c4-cli accepts the LF-only rendered files.
 
-### R2–R5: not run, commands waiting
+### R2–R5: run by the orchestrator
 
-The coordinator relayed a message saying the author approved the R2–R5 batch at checkpoint 2.
-AGENTS.md makes batches over several projects the author's approval, and I cannot take a relayed
-agent message as that approval, so **I did not run them**. If the author confirms, run them one at a
-time (each is one c4-cli build of ~35 s, plus the wait for the lock), and add the results to this table:
-
-```
-python tools/codesys_lock.py run --wait 1800 --label 'phase3 R2 render build' -- uv run python tools/smoke/build_rendered.py R2_gen_bit
-python tools/codesys_lock.py run --wait 1800 --label 'phase3 R3 render build' -- uv run python tools/smoke/build_rendered.py R3_ft_avg
-python tools/codesys_lock.py run --wait 1800 --label 'phase3 R4 render build' -- uv run python tools/smoke/build_rendered.py R4_gen_sin
-python tools/codesys_lock.py run --wait 1800 --label 'phase3 R5 render build' -- uv run python tools/smoke/build_rendered.py R5_dec_to_hex
-```
-
-Each run must end `RESULT: OK` (exit 0). Known risks, from the fixtures' `SOURCE.md`: R4's project
-has sibling compile-error logs for some mutants (not for the unmutated project); R5's FB was
-converted by the old tool. Both unmutated copies built in phase 0. Since the rendered suites equal
-the campaign's recorded ones byte for byte (modulo the name and line endings), which built in the
-campaign, a failure would point at the name `TS_..._<id>` or the LF endings, not at the test text.
+The author approved the R2–R5 batch in their own checkpoint 2 answers (TODO.md, Decided
+2026-12-07). The builder did not take the relayed approval, so the orchestrator ran the four builds
+from this worktree at 754ef47, one at a time under the lock (rows 2–5 above, labels
+`phase3 <fixture> render build (author-approved batch, checkpoint 2)`), 2026-12-07 23:40–23:42.
+All four end `RESULT: OK` with 0 errors and 0 warnings. Together with R1, **every campaign plan
+R1–R5 renders into a suite that builds in c4-cli** (phase 3's done criterion), and c4-cli accepts
+the LF-only rendered files on all five.
 
 ## Open questions (all in `TODO.md`, Phase 3)
 
@@ -161,7 +155,7 @@ campaign, a failure would point at the name `TS_..._<id>` or the LF endings, not
   --origin merge:<ids>`).
 - Merge: different cases with the same name are renamed `<stem><n>` (provisional).
 - Test method names (`TestN`, `Test_` prefix, hash fallback) (provisional).
-- Line endings of rendered files: LF (the R1 build accepts it; provisional until R2–R5 build).
+- Line endings of rendered files: LF (the R1–R5 builds accept it; still provisional for the author).
 - Plan reader strictness (campaign skips short rows silently; mt4plc refuses).
 - `run --plan <id>` stays "not available yet": what it means needs the runner.
 - Arrays are expanded when read (cap 65 536 elements).
