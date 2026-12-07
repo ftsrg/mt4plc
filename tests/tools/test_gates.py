@@ -1,0 +1,155 @@
+"""tools/gates.py: per-package coverage (plan §6.2) and mutation (plan §6.3) gates."""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+import pytest
+
+from tools.gates import (
+    Coverage,
+    coverage_by_package,
+    coverage_gate,
+    main,
+    mutation_gate,
+    package_of_file,
+    package_of_mutant,
+    parse_results,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _summary(statements: int, covered: int, branches: int, covered_branches: int) -> object:
+    return {
+        "summary": {
+            "num_statements": statements,
+            "covered_lines": covered,
+            "num_branches": branches,
+            "covered_branches": covered_branches,
+        }
+    }
+
+
+# Hand calculation: app = (90 + 8) / (100 + 10) = 89.09 %; model = (50 + 0) / (50 + 0) = 100 %.
+REPORT = {
+    "files": {
+        "src\\mt4plc\\app\\run.py": _summary(60, 55, 6, 5),
+        "src/mt4plc/app/check.py": _summary(40, 35, 4, 3),
+        "C:/x/mt4plc/.claude/w/src/mt4plc/model/source.py": _summary(50, 50, 0, 0),
+        "src/mt4plc/errors.py": _summary(10, 10, 0, 0),
+        "tools/other.py": _summary(5, 0, 0, 0),
+    }
+}
+
+
+@pytest.mark.parametrize(
+    ("path", "package"),
+    [
+        ("src/mt4plc/app/run.py", "app"),
+        ("src\\mt4plc\\app\\run.py", "app"),
+        ("C:/Users/x/mt4plc/wt/src/mt4plc/model/source.py", "model"),
+        ("src/mt4plc/errors.py", "errors"),
+        ("src/mt4plc", None),
+        ("tools/gates.py", None),
+    ],
+)
+def test_package_of_file(path: str, package: str | None) -> None:
+    assert package_of_file(path) == package
+
+
+def test_coverage_is_lines_plus_branches() -> None:
+    assert Coverage(100, 90, 10, 8).percent == pytest.approx(98 / 110 * 100)
+    assert Coverage().percent is None
+    found = coverage_by_package(REPORT)
+    assert found["app"] == Coverage(100, 90, 10, 8)
+    assert found["model"].percent == 100.0
+    assert set(found) == {"app", "model", "errors"}
+
+
+def test_coverage_gate() -> None:
+    lines = coverage_gate(REPORT, ["app", "model", "plcverif"], 95)
+    assert lines == [
+        "FAIL  app         89.09 % < 95 %",
+        "ok    model      100.00 %",
+        "ok    plcverif   no code",
+    ]
+    assert coverage_gate(REPORT, ["app"], 89)[0].startswith("ok")
+
+
+def test_coverage_report_must_have_files() -> None:
+    with pytest.raises(ValueError, match="no 'files'"):
+        coverage_by_package({"totals": {}})
+
+
+RESULTS = """\
+    mt4plc.app.check.x_covers__mutmut_1: killed
+    mt4plc.app.check.x_covers__mutmut_2: killed
+    mt4plc.app.check.x_covers__mutmut_3: timeout
+    mt4plc.app.check.x_covers__mutmut_4: survived
+    mt4plc.model.source.xǁSpanǁcontains__mutmut_1: killed
+    mt4plc.model.source.xǁSpanǁcontains__mutmut_2: skipped
+    mt4plc.plans.plan.x_merge__mutmut_1: no tests
+some unrelated line
+"""
+
+
+def test_package_of_mutant() -> None:
+    assert package_of_mutant("mt4plc.app.check.x_covers__mutmut_1") == "app"
+
+
+def test_parse_results() -> None:
+    found = parse_results(RESULTS)
+    app = found["app"]
+    # Hand calculation: detected = killed 2 + timeout 1 = 3; scored = 3 + survived 1 = 4.
+    assert (app.detected, app.scored, app.percent) == (3, 4, 75.0)
+    assert app.survivors == ["mt4plc.app.check.x_covers__mutmut_4: survived"]
+    model = found["model"]
+    assert (model.detected, model.scored, model.percent) == (1, 1, 100.0)
+    plans = found["plans"]
+    assert (plans.scored, plans.percent) == (1, 0.0)
+    with pytest.raises(ValueError, match="unknown mutmut status 'weird'"):
+        parse_results("    mt4plc.a.b.x_f__mutmut_1: weird\n")
+
+
+def test_mutation_gate() -> None:
+    lines = mutation_gate(RESULTS, ["app", "model", "report"], 85)
+    assert lines == [
+        "FAIL  app         75.00 % < 85 % (killed 2, survived 1, timeout 1)",
+        "      survivor mt4plc.app.check.x_covers__mutmut_4: survived",
+        "ok    model      100.00 % (killed 1, skipped 1)",
+        "ok    report     no mutants",
+    ]
+    every = mutation_gate(RESULTS, [], 85)
+    assert [line.split()[1] for line in every if not line.startswith(" ")] == [
+        "app",
+        "model",
+        "plans",
+    ]
+
+
+def test_an_unchecked_mutant_fails_the_gate() -> None:
+    text = "    mt4plc.app.x.x_f__mutmut_1: killed\n    mt4plc.app.x.x_f__mutmut_2: not checked\n"
+    assert mutation_gate(text, ["app"], 0) == [
+        "FAIL  app        incomplete run (killed 1, not checked 1)"
+    ]
+
+
+def test_main(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    cov = tmp_path / "coverage.json"
+    cov.write_text(json.dumps(REPORT), encoding="utf-8")
+    assert main(["coverage", str(cov), "--min", "95", "model"]) == 0
+    assert capsys.readouterr().out == (
+        "branch coverage per package (gate 95 %)\nok    model      100.00 %\ngate passed\n"
+    )
+    assert main(["coverage", str(cov), "--min", "95", "app"]) == 1
+    assert capsys.readouterr().out.endswith("gate FAILED\n")
+    results = tmp_path / "results.txt"
+    results.write_text(RESULTS, encoding="utf-8")
+    assert main(["mutation", str(results), "--min", "85", "model"]) == 0
+    assert capsys.readouterr().out.startswith("mutation score per package (gate 85 %)\n")
+    assert main(["mutation", str(results), "--min", "85"]) == 1
+    with pytest.raises(SystemExit):
+        main(["coverage", str(cov), "--min", "95"])

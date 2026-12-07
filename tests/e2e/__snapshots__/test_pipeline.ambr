@@ -1,0 +1,668 @@
+# serializer version: 1
+# name: test_pipeline_with_a_plan[json]
+  dict({
+    'mutants': list([
+      dict({
+        'col': 18,
+        'evaluated_by': list([
+          'TS_FB_Conveyor_807e84cf',
+        ]),
+        'id': 'm_f5201854',
+        'killing_tests': list([
+          'TS_FB_Conveyor_807e84cf.Test_test1',
+        ]),
+        'line': 10,
+        'operator': 'LCR',
+        'original': 'AND',
+        'plan_cases': list([
+          'sha256:807e84cf8213fbc9be878ca9cf654f1877bff3eac7ffe32f8414be99cb46b5ee#test1',
+        ]),
+        'pou': 'FB_Conveyor',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': 'OR',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'dead',
+        'targets': list([
+          'FB_Conveyor',
+        ]),
+      }),
+      dict({
+        'col': 18,
+        'evaluated_by': list([
+          'TS_FB_Conveyor_807e84cf',
+        ]),
+        'id': 'm_a10ee230',
+        'killing_tests': list([
+          'TS_FB_Conveyor_807e84cf.Test_test1',
+        ]),
+        'line': 10,
+        'operator': 'LCR',
+        'original': 'AND',
+        'plan_cases': list([
+          'sha256:807e84cf8213fbc9be878ca9cf654f1877bff3eac7ffe32f8414be99cb46b5ee#test1',
+        ]),
+        'pou': 'FB_Conveyor',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': 'XOR',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'dead',
+        'targets': list([
+          'FB_Conveyor',
+        ]),
+      }),
+      dict({
+        'col': 28,
+        'evaluated_by': list([
+          'TS_FB_Conveyor_807e84cf',
+        ]),
+        'id': 'm_2f7095da',
+        'killing_tests': list([
+          'TS_FB_Conveyor_807e84cf.Test_test1',
+        ]),
+        'line': 10,
+        'operator': 'ROR',
+        'original': '>',
+        'plan_cases': list([
+          'sha256:807e84cf8213fbc9be878ca9cf654f1877bff3eac7ffe32f8414be99cb46b5ee#test1',
+        ]),
+        'pou': 'FB_Conveyor',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': '>=',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'dead',
+        'targets': list([
+          'FB_Conveyor',
+        ]),
+      }),
+      dict({
+        'col': 28,
+        'evaluated_by': list([
+          'TS_FB_Conveyor_807e84cf',
+        ]),
+        'id': 'm_1d1f8ada',
+        'killing_tests': list([
+          'TS_FB_Conveyor_807e84cf.Test_test1',
+        ]),
+        'line': 10,
+        'operator': 'ROR',
+        'original': '>',
+        'plan_cases': list([
+          'sha256:807e84cf8213fbc9be878ca9cf654f1877bff3eac7ffe32f8414be99cb46b5ee#test1',
+        ]),
+        'pou': 'FB_Conveyor',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': '<=',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'dead',
+        'targets': list([
+          'FB_Conveyor',
+        ]),
+      }),
+      dict({
+        'col': 26,
+        'evaluated_by': list([
+          'TS_FB_Conveyor_807e84cf',
+        ]),
+        'id': 'm_08c2c992',
+        'killing_tests': list([
+        ]),
+        'line': 11,
+        'operator': 'AOR',
+        'original': '+',
+        'plan_cases': list([
+        ]),
+        'pou': 'FB_Conveyor',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': '-',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'compile_error',
+        'targets': list([
+          'FB_Conveyor',
+        ]),
+      }),
+      dict({
+        'col': 26,
+        'evaluated_by': list([
+          'TS_FB_Conveyor_807e84cf',
+        ]),
+        'id': 'm_5c99c273',
+        'killing_tests': list([
+        ]),
+        'line': 11,
+        'operator': 'AOR',
+        'original': '+',
+        'plan_cases': list([
+        ]),
+        'pou': 'FB_Conveyor',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': '*',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'compile_error',
+        'targets': list([
+          'FB_Conveyor',
+        ]),
+      }),
+      dict({
+        'col': 15,
+        'evaluated_by': list([
+          'TS_FB_Conveyor_807e84cf',
+        ]),
+        'id': 'm_a3e84798',
+        'killing_tests': list([
+        ]),
+        'line': 18,
+        'operator': 'AOR',
+        'original': '*',
+        'plan_cases': list([
+        ]),
+        'pou': 'Fn_Scale',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': '+',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'live',
+        'targets': list([
+          'FB_Conveyor',
+        ]),
+      }),
+      dict({
+        'col': 15,
+        'evaluated_by': list([
+          'TS_FB_Conveyor_807e84cf',
+        ]),
+        'id': 'm_734f995e',
+        'killing_tests': list([
+        ]),
+        'line': 18,
+        'operator': 'AOR',
+        'original': '*',
+        'plan_cases': list([
+        ]),
+        'pou': 'Fn_Scale',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': '-',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'live',
+        'targets': list([
+          'FB_Conveyor',
+        ]),
+      }),
+    ]),
+    'platform': 'fake',
+    'project': dict({
+      'compile_error': 2,
+      'dead': 4,
+      'equivalent': 0,
+      'excluded': 0,
+      'live': 2,
+      'never_run': 0,
+      'obsolete': 0,
+      'score': 0.6666666666666666,
+      'stale': 0,
+      'total': 8,
+    }),
+    'schema': 'mt4plc.report/0',
+    'scores': 'current',
+    'targets': list([
+      dict({
+        'compile_error': 2,
+        'dead': 4,
+        'equivalent': 0,
+        'excluded': 0,
+        'fb': 'FB_Conveyor',
+        'live': 2,
+        'never_run': 0,
+        'obsolete': 0,
+        'score': 0.6666666666666666,
+        'stale': 0,
+        'tests': 'plan:plans/conveyor.csv',
+        'total': 8,
+      }),
+    ]),
+  })
+# ---
+# name: test_pipeline_with_a_plan[text]
+  '''
+  mt4plc report (fake), scores: current
+  project: 8 mutants, 66.7 % | dead 4 | live 2 | compile_error 2 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  target FB_Conveyor (plan:plans/conveyor.csv): 8 mutants, 66.7 % | dead 4 | live 2 | compile_error 2 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+    m_f5201854 FB_Conveyor:10:18 LCR AND -> OR: dead killed by TS_FB_Conveyor_807e84cf.Test_test1 (plan cases sha256:807e84cf8213fbc9be878ca9cf654f1877bff3eac7ffe32f8414be99cb46b5ee#test1)
+    m_a10ee230 FB_Conveyor:10:18 LCR AND -> XOR: dead killed by TS_FB_Conveyor_807e84cf.Test_test1 (plan cases sha256:807e84cf8213fbc9be878ca9cf654f1877bff3eac7ffe32f8414be99cb46b5ee#test1)
+    m_2f7095da FB_Conveyor:10:28 ROR > -> >=: dead killed by TS_FB_Conveyor_807e84cf.Test_test1 (plan cases sha256:807e84cf8213fbc9be878ca9cf654f1877bff3eac7ffe32f8414be99cb46b5ee#test1)
+    m_1d1f8ada FB_Conveyor:10:28 ROR > -> <=: dead killed by TS_FB_Conveyor_807e84cf.Test_test1 (plan cases sha256:807e84cf8213fbc9be878ca9cf654f1877bff3eac7ffe32f8414be99cb46b5ee#test1)
+    m_08c2c992 FB_Conveyor:11:26 AOR + -> -: compile_error
+    m_5c99c273 FB_Conveyor:11:26 AOR + -> *: compile_error
+    m_a3e84798 Fn_Scale:18:15 AOR * -> +: live
+    m_734f995e Fn_Scale:18:15 AOR * -> -: live
+  
+  '''
+# ---
+# name: test_pipeline_without_a_plan[json]
+  dict({
+    'mutants': list([
+      dict({
+        'col': 18,
+        'evaluated_by': list([
+          'TS_Conveyor',
+        ]),
+        'id': 'm_f5201854',
+        'killing_tests': list([
+          'TS_Conveyor.Test_Run',
+        ]),
+        'line': 10,
+        'operator': 'LCR',
+        'original': 'AND',
+        'plan_cases': list([
+        ]),
+        'pou': 'FB_Conveyor',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': 'OR',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'dead',
+        'targets': list([
+          'FB_Conveyor',
+        ]),
+      }),
+      dict({
+        'col': 18,
+        'evaluated_by': list([
+          'TS_Conveyor',
+        ]),
+        'id': 'm_a10ee230',
+        'killing_tests': list([
+          'TS_Conveyor.Test_Run',
+        ]),
+        'line': 10,
+        'operator': 'LCR',
+        'original': 'AND',
+        'plan_cases': list([
+        ]),
+        'pou': 'FB_Conveyor',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': 'XOR',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'dead',
+        'targets': list([
+          'FB_Conveyor',
+        ]),
+      }),
+      dict({
+        'col': 28,
+        'evaluated_by': list([
+          'TS_Conveyor',
+        ]),
+        'id': 'm_2f7095da',
+        'killing_tests': list([
+          'TS_Conveyor.Test_Run',
+        ]),
+        'line': 10,
+        'operator': 'ROR',
+        'original': '>',
+        'plan_cases': list([
+        ]),
+        'pou': 'FB_Conveyor',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': '>=',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'dead',
+        'targets': list([
+          'FB_Conveyor',
+        ]),
+      }),
+      dict({
+        'col': 28,
+        'evaluated_by': list([
+          'TS_Conveyor',
+        ]),
+        'id': 'm_1d1f8ada',
+        'killing_tests': list([
+          'TS_Conveyor.Test_Run',
+        ]),
+        'line': 10,
+        'operator': 'ROR',
+        'original': '>',
+        'plan_cases': list([
+        ]),
+        'pou': 'FB_Conveyor',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': '<=',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'dead',
+        'targets': list([
+          'FB_Conveyor',
+        ]),
+      }),
+      dict({
+        'col': 26,
+        'evaluated_by': list([
+          'TS_Conveyor',
+        ]),
+        'id': 'm_08c2c992',
+        'killing_tests': list([
+        ]),
+        'line': 11,
+        'operator': 'AOR',
+        'original': '+',
+        'plan_cases': list([
+        ]),
+        'pou': 'FB_Conveyor',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': '-',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'compile_error',
+        'targets': list([
+          'FB_Conveyor',
+        ]),
+      }),
+      dict({
+        'col': 26,
+        'evaluated_by': list([
+          'TS_Conveyor',
+        ]),
+        'id': 'm_5c99c273',
+        'killing_tests': list([
+        ]),
+        'line': 11,
+        'operator': 'AOR',
+        'original': '+',
+        'plan_cases': list([
+        ]),
+        'pou': 'FB_Conveyor',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': '*',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'compile_error',
+        'targets': list([
+          'FB_Conveyor',
+        ]),
+      }),
+      dict({
+        'col': 15,
+        'evaluated_by': list([
+          'TS_Conveyor',
+          'TS_Pump',
+        ]),
+        'id': 'm_a3e84798',
+        'killing_tests': list([
+          'TS_Pump.Test_Scale',
+        ]),
+        'line': 18,
+        'operator': 'AOR',
+        'original': '*',
+        'plan_cases': list([
+        ]),
+        'pou': 'Fn_Scale',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': '+',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'dead',
+        'targets': list([
+          'FB_Conveyor',
+          'FB_Pump',
+        ]),
+      }),
+      dict({
+        'col': 15,
+        'evaluated_by': list([
+          'TS_Conveyor',
+          'TS_Pump',
+        ]),
+        'id': 'm_734f995e',
+        'killing_tests': list([
+          'TS_Pump.Test_Scale',
+        ]),
+        'line': 18,
+        'operator': 'AOR',
+        'original': '*',
+        'plan_cases': list([
+        ]),
+        'pou': 'Fn_Scale',
+        'ref': dict({
+          'child': None,
+          'file': 'conveyor.st',
+        }),
+        'replacement': '-',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'dead',
+        'targets': list([
+          'FB_Conveyor',
+          'FB_Pump',
+        ]),
+      }),
+      dict({
+        'col': 24,
+        'evaluated_by': list([
+          'TS_Pump',
+        ]),
+        'id': 'm_09e335c8',
+        'killing_tests': list([
+          'TS_Pump.Test_On',
+          'TS_Pump.Test_Scale',
+        ]),
+        'line': 8,
+        'operator': 'ROR',
+        'original': '>=',
+        'plan_cases': list([
+        ]),
+        'pou': 'FB_Pump',
+        'ref': dict({
+          'child': None,
+          'file': 'pump.st',
+        }),
+        'replacement': '>',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'dead',
+        'targets': list([
+          'FB_Pump',
+        ]),
+      }),
+      dict({
+        'col': 24,
+        'evaluated_by': list([
+          'TS_Pump',
+        ]),
+        'id': 'm_2774848d',
+        'killing_tests': list([
+          'TS_Pump.Test_On',
+          'TS_Pump.Test_Scale',
+        ]),
+        'line': 8,
+        'operator': 'ROR',
+        'original': '>=',
+        'plan_cases': list([
+        ]),
+        'pou': 'FB_Pump',
+        'ref': dict({
+          'child': None,
+          'file': 'pump.st',
+        }),
+        'replacement': '<',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'dead',
+        'targets': list([
+          'FB_Pump',
+        ]),
+      }),
+      dict({
+        'col': 17,
+        'evaluated_by': list([
+          'TS_Pump',
+        ]),
+        'id': 'm_a87c37dc',
+        'killing_tests': list([
+        ]),
+        'line': 9,
+        'operator': 'AOR',
+        'original': '-',
+        'plan_cases': list([
+        ]),
+        'pou': 'FB_Pump',
+        'ref': dict({
+          'child': None,
+          'file': 'pump.st',
+        }),
+        'replacement': '+',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'live',
+        'targets': list([
+          'FB_Pump',
+        ]),
+      }),
+      dict({
+        'col': 17,
+        'evaluated_by': list([
+          'TS_Pump',
+        ]),
+        'id': 'm_fbaea53a',
+        'killing_tests': list([
+        ]),
+        'line': 9,
+        'operator': 'AOR',
+        'original': '-',
+        'plan_cases': list([
+        ]),
+        'pou': 'FB_Pump',
+        'ref': dict({
+          'child': None,
+          'file': 'pump.st',
+        }),
+        'replacement': '*',
+        'run': 'r0001',
+        'stale': False,
+        'status': 'live',
+        'targets': list([
+          'FB_Pump',
+        ]),
+      }),
+    ]),
+    'platform': 'fake',
+    'project': dict({
+      'compile_error': 2,
+      'dead': 8,
+      'equivalent': 0,
+      'excluded': 0,
+      'live': 2,
+      'never_run': 0,
+      'obsolete': 0,
+      'score': 0.8,
+      'stale': 0,
+      'total': 12,
+    }),
+    'schema': 'mt4plc.report/0',
+    'scores': 'current',
+    'targets': list([
+      dict({
+        'compile_error': 2,
+        'dead': 6,
+        'equivalent': 0,
+        'excluded': 0,
+        'fb': 'FB_Conveyor',
+        'live': 0,
+        'never_run': 0,
+        'obsolete': 0,
+        'score': 1.0,
+        'stale': 0,
+        'tests': 'TS_Conveyor',
+        'total': 8,
+      }),
+      dict({
+        'compile_error': 0,
+        'dead': 4,
+        'equivalent': 0,
+        'excluded': 0,
+        'fb': 'FB_Pump',
+        'live': 2,
+        'never_run': 0,
+        'obsolete': 0,
+        'score': 0.6666666666666666,
+        'stale': 0,
+        'tests': 'TS_Pump',
+        'total': 6,
+      }),
+    ]),
+  })
+# ---
+# name: test_pipeline_without_a_plan[text]
+  '''
+  mt4plc report (fake), scores: current
+  project: 12 mutants, 80.0 % | dead 8 | live 2 | compile_error 2 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  target FB_Conveyor (TS_Conveyor): 8 mutants, 100.0 % | dead 6 | live 0 | compile_error 2 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  target FB_Pump (TS_Pump): 6 mutants, 66.7 % | dead 4 | live 2 | compile_error 0 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+    m_f5201854 FB_Conveyor:10:18 LCR AND -> OR: dead killed by TS_Conveyor.Test_Run
+    m_a10ee230 FB_Conveyor:10:18 LCR AND -> XOR: dead killed by TS_Conveyor.Test_Run
+    m_2f7095da FB_Conveyor:10:28 ROR > -> >=: dead killed by TS_Conveyor.Test_Run
+    m_1d1f8ada FB_Conveyor:10:28 ROR > -> <=: dead killed by TS_Conveyor.Test_Run
+    m_08c2c992 FB_Conveyor:11:26 AOR + -> -: compile_error
+    m_5c99c273 FB_Conveyor:11:26 AOR + -> *: compile_error
+    m_a3e84798 Fn_Scale:18:15 AOR * -> +: dead killed by TS_Pump.Test_Scale
+    m_734f995e Fn_Scale:18:15 AOR * -> -: dead killed by TS_Pump.Test_Scale
+    m_09e335c8 FB_Pump:8:24 ROR >= -> >: dead killed by TS_Pump.Test_On, TS_Pump.Test_Scale
+    m_2774848d FB_Pump:8:24 ROR >= -> <: dead killed by TS_Pump.Test_On, TS_Pump.Test_Scale
+    m_a87c37dc FB_Pump:9:17 AOR - -> +: live
+    m_fbaea53a FB_Pump:9:17 AOR - -> *: live
+  
+  '''
+# ---

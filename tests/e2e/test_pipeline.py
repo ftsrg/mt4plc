@@ -1,0 +1,123 @@
+"""init -> check -> mutants generate -> run -> report on the fake platform, with and without a plan.
+
+The numbers are worked out by hand in tests/support.py. The report snapshots (syrupy) pin the full
+JSON and text output; every snapshot change is listed in the phase report for review.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+
+from mt4plc.plans import TestPlan, read_csv
+from tests.support import PLAN_CSV, PLAN_TOML, PUMP_ST, write_project
+
+if TYPE_CHECKING:
+    from syrupy.assertion import SnapshotAssertion
+
+    from tests.conftest import Cli
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def _pipeline(cli: Cli, config: str) -> None:
+    for argv in (["init"], ["check"], ["mutants", "generate"], ["run"]):
+        result = cli(*argv, "--config", config)
+        assert result.code == 0, result.err
+
+
+def test_pipeline_without_a_plan(cli: Cli, tmp_path: Path, snapshot: SnapshotAssertion) -> None:
+    config = str(write_project(tmp_path))
+    _pipeline(cli, config)
+    report = cli("report", "--json", "--config", config).json()
+    assert report["project"]["score"] == 0.8
+    assert [(t["fb"], t["score"]) for t in report["targets"]] == [
+        ("FB_Conveyor", 1.0),
+        ("FB_Pump", pytest.approx(4 / 6)),
+    ]
+    assert report == snapshot(name="json")
+    assert cli("report", "--config", config).out == snapshot(name="text")
+
+
+def test_pipeline_with_a_plan(cli: Cli, tmp_path: Path, snapshot: SnapshotAssertion) -> None:
+    config = str(write_project(tmp_path, PLAN_TOML, plan=True))
+    _pipeline(cli, config)
+    report = cli("report", "--json", "--config", config).json()
+    assert (report["project"]["dead"], report["project"]["live"]) == (4, 2)
+    assert report["project"]["compile_error"] == 2
+    plan = TestPlan(read_csv(PLAN_CSV))
+    killed = [m for m in report["mutants"] if m["status"] == "dead"]
+    assert len(killed) == 4
+    for mutant in killed:
+        assert mutant["killing_tests"] == [f"TS_FB_Conveyor_{plan.short_id}.Test_test1"]
+        assert mutant["plan_cases"] == [f"{plan.id}#test1"]
+    assert report["targets"][0]["tests"] == "plan:plans/conveyor.csv"
+    assert report == snapshot(name="json")
+    assert cli("report", "--config", config).out == snapshot(name="text")
+
+
+def test_stale_verdicts_and_rechecks(cli: Cli, tmp_path: Path) -> None:
+    config = str(write_project(tmp_path))
+    _pipeline(cli, config)
+    pump = tmp_path / "src" / "pump.st"
+    pump.write_text(PUMP_ST.replace("Demand - 1", "Demand - 2"), encoding="utf-8", newline="\n")
+    # Mutation work needs a new check of the changed sources.
+    assert cli("run", "--status", "stale", "--config", config).code == 2
+    assert cli("check", "--config", config).code == 0
+    stale = cli("mutants", "list", "--status", "stale", "--json", "--config", config).json()
+    # FB_Pump's 4 mutants and the 2 Fn_Scale mutants TS_Pump evaluated (FB under test changed).
+    assert len(stale) == 6
+    current = cli("report", "--json", "--config", config).json()
+    assert (current["project"]["stale"], current["project"]["score"]) == (6, 1.0)
+    last = cli("report", "--json", "--scores", "last-known", "--config", config).json()
+    assert last["project"]["score"] == 0.8
+    rerun = cli("run", "--status", "stale", "--json", "--config", config).json()
+    assert rerun["run"] == "r0002"
+    assert rerun["mutant_count"] == 6
+    after = cli("mutants", "list", "--status", "stale", "--json", "--config", config).json()
+    assert after == []
+    # A single-mutant recheck, then an exclusion that leaves the scores.
+    live = cli("mutants", "list", "--status", "live", "--json", "--config", config).json()
+    assert len(live) == 2
+    one = cli("run", "--mutant", live[0]["id"], "--json", "--config", config).json()
+    assert one["mutant_count"] == 1
+    reason = "equivalent: Spare is never read"
+    assert (
+        cli("mutants", "exclude", live[0]["id"], "--reason", reason, "--config", config).code == 0
+    )
+    final = cli("report", "--json", "--config", config).json()
+    assert (final["project"]["excluded"], final["project"]["live"]) == (1, 1)
+
+
+def _module(*argv: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "PYTHONPATH": str(REPO / "src")}
+    return subprocess.run(
+        [sys.executable, "-m", "mt4plc", *argv],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_python_m_mt4plc_matiec_exits_5(tmp_path: Path) -> None:
+    (tmp_path / "mt4plc.toml").write_text('[project]\nplatform = "matiec"\n', encoding="utf-8")
+    result = _module("init", cwd=tmp_path)
+    assert result.returncode == 5
+    assert result.stderr == (
+        "mt4plc: error: MatIEC projects are not supported yet (planned for release 2).\n"
+    )
+    assert result.stdout == ""
+
+
+def test_python_m_mt4plc_does_not_know_the_fake_platform(tmp_path: Path) -> None:
+    write_project(tmp_path)
+    result = _module("init", "--json", cwd=tmp_path)
+    assert result.returncode == 2
+    assert "unknown platform 'fake'; valid platforms: codesys" in result.stdout

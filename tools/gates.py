@@ -1,0 +1,189 @@
+"""Per-package gates for `nox` (plan §6.2, §6.3). Standard library only.
+
+``python tools/gates.py coverage <coverage.json> --min 95 <package> ...``
+    Branch coverage per package from coverage.py's JSON report: (covered lines + covered
+    branches) / (statements + branches), the measure coverage.py reports with ``--cov-branch``.
+    A package with no measured code passes and is shown as ``no code``.
+
+``python tools/gates.py mutation <results.txt> --min 85 [<package> ...]``
+    Mutation score per package from ``mutmut results --all true``. Detected: killed, timeout,
+    segfault. Not detected: survived, no tests, suspicious. Skipped mutants are not scored.
+    *Provisional:* timeouts count as detected (a mutant that hangs the tests is noticed).
+    A mutant left ``not checked`` means the run is incomplete, and the gate fails.
+    Without packages, every package with mutants is gated.
+
+Exit code 1 when a gate fails, 0 otherwise.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from collections import Counter
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+DETECTED = frozenset({"killed", "timeout", "segfault"})
+UNDETECTED = frozenset({"survived", "no tests", "suspicious"})
+NOT_SCORED = frozenset({"skipped"})
+INCOMPLETE = "not checked"
+RESULT_LINE = re.compile(r"^\s*(?P<name>mt4plc\.\S+__mutmut_\d+):\s*(?P<status>.+?)\s*$")
+
+
+# ====================================================================== coverage
+
+
+@dataclass
+class Coverage:
+    statements: int = 0
+    covered_lines: int = 0
+    branches: int = 0
+    covered_branches: int = 0
+
+    @property
+    def percent(self) -> float | None:
+        total = self.statements + self.branches
+        if total == 0:
+            return None
+        return 100.0 * (self.covered_lines + self.covered_branches) / total
+
+
+def package_of_file(path: str) -> str | None:
+    """``src/mt4plc/app/run.py`` -> ``app``; ``src/mt4plc/errors.py`` -> ``errors``."""
+    parts = path.replace("\\", "/").split("/")
+    if "mt4plc" not in parts:
+        return None
+    last = len(parts) - 1 - parts[::-1].index("mt4plc")  # the package, not a folder above it
+    rest = parts[last + 1 :]
+    return rest[0].removesuffix(".py") if rest else None
+
+
+def coverage_by_package(report: Mapping[str, Any]) -> dict[str, Coverage]:
+    files = report.get("files")
+    if not isinstance(files, dict):
+        raise ValueError("not a coverage.py JSON report: no 'files'")
+    result: dict[str, Coverage] = {}
+    for path, data in files.items():
+        package = package_of_file(path)
+        if package is None:
+            continue
+        summary = data["summary"]
+        cov = result.setdefault(package, Coverage())
+        cov.statements += summary["num_statements"]
+        cov.covered_lines += summary["covered_lines"]
+        cov.branches += summary.get("num_branches", 0)
+        cov.covered_branches += summary.get("covered_branches", 0)
+    return result
+
+
+def coverage_gate(report: Mapping[str, Any], packages: list[str], minimum: float) -> list[str]:
+    """Report lines; a line starting with ``FAIL`` fails the gate."""
+    found = coverage_by_package(report)
+    lines = []
+    for package in packages:
+        percent = found.get(package, Coverage()).percent
+        if percent is None:
+            lines.append(f"ok    {package:<10} no code")
+        elif percent < minimum:
+            lines.append(f"FAIL  {package:<10} {percent:6.2f} % < {minimum:g} %")
+        else:
+            lines.append(f"ok    {package:<10} {percent:6.2f} %")
+    return lines
+
+
+# ====================================================================== mutation
+
+
+@dataclass
+class Mutation:
+    counts: Counter[str] = field(default_factory=Counter)
+    survivors: list[str] = field(default_factory=list)
+
+    @property
+    def detected(self) -> int:
+        return sum(self.counts[s] for s in DETECTED)
+
+    @property
+    def scored(self) -> int:
+        return self.detected + sum(self.counts[s] for s in UNDETECTED)
+
+    @property
+    def percent(self) -> float | None:
+        return 100.0 * self.detected / self.scored if self.scored else None
+
+
+def package_of_mutant(name: str) -> str:
+    """``mt4plc.app.check.x_covers__mutmut_1`` -> ``app``."""
+    return name.split(".")[1]
+
+
+def parse_results(text: str) -> dict[str, Mutation]:
+    result: dict[str, Mutation] = {}
+    for line in text.splitlines():
+        match = RESULT_LINE.match(line)
+        if match is None:
+            continue
+        name, status = match.group("name"), match.group("status")
+        known = DETECTED | UNDETECTED | NOT_SCORED | {INCOMPLETE}
+        if status not in known:
+            raise ValueError(f"unknown mutmut status {status!r} for {name}")
+        entry = result.setdefault(package_of_mutant(name), Mutation())
+        entry.counts[status] += 1
+        if status in UNDETECTED:
+            entry.survivors.append(f"{name}: {status}")
+    return result
+
+
+def mutation_gate(text: str, packages: list[str], minimum: float) -> list[str]:
+    found = parse_results(text)
+    lines = []
+    for package in packages or sorted(found):
+        entry = found.get(package, Mutation())
+        percent = entry.percent
+        counts = ", ".join(f"{k} {v}" for k, v in sorted(entry.counts.items()))
+        if entry.counts[INCOMPLETE]:
+            lines.append(f"FAIL  {package:<10} incomplete run ({counts})")
+        elif percent is None:
+            lines.append(f"ok    {package:<10} no mutants")
+        elif percent < minimum:
+            lines.append(f"FAIL  {package:<10} {percent:6.2f} % < {minimum:g} % ({counts})")
+        else:
+            lines.append(f"ok    {package:<10} {percent:6.2f} % ({counts})")
+        lines.extend(f"      survivor {s}" for s in entry.survivors)
+    return lines
+
+
+# ====================================================================== entry point
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="gates")
+    parser.add_argument("gate", choices=["coverage", "mutation"])
+    parser.add_argument("report", type=Path)
+    parser.add_argument("--min", type=float, required=True, dest="minimum")
+    parser.add_argument("packages", nargs="*")
+    # Intermixed: the packages may follow --min on every 3.12.x (3.12.3 in WSL needs it).
+    args = parser.parse_intermixed_args(argv)
+    text = args.report.read_text(encoding="utf-8")
+    if args.gate == "coverage":
+        if not args.packages:
+            parser.error("coverage: name the packages to gate")
+        lines = coverage_gate(json.loads(text), args.packages, args.minimum)
+        title = f"branch coverage per package (gate {args.minimum:g} %)"
+    else:
+        lines = mutation_gate(text, args.packages, args.minimum)
+        title = f"mutation score per package (gate {args.minimum:g} %)"
+    print(title)
+    for line in lines:
+        print(line)
+    failed = any(line.startswith("FAIL") for line in lines)
+    print("gate FAILED" if failed else "gate passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
