@@ -14,23 +14,53 @@ Phase 1 follow-ups (orchestrator, before phase 2 merges):
 - [ ] **Scripted UTF-8/LF check**: a test that runs the fake pipeline and asserts that every text file
       mt4plc wrote is valid UTF-8 without CR (author: checked by script, not by hand).
 
-Phase 2:
-- [ ] **Mutation candidates come from the ANTLR parse tree** (plan §2.1, §4). Phase 1's lexer-token
-      shortcut is replaced, or shown to give the same candidates on R1–R6 with an explanation.
-- [ ] **Operator tables equal the old tool's sets** (§4); checked against R2's two counts (25 with
-      `skip_division_mod = true`, 29 with `false`) and R6's hand list.
-- [ ] Config rule 3's CODESYS part (`test` extends `FB_TestSuite`, exactly one `fb` instance).
-- [ ] **Mutants carry the hash of their whole source file** (author): each mutant record stores the
-      hash of the file it was generated from. When that file's current hash differs, the mutant's
-      location is re-checked (regenerated from the current source; `obsolete` if it is not
-      reproduced). Mutant ids do not include the hash, so verdicts carry over when the mutant is
-      reproduced.
-- [ ] **Campaign UUIDs mapped to mutants** (author): for R1–R5, map each campaign mutant UUID to its
-      location, operator, original and replacement from `latest.json` and the campaign's mutant data,
-      and record the UUID next to each `excluded_list` entry. Phase 2's mutant-count comparison uses the
-      map. Replaces the provisional "R4/R5 exclusions are position-based".
-- [ ] One `expected.toml` schema for R1–R6 (phase 0 left two dialects); contract tests include CRLF
-      files (positions: 1-based line and column, CR not counted).
+Phase 2 (done on branch `phase-2-core`, see `docs/phase-reports/phase-2.md`):
+- [x] **Mutation candidates come from the ANTLR parse tree** (plan §2.1, §4): `analysis/candidates.py`
+      replaces the lexer-token shortcut.
+- [x] **Operator tables equal the old tool's sets** (§4), with `NOT` removal; R2 25/29 and R6 29/33 hold.
+- [x] Config rule 3's CODESYS part (`test` extends `FB_TestSuite`, exactly one `fb` instance).
+- [x] **Mutants carry the hash of their whole source file** (`Mutant.file_hash`, session
+      `mt4plc.session/1` with a required `file_hash`).
+- [x] **Campaign UUIDs mapped to mutants**: `expected.toml` `[[mutant]]` and `[[excluded]]` carry the
+      campaign UUID; R4/R5 exclusions are no longer position-based.
+- [x] One `expected.toml` schema for R1–R6 (`mt4plc.expected/1`, `tests/fixtures/reference/EXPECTED.md`);
+      the contract tests run on R6's CRLF files.
+
+Phase 2 follow-ups (open; each needs the author):
+- [ ] **Grammar: the `OTHER` rule hides operators** (bug in both tools, found in phase 2). `st.g4`
+      skips from `{` or from an identifier that starts with `NAME`, `TITLE`, `VERSION`, `FAMILY`,
+      `AUTHOR`, `NON_RETAIN` or `UNLINKED` to the end of the line, so `{attribute 'x'} a := b + c;` and
+      `x := NAMEd + 1;` give no candidates after the pragma or the name; a multi-line `{...}` pragma
+      (T_PLC_MS) is lexed as code from its second line. The old tool used the same grammar, so the
+      campaign has the same gap; no mutated POU of R1–R6 hits it. Options: (a) fix the lexer rules
+      (pragma `'{' .*? '}'` skipped, the keyword words only as whole words), (b) mask pragmas before
+      lexing in `candidates.py`, (c) keep it and document. Recommendation: (a), with a test per case;
+      it changes the grammar, which phase 2 was told not to do.
+- [ ] **Unary `+` / `-` are AOR candidates** (provisional: old behaviour, for campaign parity). The
+      parse tree knows unary from binary only where the grammar parses the statement; error recovery
+      (e.g. `LIMIT(0,N,32) - 1`, multi-argument calls) can make a binary minus look unary. Options:
+      keep; skip unary; a separate operator. Recommendation: keep for release 1, revisit with (a) above.
+- [ ] **CODESYS 4 property layout** (provisional): R6 has only `PROPERTY_GET IsOpen : BOOL` ...
+      `END_PROPERTY`. The reader also accepts `PROPERTY_GET` ... `PROPERTY_SET` ... `END_PROPERTY` in one
+      file (a guess) and refuses a plain `PROPERTY` header. Recommendation: the author saves one property
+      with GET and SET in CODESYS 4 so a fixture can confirm the layout.
+- [ ] **Other children are not read** (provisional): only `*.meth.st` and `*.prop.st` in `<pou file>^/`
+      are children. ACTIONs or other objects there are not mutated. Decide with the harness (phase 4).
+- [ ] **CODESYS source hash scope** (provisional): every file of the `.fbsdev` except folders starting
+      with `.` and `*.opt`, `*.precompilecache`, `*.compileinfo`, `*.bootinfo*`. So
+      `Communication.settings.json`, if present, is hashed (a gateway change makes the check stale).
+      Alternative: an allowlist (sources, `*.json`, `Application.iecapp`). Recommendation: keep.
+- [ ] **CODESYS working copy contents** (provisional): copies everything except `.bootapp`,
+      `.intermediate`, `.compileContexts` and the cache files above; keeps `.library-cache` (saves a
+      `library restore`). Phase 4 confirms with a c4-cli build of a working copy.
+- [ ] **POU names come from file names** (provisional): `GEN_BIT.fb.st` is `GEN_BIT`; reading it checks
+      that its header names the same object and kind (case-insensitively), else a config error.
+- [ ] **Rule 3 instance check** (provisional): a variable counts as an instance of `fb` when its type is
+      exactly the name `fb` (case-insensitive), in any VAR section; `App.FB_Valve`, arrays, pointers
+      and references do not count.
+- [ ] **Interfaces added in phase 2** for the author's review: `Project.children`,
+      `Platform.validate_target` (default: no extra rule), `PouInterface.locals`, `Mutant.file_hash`
+      (session JSON `mutants[].file_hash`, required).
 
 Phase 3:
 - [ ] **`plan merge`** (author): a test case is a group of rows. Merge drops a test case when another
