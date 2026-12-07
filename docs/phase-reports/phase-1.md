@@ -1090,3 +1090,31 @@ filled C:), and mutmut runs at most 4 children (3338f51; 16 had exhausted RAM).
   timeout question), mutation 100 %, plans 100 %, app 99.66 %, report 100 %, platforms 100 %.
   No survivors. Not killed: 6 `suspicious` (config 1, app 5), a different set on every run;
   see the TODO item on rerunning `suspicious` once.
+
+## Follow-ups after checkpoint 1
+
+**Gate change: `suspicious` mutants are rerun once** (author decision; `tools/mutate_wsl.sh`,
+`tools/gates.py`). After the main `mutmut run` and `mutmut results`, the script lists the mutants
+reported `suspicious` (`python tools/gates.py suspicious <results>`) and reruns only those with
+`mutmut run --max-children ${MT4PLC_MUTATE_JOBS:-4} <names>` under the same `prlimit --core=1:1`,
+then rewrites `build-mutmut-results.txt` and scores as before. A mutant still `suspicious` after
+the rerun counts as undetected, as before. Thresholds (85 %) and the scoring sets are unchanged.
+Basis, from mutmut 3.10 (`mutmut/__main__.py`): `_run` skips a decided mutant only
+`if not mutant_names and result is not None`, so named mutants are rerun; `_register_mutant_result`
+overwrites `exit_code_by_key[name]` in the `.meta` file; so no clearing of `mutants/*.meta` is
+needed. New parsing logic (`suspicious_mutants`, the `suspicious` gate command) is unit-tested in
+`tests/tools/test_gates.py`.
+
+**Scripted UTF-8/LF check**: `tests/e2e/test_pipeline.py::test_every_file_in_the_workspace_is_utf8_with_lf_endings`
+runs init, check, mutants generate, plan import/merge/render, run and report on the fake platform
+and checks every file under the workspace. Every file decodes as strict UTF-8; every file mt4plc
+authored (`.mt4plc/`, plan outputs) has no CR. User sources (`src/`) and their mutated working
+copies (`.mt4plc/work/`) keep the user's line endings (the sample `conveyor.st` is CRLF on
+purpose) and are checked for UTF-8 only. No violation found; no writer changed.
+
+**`nox -s gates` at 7ea0d82 (2026-12-07): passed in 7 minutes.** Tests: 615 passed, 1 skipped,
+4 xfailed; total coverage 99.09 %; branch coverage per package 100 % (app 99.90 %); ANTLR sync OK.
+Mutation (gate 85 %): the main run left 6 `suspicious`; the rerun killed all 6. config 100 %
+(371 killed), model 100 % (1201), analysis 100 % (14 killed, 1 timeout), mutation 100 % (132),
+plans 100 % (209), app 100 % (1480), report 100 % (185), platforms 100 % (42), plcverif no mutants.
+No survivors.
