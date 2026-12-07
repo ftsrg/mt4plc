@@ -1,0 +1,602 @@
+"""app/ use cases on the fake platform: init, check, mutants generate/list/exclude, run, report.
+
+Expected numbers are worked out by hand in tests/support.py and tests/unit/app/conftest.py.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from typing import TYPE_CHECKING
+
+import pytest
+
+from mt4plc import app
+from mt4plc.app.events import LOG, MUTANT_RESULT, STAGE_FINISHED, STAGE_STARTED, Event
+from mt4plc.app.runlock import RunLockBusy
+from mt4plc.app.selection import Selection
+from mt4plc.app.workspace import open_workspace
+from mt4plc.errors import BaselineFailed, ConfigError, ToolFailure, UsageError
+from mt4plc.model import CheckRecord, MutantStatus, RunRecord
+from mt4plc.model.session import session_from_json
+from mt4plc.platforms.base import CheckRequired, PreparedRun, RunPlan, RunResult
+from mt4plc.report import ScoreMode
+from tests.platforms.fake import FAKE, FakeRunner
+from tests.support import PUMP_ST
+from tests.unit.app.conftest import (
+    HOST,
+    LINE10,
+    LINE11,
+    NOW,
+    PID,
+    PUMP8,
+    PUMP9,
+    SCALE18,
+    Env,
+    ids,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from mt4plc.config import Target
+    from mt4plc.platforms.base import Project, Runner, TestRef
+
+ALL = LINE10 + LINE11 + SCALE18 + PUMP8 + PUMP9
+
+
+def _session(env: Env) -> dict[str, object]:
+    data = json.loads((env.root / ".mt4plc" / "session.json").read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
+def _with_runner(env: Env, runner: Runner) -> Env:
+    platforms = {**env.services.platforms, "fake": dataclasses.replace(FAKE, runner=runner)}
+    return dataclasses.replace(env, services=dataclasses.replace(env.services, platforms=platforms))
+
+
+def _ready(env: Env) -> None:
+    app.init(env.config, env.services)
+    app.check(env.config, env.services)
+    app.generate_mutants(env.config, env.services)
+
+
+def _statuses(env: Env) -> dict[str, MutantStatus]:
+    rows = app.list_mutants(env.config, env.services, selection=Selection())
+    return {row.mutant.id: row.verdict.status for row in rows}
+
+
+# ====================================================================== init
+
+
+def test_init_creates_the_session(env: Env) -> None:
+    result = app.init(env.config, env.services)
+    assert result.created
+    assert result.platform == "fake"
+    assert result.targets == ("FB_Conveyor", "FB_Pump")
+    assert result.to_json()["targets"] == ["FB_Conveyor", "FB_Pump"]
+    session = _session(env)
+    assert session["schema"] == "mt4plc.session/1"
+    assert session["platform"] == "fake"
+    assert env.events[0] == Event(STAGE_STARTED, {"stage": "validate"})
+
+
+def test_init_keeps_an_existing_session(env: Env) -> None:
+    _ready(env)
+    result = app.init(env.config, env.services)
+    assert not result.created
+    assert len(_session(env)["mutants"]) == 12  # type: ignore[arg-type]
+
+
+def test_init_validates_against_the_project(env: Env) -> None:
+    env.config.write_text(
+        env.config.read_text(encoding="utf-8").replace("TS_Pump", "TS_Missing"), encoding="utf-8"
+    )
+    with pytest.raises(ConfigError, match="test TS_Missing does not exist in the project"):
+        app.init(env.config, env.services)
+    assert not (env.root / ".mt4plc" / "session.json").exists()
+
+
+def test_init_with_a_missing_project_folder(env: Env) -> None:
+    env.config.write_text(
+        env.config.read_text(encoding="utf-8").replace('path = "src"', 'path = "nowhere"'),
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="cannot open the project"):
+        app.init(env.config, env.services)
+
+
+# ====================================================================== check
+
+
+def test_commands_before_init_ask_for_it(env: Env) -> None:
+    with pytest.raises(UsageError, match="run `mt4plc init` first"):
+        app.check(env.config, env.services)
+
+
+def test_check_records_the_check(env: Env) -> None:
+    app.init(env.config, env.services)
+    outcome = app.check(env.config, env.services)
+    assert not outcome.cached
+    record = outcome.record
+    assert record.ok
+    assert record.baseline_ok is True
+    assert record.inventory == ("FB_Conveyor", "FB_Pump", "Fn_Scale", "TS_Conveyor", "TS_Pump")
+    assert record.started_at == NOW.isoformat(timespec="seconds")
+    assert record.timings_s == {"compile": 0.0, "baseline": 0.0}  # two targets, each 0.0
+    assert record.versions == {"fake": "1"}
+    assert record.plan_ids == ()
+    assert record.config_hash == open_workspace(env.config, env.services).config.config_hash
+    assert outcome.to_json()["baseline_ok"] is True
+    stages = [e.data["stage"] for e in env.events if e.kind == STAGE_FINISHED]
+    assert stages == ["validate", "validate", "check FB_Conveyor", "check FB_Pump"]
+    assert not (env.root / ".mt4plc" / "run.lock").exists()
+
+
+def test_check_is_cached_on_the_sources_and_config(env: Env) -> None:
+    app.init(env.config, env.services)
+    first = app.check(env.config, env.services).record
+    second = app.check(env.config, env.services)
+    assert second.cached
+    assert second.record == first
+    assert Event(LOG, {"level": "info", "message": second_message()}) in env.events
+    assert len(_session(env)["checks"]) == 1  # type: ignore[arg-type]
+
+
+def second_message() -> str:
+    return "the sources are unchanged since the last check; reusing it"
+
+
+def test_a_check_without_baseline_is_not_reused_when_the_baseline_is_asked(env: Env) -> None:
+    app.init(env.config, env.services)
+    skipped = app.check(env.config, env.services, baseline=False)
+    assert skipped.record.baseline_ok is None
+    assert app.check(env.config, env.services, baseline=False).cached
+    full = app.check(env.config, env.services)
+    assert not full.cached
+    assert full.record.baseline_ok is True
+
+
+def test_changed_sources_need_a_new_check(env: Env) -> None:
+    _ready(env)
+    (env.root / "src" / "pump.st").write_text(PUMP_ST + "\n", encoding="utf-8")
+    with pytest.raises(CheckRequired, match="run `mt4plc check` first"):
+        app.generate_mutants(env.config, env.services)
+    assert not app.check(env.config, env.services).cached
+
+
+def test_a_changed_config_needs_a_new_check(env: Env) -> None:
+    _ready(env)
+    env.config.write_text(env.config.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    with pytest.raises(CheckRequired):
+        app.run(env.config, env.services, selection=Selection())
+
+
+def test_a_failing_baseline_ends_with_exit_3_and_blocks_mutation_work(env: Env) -> None:
+    pump = env.root / "src" / "pump.st"
+    pump.write_text(
+        PUMP_ST.replace("TEST Test_On", "BASELINE FAIL;\nTEST Test_On"), "utf-8", newline="\n"
+    )
+    app.init(env.config, env.services)
+    with pytest.raises(BaselineFailed, match="TS_Pump: the baseline failed") as info:
+        app.check(env.config, env.services)
+    assert info.value.exit_code == 3
+    checks = _session(env)["checks"]
+    assert isinstance(checks, list)
+    assert checks[0]["baseline_ok"] is False
+    with pytest.raises(BaselineFailed, match="unmutated tests failed in the last check"):
+        app.generate_mutants(env.config, env.services)
+    assert not app.check(env.config, env.services, baseline=False).cached
+
+
+class _BrokenCheck(FakeRunner):
+    def check(
+        self, target: Target, tests: TestRef, project: Project, *, baseline: bool = True
+    ) -> CheckRecord:
+        record = super().check(target, tests, project, baseline=baseline)
+        return dataclasses.replace(record, ok=False, baseline_ok=None, messages=("no compiler",))
+
+
+def test_a_failing_check_is_a_tool_failure(env: Env) -> None:
+    broken = _with_runner(env, _BrokenCheck())
+    app.init(broken.config, broken.services)
+    with pytest.raises(ToolFailure, match="check failed: no compiler; no compiler") as info:
+        app.check(broken.config, broken.services)
+    assert info.value.exit_code == 4
+    with pytest.raises(ToolFailure, match="the last check of the current sources failed"):
+        app.generate_mutants(broken.config, broken.services)
+    # A failed check is never reused.
+    with pytest.raises(ToolFailure):
+        app.check(broken.config, broken.services)
+
+
+def test_check_takes_the_run_lock(env: Env) -> None:
+    app.init(env.config, env.services)
+    lock = env.root / ".mt4plc" / "run.lock"
+    lock.write_text(json.dumps({"pid": PID, "command": "run", "started_at": "t", "host": HOST}))
+    with pytest.raises(RunLockBusy, match="another run holds"):
+        app.check(env.config, env.services)
+
+
+def test_merge_checks() -> None:
+    from mt4plc.app.check import covers, merge_checks
+
+    a = CheckRecord("h", True, True, ("B", "A"), {"compile": 1.0}, {"x": "1"}, ("m1",))
+    b = CheckRecord("h", True, False, ("A", "C"), {"compile": 2.0, "run": 3.0}, {"x": "2"}, ("m2",))
+    merged = merge_checks([a, b])
+    assert merged.ok
+    assert merged.baseline_ok is False
+    assert merged.inventory == ("A", "B", "C")
+    assert merged.timings_s == {"compile": 3.0, "run": 3.0}
+    assert merged.versions == {"x": "1"}
+    assert merged.messages == ("m1", "m2")
+    assert merge_checks([a, dataclasses.replace(b, ok=False)]).ok is False
+    assert merge_checks([a, dataclasses.replace(b, baseline_ok=None)]).baseline_ok is None
+    assert merge_checks([a, a]).baseline_ok is True
+    record = CheckRecord("h", True, True, config_hash="c", plan_ids=("p",))
+    assert covers(record, "h", "c", ["p"])
+    assert not covers(record, "h2", "c", ["p"])
+    assert not covers(record, "h", "c2", ["p"])
+    assert not covers(record, "h", "c", [])
+
+
+# ====================================================================== mutants
+
+
+def test_generate(env: Env) -> None:
+    app.init(env.config, env.services)
+    app.check(env.config, env.services)
+    result = app.generate_mutants(env.config, env.services)
+    # FB_Conveyor owns lines 10, 11 and 18 (6 + 2); FB_Pump owns lines 8, 9 and 18 (4 + 2).
+    assert result.per_target == {"FB_Conveyor": 8, "FB_Pump": 6}
+    assert (result.added, result.total) == (12, 12)
+    assert result.to_json() == {
+        "added": 12,
+        "total": 12,
+        "per_target": {"FB_Conveyor": 8, "FB_Pump": 6},
+    }
+    rows = app.list_mutants(env.config, env.services, selection=Selection())
+    assert [r.mutant.id for r in rows] == ids(LINE10 + LINE11 + SCALE18 + PUMP8 + PUMP9)
+    again = app.generate_mutants(env.config, env.services)
+    assert (again.added, again.total) == (0, 12)
+
+
+def test_generate_for_one_target(env: Env) -> None:
+    app.init(env.config, env.services)
+    app.check(env.config, env.services)
+    result = app.generate_mutants(env.config, env.services, targets=["fb_pump"])
+    assert result.per_target == {"FB_Pump": 6}
+    assert result.added == 6
+    with pytest.raises(UsageError, match=r"FB_X is not a target in mt4plc.toml"):
+        app.generate_mutants(env.config, env.services, targets=["FB_X"])
+
+
+def test_generate_without_skip_division_mod(env: Env) -> None:
+    text = env.config.read_text(encoding="utf-8") + "[mutation]\nskip_division_mod = false\n"
+    env.config.write_text(text, encoding="utf-8")
+    app.init(env.config, env.services)
+    app.check(env.config, env.services)
+    # Each AOR candidate gets 4 replacements instead of 2: 12 + 2 * 3 = 18.
+    assert app.generate_mutants(env.config, env.services).total == 18
+
+
+def test_generate_refuses_an_id_collision(env: Env) -> None:
+    _ready(env)
+    path = env.root / ".mt4plc" / "session.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["mutants"][0]["line"] = 99  # same id, different identity
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ToolFailure, match="is shared by two different mutants"):
+        app.generate_mutants(env.config, env.services)
+
+
+def test_generate_needs_a_check(env: Env) -> None:
+    app.init(env.config, env.services)
+    with pytest.raises(CheckRequired):
+        app.generate_mutants(env.config, env.services)
+
+
+def test_list_with_source_and_filters(env: Env) -> None:
+    _ready(env)
+    rows = app.list_mutants(
+        env.config,
+        env.services,
+        selection=Selection(pous=("FB_Pump",), operators=("ROR",)),
+        with_source=True,
+    )
+    assert [r.mutant.id for r in rows] == ids(PUMP8)
+    assert rows[0].source == "On := Fn_Scale(Demand) >= 10;"
+    assert rows[0].mutated == "On := Fn_Scale(Demand) > 10;"
+    assert rows[0].owners == ("FB_Pump",)
+    data = rows[0].to_json()
+    assert data["status"] == "never-run"
+    assert data["source"] == "On := Fn_Scale(Demand) >= 10;"
+    assert data["excluded"] is None
+    assert (
+        "source"
+        not in app.list_mutants(env.config, env.services, selection=Selection())[0].to_json()
+    )
+    shared = app.list_mutants(env.config, env.services, selection=Selection(pous=("Fn_Scale",)))
+    assert shared[0].owners == ("FB_Conveyor", "FB_Pump")
+    with pytest.raises(UsageError, match="is not a target"):
+        app.list_mutants(env.config, env.services, selection=Selection(targets=("X",)))
+
+
+def test_list_with_source_after_the_source_changed(env: Env) -> None:
+    _ready(env)
+    pump = env.root / "src" / "pump.st"
+    pump.write_text(
+        PUMP_ST.replace("Demand) >= 10", "Demand) <> 10"), encoding="utf-8", newline="\n"
+    )
+    rows = app.list_mutants(
+        env.config, env.services, selection=Selection(mutants=(ids(PUMP8)[0],)), with_source=True
+    )
+    assert rows[0].source is None
+    assert rows[0].mutated is None
+
+
+def test_exclude(env: Env) -> None:
+    _ready(env)
+    target = ids(PUMP9)[0]
+    excluded = app.exclude(env.config, env.services, mutant_id=target, reason="  hangs the PLC ")
+    assert excluded.excluded is not None
+    assert excluded.excluded.reason == "hangs the PLC"
+    assert excluded.excluded.by == "user"
+    assert _statuses(env)[target] is MutantStatus.EXCLUDED
+    with pytest.raises(UsageError, match="needs a reason"):
+        app.exclude(env.config, env.services, mutant_id=target, reason=" ")
+    with pytest.raises(UsageError, match="no mutant m_nope in the session"):
+        app.exclude(env.config, env.services, mutant_id="m_nope", reason="x")
+    outcome = app.run(env.config, env.services, selection=Selection())
+    assert target not in outcome.mutants
+    assert len(outcome.mutants) == 11
+
+
+# ====================================================================== run
+
+
+def test_run_everything(env: Env) -> None:
+    _ready(env)
+    env.events.clear()
+    outcome = app.run(env.config, env.services, selection=Selection())
+    assert outcome.run_id == "r0001"
+    assert outcome.targets == {"FB_Conveyor": "TS_Conveyor", "FB_Pump": "TS_Pump"}
+    assert outcome.counts == {"dead": 8, "compile_error": 2, "live": 2}
+    assert outcome.mutants == tuple(ids(ALL))
+    statuses = _statuses(env)
+    for mid in ids(LINE10 + SCALE18 + PUMP8):
+        assert statuses[mid] is MutantStatus.DEAD
+    for mid in ids(LINE11):
+        assert statuses[mid] is MutantStatus.COMPILE_ERROR
+    for mid in ids(PUMP9):
+        assert statuses[mid] is MutantStatus.LIVE
+    results = [e for e in env.events if e.kind == MUTANT_RESULT]
+    assert len(results) == 12
+    assert results[0] == Event(
+        MUTANT_RESULT,
+        {"mutant": ids(LINE10)[0], "status": "dead", "killing_tests": ["TS_Conveyor.Test_Run"]},
+    )
+
+
+def test_run_record(env: Env) -> None:
+    _ready(env)
+    app.run(env.config, env.services, selection=Selection(operators=("ROR",)))
+    session = session_from_json(_session(env))
+    (run,) = session.runs
+    assert isinstance(run, RunRecord)
+    assert run.selection == {"operator": ("ROR",)}
+    assert run.targets == {"FB_Conveyor": "TS_Conveyor", "FB_Pump": "TS_Pump"}
+    assert set(run.pou_hashes) == {"FB_Conveyor", "FB_Pump"}
+    assert set(run.test_fb_hashes) == {"TS_Conveyor", "TS_Pump"}
+    assert run.baseline == {"TS_Conveyor": True, "TS_Pump": True}
+    assert run.started_at == NOW.isoformat(timespec="seconds")
+    shared = run.results[ids(PUMP8)[0]]
+    assert shared.evaluated_by == ("TS_Pump",)
+    assert shared.killing_tests == ("TS_Pump.Test_On", "TS_Pump.Test_Scale")
+    assert (env.root / ".mt4plc" / "work" / "r0001" / "pump.st").is_file()
+
+
+def test_shared_helper_mutants_are_evaluated_by_both_suites(env: Env) -> None:
+    _ready(env)
+    app.run(env.config, env.services, selection=Selection(pous=("Fn_Scale",)))
+    (run,) = session_from_json(_session(env)).runs
+    result = run.results[ids(SCALE18)[0]]
+    assert result.status is MutantStatus.DEAD
+    assert result.evaluated_by == ("TS_Conveyor", "TS_Pump")
+    assert result.killing_tests == ("TS_Pump.Test_Scale",)
+
+
+def test_rechecking_one_target_keeps_the_other_verdicts(env: Env) -> None:
+    _ready(env)
+    app.run(env.config, env.services, selection=Selection())
+    outcome = app.run(env.config, env.services, selection=Selection(targets=("FB_Conveyor",)))
+    assert outcome.targets == {"FB_Conveyor": "TS_Conveyor"}
+    assert outcome.mutants == tuple(ids(LINE10 + LINE11 + SCALE18))
+    statuses = _statuses(env)
+    # Without TS_Pump, nothing kills the Fn_Scale mutants.
+    assert [statuses[m] for m in ids(SCALE18)] == [MutantStatus.LIVE] * 2
+    # FB_Pump's mutants keep their verdicts from r0001.
+    assert [statuses[m] for m in ids(PUMP8 + PUMP9)] == [MutantStatus.DEAD] * 2 + [
+        MutantStatus.LIVE
+    ] * 2
+    # A single-mutant recheck (no --target) is evaluated by both suites again.
+    single = app.run(env.config, env.services, selection=Selection(mutants=(ids(SCALE18)[0],)))
+    assert single.run_id == "r0003"
+    assert _statuses(env)[ids(SCALE18)[0]] is MutantStatus.DEAD
+
+
+def test_dry_run_records_nothing(env: Env) -> None:
+    _ready(env)
+    outcome = app.run(
+        env.config, env.services, selection=Selection(targets=("FB_Pump",)), dry_run=True
+    )
+    assert outcome.dry_run
+    assert outcome.run_id is None
+    assert outcome.mutants == tuple(ids(SCALE18 + PUMP8 + PUMP9))
+    assert outcome.targets == {"FB_Pump": "TS_Pump"}
+    assert outcome.to_json()["mutant_count"] == 6
+    assert _session(env)["runs"] == []
+
+
+def test_an_empty_selection_runs_nothing(env: Env) -> None:
+    _ready(env)
+    outcome = app.run(env.config, env.services, selection=Selection(statuses=("dead",)))
+    assert outcome.run_id is None
+    assert outcome.mutants == ()
+    assert (
+        Event(LOG, {"level": "info", "message": "no mutant matches the selection; nothing to run"})
+        in env.events
+    )
+
+
+def test_run_plan_option_arrives_in_phase_3(env: Env) -> None:
+    with pytest.raises(UsageError, match="phase 3"):
+        app.run(env.config, env.services, selection=Selection(), plan="sha256:x")
+
+
+def test_run_passes_the_timeout_and_the_check_to_the_runner(env: Env) -> None:
+    seen: list[RunPlan] = []
+
+    class Spy(FakeRunner):
+        def prepare(self, run: RunPlan) -> PreparedRun:
+            seen.append(run)
+            return super().prepare(run)
+
+    spy = _with_runner(env, Spy())
+    _ready(spy)
+    app.run(spy.config, spy.services, selection=Selection(), timeout_s=30.0)
+    assert seen[0].timeout_s == 30.0
+    assert seen[0].check is not None
+    assert seen[0].evaluators[ids(SCALE18)[0]] == ("TS_Conveyor", "TS_Pump")
+    assert seen[0].workdir == spy.root / ".mt4plc" / "work" / "r0001"
+
+
+class _PumpBaselineFails(FakeRunner):
+    def execute(self, prepared: PreparedRun) -> RunResult:
+        result = super().execute(prepared)
+        return RunResult({**result.baseline, "TS_Pump": False}, result.results, result.timings_s)
+
+
+def test_a_failing_run_baseline_drops_the_verdicts_it_evaluates(env: Env) -> None:
+    failing = _with_runner(env, _PumpBaselineFails())
+    _ready(failing)
+    with pytest.raises(BaselineFailed, match=r"run r0001 \(TS_Pump\)") as info:
+        app.run(failing.config, failing.services, selection=Selection())
+    assert info.value.exit_code == 3
+    (run,) = session_from_json(_session(failing)).runs
+    assert run.baseline == {"TS_Conveyor": True, "TS_Pump": False}
+    # Mutants evaluated by TS_Pump (Fn_Scale's and FB_Pump's) got no verdict.
+    assert set(run.results) == set(ids(LINE10 + LINE11))
+
+
+class _ForgetsOne(FakeRunner):
+    def execute(self, prepared: PreparedRun) -> RunResult:
+        result = super().execute(prepared)
+        kept = {k: v for k, v in result.results.items() if k != ids(PUMP9)[0]}
+        return RunResult(result.baseline, kept, result.timings_s)
+
+
+def test_a_missing_runner_verdict_is_logged_and_skipped(env: Env) -> None:
+    forgetful = _with_runner(env, _ForgetsOne())
+    _ready(forgetful)
+    outcome = app.run(forgetful.config, forgetful.services, selection=Selection())
+    assert outcome.counts == {"dead": 8, "compile_error": 2, "live": 1}
+    warning = Event(
+        LOG, {"level": "warning", "message": f"the runner gave no verdict for {ids(PUMP9)[0]}"}
+    )
+    assert warning in forgetful.events
+
+
+def test_verdicts_go_stale_when_a_test_fb_changes(env: Env) -> None:
+    _ready(env)
+    app.run(env.config, env.services, selection=Selection())
+    pump = env.root / "src" / "pump.st"
+    pump.write_text(
+        PUMP_ST.replace("TEST Test_Scale CHECKS Fn_Scale;", ""), encoding="utf-8", newline="\n"
+    )
+    app.check(env.config, env.services)
+    rows = app.list_mutants(env.config, env.services, selection=Selection(statuses=("stale",)))
+    # TS_Pump changed: every mutant it evaluated is stale (Fn_Scale's and FB_Pump's).
+    assert [r.mutant.id for r in rows] == ids(SCALE18 + PUMP8 + PUMP9)
+    outcome = app.run(env.config, env.services, selection=Selection(statuses=("stale",)))
+    assert outcome.mutants == tuple(ids(SCALE18 + PUMP8 + PUMP9))
+    assert (
+        app.list_mutants(env.config, env.services, selection=Selection(statuses=("stale",))) == ()
+    )
+    statuses = _statuses(env)
+    assert [statuses[m] for m in ids(SCALE18)] == [MutantStatus.LIVE] * 2
+
+
+# ====================================================================== report
+
+
+def test_report_scores(env: Env) -> None:
+    _ready(env)
+    app.run(env.config, env.services, selection=Selection())
+    report = app.report(env.config, env.services, selection=Selection(), mode=ScoreMode.CURRENT)
+    assert report.platform == "fake"
+    project = report.project
+    assert (project.total, project.dead, project.live, project.compile_error) == (12, 8, 2, 2)
+    assert project.score == 0.8
+    conveyor, pump = report.targets
+    assert (conveyor.fb, conveyor.tests, conveyor.score.total, conveyor.score.score) == (
+        "FB_Conveyor",
+        "TS_Conveyor",
+        8,
+        1.0,
+    )
+    assert (pump.fb, pump.score.total, pump.score.dead, pump.score.live) == ("FB_Pump", 6, 4, 2)
+    assert all(e.plan_cases == () for e in report.mutants)
+
+
+def test_report_current_and_last_known(env: Env) -> None:
+    _ready(env)
+    app.run(env.config, env.services, selection=Selection())
+    pump = env.root / "src" / "pump.st"
+    pump.write_text(
+        PUMP_ST.replace("Spare := Demand - 1;", "Spare := Demand - 2;"), "utf-8", newline="\n"
+    )
+    current = app.report(env.config, env.services, selection=Selection(), mode=ScoreMode.CURRENT)
+    # FB_Pump changed (plan §3.3a): its own 4 mutants are stale, and so are the 2 Fn_Scale mutants,
+    # because TS_Pump evaluated them and its FB under test changed. Current score: only LINE10's
+    # 4 dead verdicts are left (LINE11 is compile_error, not in the score): 4 / 4.
+    assert (current.project.stale, current.project.dead, current.project.live) == (6, 4, 0)
+    assert current.project.score == 1.0
+    last = app.report(env.config, env.services, selection=Selection(), mode=ScoreMode.LAST_KNOWN)
+    assert (last.project.stale, last.project.dead, last.project.live) == (6, 8, 2)
+    assert last.project.score == 0.8
+
+
+def test_report_filters(env: Env) -> None:
+    _ready(env)
+    report = app.report(
+        env.config, env.services, selection=Selection(targets=("FB_Pump",)), mode=ScoreMode.CURRENT
+    )
+    assert [t.fb for t in report.targets] == ["FB_Pump"]
+    assert [e.mutant.id for e in report.mutants] == ids(SCALE18 + PUMP8 + PUMP9)
+    assert report.project.never_run == 6
+
+
+# ====================================================================== workspace edge cases
+
+
+def test_a_corrupt_session_is_a_usage_error(env: Env) -> None:
+    app.init(env.config, env.services)
+    session = env.root / ".mt4plc" / "session.json"
+    session.write_text("{", encoding="utf-8")
+    with pytest.raises(UsageError, match="is not a valid session"):
+        app.check(env.config, env.services)
+    session.write_text(json.dumps({"schema": "other"}), encoding="utf-8")
+    with pytest.raises(UsageError, match="unsupported session schema"):
+        app.check(env.config, env.services)
+
+
+def test_a_session_of_another_platform_is_refused(env: Env, tmp_path: Path) -> None:
+    app.init(env.config, env.services)
+    session = env.root / ".mt4plc" / "session.json"
+    data = json.loads(session.read_text(encoding="utf-8"))
+    data["platform"] = "codesys"
+    session.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(UsageError, match="the session is for platform 'codesys'"):
+        app.check(env.config, env.services)

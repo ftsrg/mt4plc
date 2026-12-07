@@ -1,0 +1,87 @@
+"""``plan import | merge | render`` (plan §3.4, §3.6). Plans are optional (plan §1 goal 2a)."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from mt4plc.app.workspace import open_workspace
+from mt4plc.errors import UsageError
+from mt4plc.model import PlanRecord
+from mt4plc.plans import PlanFormatError, TestPlan, merge, parse_origin, read_csv, write_csv
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from mt4plc.app.workspace import Services, Workspace
+
+MIN_ID_PREFIX = 8
+
+
+def _relative(ws: Workspace, path: Path) -> str:
+    """``path`` relative to the config folder when it is inside it, else as given."""
+    try:
+        return path.resolve().relative_to(ws.config.root.resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def plan_import(config_path: Path, services: Services, *, path: Path, origin: str) -> PlanRecord:
+    """Record a plan file and its origin in the session."""
+    try:
+        parsed_origin = parse_origin(origin)
+    except PlanFormatError as error:
+        raise UsageError(f"--origin: {error}") from None
+    ws = open_workspace(config_path, services)
+    session = ws.load_session()
+    plan = ws.read_plan(path, parsed_origin)
+    known = session.plan(plan.id)
+    record = PlanRecord(
+        id=plan.id,
+        path=_relative(ws, path),
+        target=plan.target,
+        origin=plan.origin,
+        rendered=None if known is None else known.rendered,
+    )
+    ws.save_session(session.with_plan(record))
+    return record
+
+
+def plan_merge(first: Path, second: Path, output: Path) -> TestPlan:
+    """Write the merge of two plan files to ``output``; needs no config or session."""
+    plans = []
+    for path in (first, second):
+        try:
+            plans.append(TestPlan(read_csv(path.read_text(encoding="utf-8"))))
+        except OSError as error:
+            raise UsageError(f"cannot read {path}: {error.strerror or error}") from None
+        except PlanFormatError as error:
+            raise UsageError(f"{path}: {error}") from None
+    try:
+        merged = merge(plans[0], plans[1])
+    except PlanFormatError as error:
+        raise UsageError(str(error)) from None
+    output.write_text(write_csv(merged.rows), encoding="utf-8", newline="\n")
+    return merged
+
+
+def plan_render(config_path: Path, services: Services, *, plan: str) -> PlanRecord:
+    """Render a plan (a file path, or the id or an id prefix of an imported plan)."""
+    ws = open_workspace(config_path, services)
+    session = ws.load_session()
+    candidate = ws.config.root / plan
+    if candidate.is_file():
+        test_plan = ws.read_plan(candidate)
+    else:
+        prefix = plan.removeprefix("sha256:")
+        matches = [p for p in session.plans if p.id.removeprefix("sha256:").startswith(prefix)]
+        if len(prefix) < MIN_ID_PREFIX or len(matches) != 1:
+            raise UsageError(f"{plan} is neither a plan file nor the id of exactly one known plan")
+        test_plan = ws.read_plan(ws.config.root / matches[0].path, matches[0].origin)
+    target = ws.config.target(test_plan.target)
+    if target is None:
+        raise UsageError(f"the plan is for {test_plan.target}, which is not a configured target")
+    _, session = ws.render(test_plan, target, session)
+    ws.save_session(session)
+    record = session.plan(test_plan.id)
+    assert record is not None
+    return record
