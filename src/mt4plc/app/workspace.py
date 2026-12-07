@@ -178,11 +178,20 @@ class Workspace:
 
     # ------------------------------------------------------------------ hashes
     def pou_hash(self, name: str) -> str | None:
-        """Current hash of a POU in the project, or of a rendered test FB; ``None`` if gone."""
+        """Current hash of a POU in the project, or of a rendered test FB; ``None`` if gone.
+
+        A POU with children (METHODs, PROPERTYs) hashes its own hash and theirs, in order, so that
+        a change in a child also makes the POU's verdicts stale.
+        """
         try:
-            return self.project.read(self.project.resolve(name)).pou_hash()
+            ref = self.project.resolve(name)
+            hashes = [self.project.read(p).pou_hash() for p in (ref, *self.project.children(ref))]
         except ResolveError:
-            pass
+            hashes = []
+        if len(hashes) == 1:
+            return hashes[0]
+        if hashes:
+            return sha256_text(" ".join(hashes))
         for rendered in self.all_rendered():
             if rendered.manifest.test_fb.upper() == name.upper():
                 return rendered_hash(rendered)

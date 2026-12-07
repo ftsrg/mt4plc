@@ -12,7 +12,7 @@ from mt4plc.app.workspace import open_workspace
 from mt4plc.config import resolve_name
 from mt4plc.errors import ToolFailure, UsageError
 from mt4plc.model import Exclusion, Mutant, derive
-from mt4plc.model.source import line_at
+from mt4plc.model.source import line_at, sha256_text
 from mt4plc.mutation import IdCollision, check_unique, generate, mutated_line
 from mt4plc.platforms.base import ResolveError
 
@@ -21,8 +21,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from mt4plc.app.workspace import Services, Workspace
-    from mt4plc.config import Target
-    from mt4plc.model import Session, SourceRef, Verdict
+    from mt4plc.config import MutationConfig, Target
+    from mt4plc.model import PouSource, Session, SourceRef, Verdict
+    from mt4plc.platforms.base import Project
 
 
 def select_targets(ws: Workspace, names: Sequence[str]) -> tuple[Target, ...]:
@@ -52,22 +53,47 @@ def verdicts(ws: Workspace, session: Session) -> dict[str, Verdict]:
 def produced_ids(ws: Workspace, session: Session) -> set[str]:
     """The ids of the session's mutants that the current sources still produce.
 
-    Each mutated source is generated again with the operators its mutants use, and with every
-    replacement (``generate``'s default), whatever ``skip_division_mod`` says now. A mutant whose
-    POU is gone, or whose token moved or changed, is not among them: it is obsolete (provisional,
-    review finding 7).
+    A mutant whose ``file_hash`` is the current hash of its source text is produced: the file is
+    unchanged. For every other mutant, its source is generated again with the operators those
+    mutants use and with every replacement (``generate``'s default), whatever
+    ``skip_division_mod`` says now; a mutant that is not among the results (its POU or file is
+    gone, or its token moved or changed) is obsolete.
     """
-    operators: dict[SourceRef, set[str]] = {}
+    by_ref: dict[SourceRef, list[Mutant]] = {}
     for mutant in session.mutants:
-        operators.setdefault(mutant.ref, set()).add(mutant.operator)
+        by_ref.setdefault(mutant.ref, []).append(mutant)
     produced: set[str] = set()
-    for ref, used in operators.items():
+    for ref, mutants in by_ref.items():
         try:
             source = ws.project.read(ref)
-        except ResolveError:  # the POU is gone from the project
+        except ResolveError:  # the POU or the file is gone from the project
             continue
-        produced.update(m.id for m in generate(source, sorted(used)))
+        current = sha256_text(source.text)
+        produced.update(m.id for m in mutants if m.file_hash == current)
+        changed = sorted({m.operator for m in mutants if m.file_hash != current})
+        if changed:
+            produced.update(m.id for m in generate(source, changed))
     return produced
+
+
+def pou_sources(project: Project, name: str) -> tuple[PouSource, ...]:
+    """The sources of the POU ``name``: its own, then its children's (METHODs, PROPERTYs)."""
+    ref = resolve_name(project, name, "POU")
+    return tuple(project.read(part) for part in (ref, *project.children(ref)))
+
+
+def target_mutants(
+    project: Project, target: Target, mutation: MutationConfig
+) -> tuple[Mutant, ...]:
+    """The mutants of one target: of its ``fb`` and its ``mutate_helpers``, with their children."""
+    return tuple(
+        mutant
+        for name in target.mutated_pous
+        for source in pou_sources(project, name)
+        for mutant in generate(
+            source, mutation.operators, skip_division_mod=mutation.skip_division_mod
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -91,17 +117,11 @@ def generate_mutants(
     # mutants with one id are refused (mutation/ids.py).
     found: list[Mutant] = []
     per_target: dict[str, int] = {}
-    operators = ws.config.mutation.operators
-    skip = ws.config.mutation.skip_division_mod
     with stage(ws.on_event, "generate"):
         for target in select_targets(ws, targets):
-            count = 0
-            for name in target.mutated_pous:
-                source = ws.project.read(resolve_name(ws.project, name, "POU"))
-                generated = generate(source, operators, skip_division_mod=skip)
-                found.extend(generated)
-                count += len(generated)
-            per_target[target.fb] = count
+            generated = target_mutants(ws.project, target, ws.config.mutation)
+            found.extend(generated)
+            per_target[target.fb] = len(generated)
     before: list[int] = []
 
     def add(current: Session) -> Session:

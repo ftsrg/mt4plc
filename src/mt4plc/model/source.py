@@ -124,7 +124,12 @@ class Variable:
 
 @dataclass(frozen=True)
 class PouInterface:
-    """What renderers and checks need to know about a POU's interface."""
+    """What renderers and checks need to know about a POU's interface.
+
+    ``locals`` are the variables of every other declaration section (``VAR``, ``VAR_TEMP``,
+    ``VAR_STAT``, ...), in declaration order. ``extends`` is the base named after ``EXTENDS``, as
+    written (it may be qualified, ``CoUnit.FB_TestSuite``).
+    """
 
     ref: SourceRef
     kind: PouKind
@@ -132,3 +137,4 @@ class PouInterface:
     outputs: tuple[Variable, ...] = ()
     in_outs: tuple[Variable, ...] = ()
     extends: str | None = None
+    locals: tuple[Variable, ...] = ()

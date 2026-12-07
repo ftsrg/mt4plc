@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -14,7 +15,8 @@ from tests.platforms.fake import FakeProject
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from mt4plc.platforms.base import Platform
+    from mt4plc.config import Target
+    from mt4plc.platforms.base import Platform, Project
 
 SOURCES = {
     "a.st": "\n".join(
@@ -84,3 +86,52 @@ def test_a_plan_target_needs_no_test_fb(platforms: Mapping[str, Platform]) -> No
 def test_rule_violations(target: str, message: str, platforms: Mapping[str, Platform]) -> None:
     with pytest.raises(ConfigError, match=message):
         _validate(target, platforms)
+
+
+def test_the_platform_checks_every_target_after_the_neutral_rules(
+    platforms: Mapping[str, Platform],
+) -> None:
+    seen: list[tuple[Project, str]] = []
+
+    def validate_target(project: Project, target: Target) -> None:
+        seen.append((project, target.fb))
+
+    own = {"fake": dataclasses.replace(platforms["fake"], validate_target=validate_target)}
+    text = "\n".join(
+        [
+            "[project]",
+            'platform = "fake"',
+            'path = "src"',
+            "[[target]]",
+            'fb = "FB_A"',
+            'test = "TS_A"',
+            "[[target]]",
+            'fb = "FB_IO"',
+            'plan = "p.csv"',
+            "",
+        ]
+    )
+    # FB_IO breaks rule 6 (VAR_IN_OUT): the neutral rules come first, so the platform's rule sees
+    # only the first target.
+    with pytest.raises(ConfigError, match=r"^fb FB_IO has VAR_IN_OUT"):
+        validate_objects(parse_config(text.encode(), Path("mt4plc.toml"), own), PROJECT)
+    assert seen == [(PROJECT, "FB_A")]
+    seen.clear()
+    valid = text.replace('"FB_IO"', '"TS_A"')
+    validate_objects(parse_config(valid.encode(), Path("mt4plc.toml"), own), PROJECT)
+    assert seen == [(PROJECT, "FB_A"), (PROJECT, "TS_A")]
+
+
+def test_a_platform_rule_error_is_raised(platforms: Mapping[str, Platform]) -> None:
+    def validate_target(project: Project, target: Target) -> None:
+        raise ConfigError(f"test {target.test} breaks the platform rule")
+
+    own = {"fake": dataclasses.replace(platforms["fake"], validate_target=validate_target)}
+    with pytest.raises(ConfigError, match=r"^test TS_A breaks the platform rule$"):
+        _validate('fb = "FB_A"\ntest = "TS_A"', own)
+
+
+def test_the_default_platform_rule_accepts_everything(platforms: Mapping[str, Platform]) -> None:
+    from mt4plc.platforms.base import no_extra_rules
+
+    assert platforms["fake"].validate_target is no_extra_rules

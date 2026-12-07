@@ -1,9 +1,11 @@
 """The test-only ``fake`` platform (plan §3.2). It is never registered in ``PLATFORMS``.
 
 Sources: every ``*.st`` file under the project folder, read into memory. A file may hold several
-POUs (``FUNCTION_BLOCK`` / ``FUNCTION`` / ``PROGRAM`` ... ``END_...``). ``VAR_INPUT``,
-``VAR_OUTPUT``, ``VAR_IN_OUT`` and ``VAR`` sections declare ``name : TYPE;``. The body is
-everything after the last ``END_VAR`` (or after the header) up to the ``END_...`` line.
+POUs (``FUNCTION_BLOCK`` / ``FUNCTION`` / ``PROGRAM`` ... ``END_...``). A ``METHOD`` ...
+``END_METHOD`` block is a child of the ``FUNCTION_BLOCK`` before it in the file
+(``Project.children``) and is never resolved by name. ``VAR_INPUT``, ``VAR_OUTPUT``,
+``VAR_IN_OUT`` and ``VAR`` sections declare ``name : TYPE;``. The body is everything after
+the last ``END_VAR`` (or after the header) up to the ``END_...`` line.
 
 Tests: a test FB's body holds lines ``TEST <name> CHECKS <var>[, <var>...];``. A line
 ``BASELINE FAIL;`` makes its unmutated run fail.
@@ -61,9 +63,9 @@ RENDERER = "fake/trivial@1"
 NO_COMPILE = "(* fake: no-compile *)"
 
 _HEADER = re.compile(
-    r"\s*(FUNCTION_BLOCK|FUNCTION|PROGRAM)\s+(\w+)(?:\s*:\s*\w+)?(?:\s+EXTENDS\s+(\w+))?\s*$"
+    r"\s*(FUNCTION_BLOCK|FUNCTION|PROGRAM|METHOD)\s+(\w+)(?:\s*:\s*\w+)?(?:\s+EXTENDS\s+(\w+))?\s*$"
 )
-_END = re.compile(r"\s*END_(FUNCTION_BLOCK|FUNCTION|PROGRAM)\b")
+_END = re.compile(r"\s*END_(FUNCTION_BLOCK|FUNCTION|PROGRAM|METHOD)\b")
 _VAR = re.compile(r"\s*(VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR)\b")
 _END_VAR = re.compile(r"\s*END_VAR\b")
 _DECL = re.compile(r"\s*(\w+)\s*:\s*([^;:=]+?)\s*(?::=[^;]*)?;")
@@ -87,6 +89,7 @@ class FakePou:
 def parse_file(path: str, text: str) -> list[FakePou]:
     lines = [line.removesuffix("\r") for line in text.split("\n")]
     pous: list[FakePou] = []
+    owner: str | None = None  # the FUNCTION_BLOCK that METHODs belong to
     index = 0
     while index < len(lines):
         header = _HEADER.match(lines[index])
@@ -109,7 +112,13 @@ def parse_file(path: str, text: str) -> list[FakePou]:
             end += 1
         if end == len(lines):
             raise FakeFormatError(f"{path}: {name} has no END_{kind}")
-        ref = SourceRef(pou=name, file=path)
+        if kind is PouKind.METHOD:
+            if owner is None:
+                raise FakeFormatError(f"{path}: METHOD {name} is not after a FUNCTION_BLOCK")
+            ref = SourceRef(pou=owner, file=path, child=name)
+        else:
+            owner = name if kind is PouKind.FUNCTION_BLOCK else None
+            ref = SourceRef(pou=name, file=path)
         pous.append(
             FakePou(
                 ref=ref,
@@ -153,7 +162,9 @@ class FakeProject:
 
     # ------------------------------------------------------------------ Project protocol
     def resolve(self, name: str) -> SourceRef:
-        found = [p.ref for p in self.pous if p.ref.pou.upper() == name.upper()]
+        found = [
+            p.ref for p in self.pous if p.ref.child is None and p.ref.pou.upper() == name.upper()
+        ]
         if not found:
             raise UnknownName(name)
         if len(found) > 1:
@@ -163,6 +174,12 @@ class FakeProject:
     def read(self, ref: SourceRef) -> PouSource:
         pou = self._find(ref)
         return PouSource(ref, pou.kind, self.files[ref.file], pou.extent, (pou.body,))
+
+    def children(self, ref: SourceRef) -> tuple[SourceRef, ...]:
+        self._find(ref)
+        if ref.child is not None:
+            return ()
+        return tuple(p.ref for p in self.pous if p.ref.child is not None and p.ref.pou == ref.pou)
 
     def interface(self, ref: SourceRef) -> PouInterface:
         return self._find(ref).interface

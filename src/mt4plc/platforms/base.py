@@ -15,6 +15,12 @@ Adaptations of the §3.2 sketch, each needed to make the types concrete:
   that this module never imports a platform package (no import cycle; import-linter rule).
 * ``PlatformSettings`` is a frozen-dataclass base; ``mt4plc.config`` fills it from the
   ``[<platform>]`` table by field name and type.
+* ``Project.children`` (phase 2, provisional): the sources that belong to a POU but live apart
+  from it, such as the METHODs and PROPERTYs of a CODESYS 4 function block. They are mutated with
+  the POU (plan §5.0, R6) and read with ``Project.read``.
+* ``Platform.validate_target`` (phase 2, provisional): the platform's own part of config rule 3
+  (plan §3.1; on ``codesys`` the test FB extends ``FB_TestSuite`` and declares exactly one
+  instance of ``fb``). It raises ``ConfigError``; the default checks nothing.
 """
 
 from __future__ import annotations
@@ -64,6 +70,14 @@ class Project(Protocol):
 
     def read(self, ref: SourceRef) -> PouSource:
         """Text and body spans, with absolute 1-based positions."""
+        ...
+
+    def children(self, ref: SourceRef) -> tuple[SourceRef, ...]:
+        """The parts of the POU ``ref`` that are separate sources (METHODs, PROPERTYs), in order.
+
+        Each child has ``pou == ref.pou`` and a ``child`` name; the POU's mutants include theirs.
+        Raises :class:`UnknownName` for a ``ref`` that is not a POU of the project.
+        """
         ...
 
     def interface(self, ref: SourceRef) -> PouInterface:
@@ -168,6 +182,10 @@ def require_check(run: RunPlan) -> None:
         raise CheckRequired("no valid check for the current sources; run `mt4plc check` first")
 
 
+def no_extra_rules(project: Project, target: Target) -> None:
+    """The default :attr:`Platform.validate_target`: the platform adds no config rule."""
+
+
 @dataclass(frozen=True)
 class Platform:
     name: str  # "codesys" | "matiec"
@@ -175,6 +193,8 @@ class Platform:
     open_project: Callable[[Path, PlatformSettings], Project]
     renderer: TestRenderer  # plan -> test code in this platform's format
     runner: Runner  # check / prepare / execute
+    # The platform's part of config rule 3 for one target; raises ConfigError (plan §3.1).
+    validate_target: Callable[[Project, Target], None] = no_extra_rules
 
 
 class PlatformRegistry(Mapping[str, Platform]):
