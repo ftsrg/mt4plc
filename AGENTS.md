@@ -46,10 +46,11 @@ is in [`docs/agent-execution.md`](docs/agent-execution.md). Open questions live 
 ## Git
 
 - Commit small and often: one logical change per commit. **Never push.**
-- End every commit message with:
+- End every commit message with a `Co-Authored-By` trailer that names the model that made the
+  change (yours, not the orchestrator's), for example:
 
   ```
-  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+  Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
   ```
 - Parallel phases run in git worktrees on branches `phase-<N>-<topic>`; the orchestrator merges.
 
