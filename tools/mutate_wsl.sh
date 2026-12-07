@@ -40,8 +40,12 @@ for package in "${PACKAGES[@]}"; do
     PATTERNS+=("mt4plc.${package}.*")
 done
 
+# mutmut stops timed-out mutants with SIGXCPU. WSL pipes every core dump to its crash collector
+# (core_pattern "|/wsl-capture-crash"), which ignores `ulimit -c 0` and wrote ~750 MB per dump to
+# %TEMP%\wsl-crashes until C: was full. A core limit of exactly 1 byte makes the kernel skip piped
+# core dumps; verified on this machine (2026-12-07).
 # mutmut's exit code is not the gate; the score per package is (tools/gates.py).
-uv run --no-sync mutmut run "${PATTERNS[@]}" > build-mutmut-run.log 2>&1 || {
+prlimit --core=1:1 -- uv run --no-sync mutmut run "${PATTERNS[@]}" > build-mutmut-run.log 2>&1 || {
     tail -40 build-mutmut-run.log
     echo "mutate: mutmut run failed" >&2
     exit 4
