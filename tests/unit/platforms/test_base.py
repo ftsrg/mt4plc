@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+from mt4plc.config import Target
 from mt4plc.errors import EXIT_USAGE
 from mt4plc.model import CheckRecord
+from mt4plc.plans import PlanRow, TestPlan
 from mt4plc.platforms.base import (
     PLANNED,
     PLATFORMS,
     CheckRequired,
     Platform,
     PlatformRegistry,
+    PreparedRun,
     RunPlan,
+    TestRef,
     require_check,
 )
 from mt4plc.platforms.codesys import CODESYS, CodesysSettings
@@ -87,11 +92,42 @@ def test_require_check() -> None:
         CheckRecord(current, False, None),
         CheckRecord(current, True, False),
     ):
-        with pytest.raises(CheckRequired, match="run `mt4plc check` first") as info:
+        with pytest.raises(CheckRequired) as info:
             require_check(_plan(project, check))
+        assert str(info.value) == (
+            "no valid check for the current sources; run `mt4plc check` first"
+        )
         assert info.value.exit_code == EXIT_USAGE
 
 
 def test_codesys_parts_arrive_in_later_phases() -> None:
-    with pytest.raises(NotImplementedError, match="phase 2"):
-        CODESYS.open_project(Path("x"), CodesysSettings("Gateway-1", "0001"))
+    """Each stub names the phase that implements it (plan §5: reader 2, renderer 3, runner 4)."""
+    project = FakeProject({"a.st": "FUNCTION_BLOCK A\nEND_FUNCTION_BLOCK\n"})
+    target = Target("A", test="TS_A")
+    plan = TestPlan((PlanRow("c1", "s1", "i", "A.x", "1"),))
+    calls: list[tuple[Callable[[], object], str]] = [
+        (
+            lambda: CODESYS.open_project(Path("x"), CodesysSettings("Gateway-1", "0001")),
+            "the codesys project reader arrives in phase 2",
+        ),
+        (
+            lambda: CODESYS.renderer.render(plan, target, project),
+            "the CoUnit renderer arrives in phase 3",
+        ),
+        (
+            lambda: CODESYS.runner.check(target, TestRef("TS_A"), project),
+            "the codesys runner arrives in phase 4",
+        ),
+        (
+            lambda: CODESYS.runner.prepare(_plan(project, None)),
+            "the codesys runner arrives in phase 4",
+        ),
+        (
+            lambda: CODESYS.runner.execute(PreparedRun(_plan(project, None))),
+            "the codesys runner arrives in phase 4",
+        ),
+    ]
+    for call, message in calls:
+        with pytest.raises(NotImplementedError) as info:
+            call()
+        assert str(info.value) == message
