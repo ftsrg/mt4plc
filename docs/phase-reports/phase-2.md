@@ -380,3 +380,173 @@ gate passed
 - Review point for the checkpoint: the two behaviour changes in the reader (error message of
   `x y :`; a return type no longer scans for `EXTENDS`/`IMPLEMENTS`), and `ENCODING` in a platform
   module (`platforms/codesys` now imports `mt4plc.textfile`; import-linter still passes).
+
+## Review fixes and author decisions
+
+After the triage, a read-only code review found four bugs (the reviewer reproduced 1-3 by running
+code), and the author decided the open phase 2 questions (2026-12-07). No CODESYS run was made.
+
+### Review findings
+
+1. **HIGH: every CoUnit verdict was stale right after its run.** `app/run.py` `_test_fb_hash`
+   stored the test FB's own text hash, while `verdicts()` compares against `Workspace.pou_hash`
+   (own text plus METHODs and PROPERTYs, changed earlier in phase 2). Every CoUnit suite has
+   METHODs. Fix: the run records `ws.pou_hash(test_fb)`. New test
+   (`tests/unit/app/test_children.py`): a test FB with a METHOD; after a run the verdicts are
+   current; after an edit of the METHOD they are stale; another target's verdicts stay current. The
+   test fails on the old code.
+2. **MEDIUM: a declaration could change how the body is lexed.** `analysis/candidates.py` lexed the
+   whole file and kept the body tokens, so a declaration string the grammar mis-lexed
+   (`sPath : STRING := 'C:\data\log.csv';`, `'it$'s'`) opened a string that swallowed body
+   operators. Fix: each body span is lexed alone; the text outside it is blanked (every character
+   but the line breaks becomes a space), so lines and columns stay absolute. Tests: both examples
+   (and a WSTRING `"it's"`) in a declaration, operators of the body still found.
+   - **Test changed:** `test_a_comment_that_starts_before_the_body_is_still_a_comment` asserted the
+     old rule (a comment opened outside the span hid the body's operators). It is now
+     `test_text_outside_the_body_does_not_change_how_the_body_is_lexed`, with the four operators the
+     span holds, counted by hand. A reader never makes a span start inside a comment (the CODESYS
+     body starts after the last `END_VAR`), so this changes no real result.
+3. **MEDIUM: `=>` gave uncompilable ROR mutants** (`Q => q` lexed as `=` and `>`). Fixed in the
+   grammar (below). Test: `f(Q => q, R := a > b);` has the token `=>` and only the `>` candidate.
+4. **LOW: UNC paths.** `_extended` built `\\?\\\server\share`. Now a path starting with `\\` gets
+   `\\?\UNC\` in place of its two backslashes. Pure-function test cases: a UNC path on Windows,
+   one already prefixed (not twice), and one on a non-Windows platform (unchanged).
+
+### Author decisions
+
+1. **The grammar is fixed** (approved although the plan says "keep the grammar"). `st.g4` now
+   diverges from the old tool's grammar. Rules changed:
+   - `COMMENT_STARTERS` (token: `TITLE`, `VERSION`, `FAMILY`, `AUTHOR`, `NAME`, `NON_RETAIN`,
+     `UNLINKED`, `{`) and `OTHER` (`COMMENT_STARTERS .*? '\n' -> skip`) are removed. New
+     `PRAGMA: '{' .*? '}' -> skip`: a pragma hides only itself, also over several lines. The seven
+     words (and identifiers that start with them, such as `NAMEd`) are ordinary identifiers. These
+     words came from Siemens SCL block headers; a CODESYS body has no such header, and only bodies
+     are lexed now.
+   - `functionParameterExpression`: new alternative `expr '=>' expr`, so `=>` is one token
+     (an implicit literal token of the parser).
+   - Fragments `StringCharacter` and `SingleCharacter`: `~['\\]` becomes `~['$\r\n]`;
+     `EscapeSequence`: `'\\' [btnfr"'\\]` becomes `'$' ~[\r\n]` (IEC 61131-3: `$` escapes the next
+     character, so `$$`, `$'`, `$"`, `$N`, ... and `$hh` all have the right extent; a backslash is an
+     ordinary character; a string ends at the line break). New fragments `WStringCharacters` and
+     `WStringCharacter` (`~["$\r\n] | EscapeSequence`). This changes `CHARLiteral`, `STRINGLiteral`,
+     `BYTELiteral` (its `#` + `CHARLiteral` form) and `WSTRINGLiteral`.
+   - `WSTRINGLiteral`: new alternatives `WSTRINGLiteralID '#' '"' WStringCharacters? '"'` and
+     `'"' WStringCharacters? '"'` (CODESYS WSTRING literals).
+   - `Identifier`: the alternative `'"' Letter LetterOrDigit* '"'` (an SCL quoted identifier) is
+     removed; `"abc"` is a WSTRING literal now, as in CODESYS.
+   - The parser was regenerated with ANTLR 4.13.2 by `python tools/antlr_sync.py --write`; the sync
+     check passes. Token type numbers shift (one token removed, one added); mt4plc uses token
+     texts, not numbers.
+   - **R1-R6 are unchanged:** the reference tests (`test_reference_mutants.py`: counts per operator
+     and POU, the per-mutant sets, the one-to-one campaign UUID map, exclusions by UUID) pass
+     without any change to them or to the fixtures.
+   - Tests (`tests/unit/analysis/test_candidates.py`, positions counted by hand): pragmas on one
+     line, with operators inside, over two lines; each of the seven words as an identifier prefix
+     and as a whole word; `=>`; strings with backslashes, `$'`, `$$`, `$N`, operators inside a
+     string, `$"` in a WSTRING, `WSTRING#"..."`, and a string cut by a line break. The Hypothesis
+     token soup has four new pieces (`{p + q}`, `"w-x"`, `'$'-'`, `=>`).
+2. **Unary `+` / `-` stay AOR candidates** (old-tool parity). Documented in the module docstring of
+   `analysis/candidates.py` and in `tests/fixtures/reference/EXPECTED.md` (which tokens are mutants).
+3. **ACTIONs and other `^` objects** are read and mutated in phase 4 with the harness (TODO.md,
+   Phase 4). In phase 2 the reader **skips them explicitly, without an error**: a file in a `^`
+   folder that is not `*.meth.st` / `*.prop.st` is neither a POU nor a child
+   (`test_files_that_are_not_pous_or_children_are_left_out` has `Step.act.st`). The module
+   docstring of `platforms/codesys/project.py` now says so. Consequence, also in TODO: an ACTION is
+   in the source hash (its edit makes `check` stale) but not in the POU's hash (its edit does not
+   make the POU's verdicts stale) until phase 4.
+4. **The source hash is an allow-list.** It covers `Application.iecapp` and, in the application
+   folder `Application.iecapp^/` and its sub-folders (not folders starting with `.`), the files
+   `*.st` (POUs, METHODs, PROPERTYs and any other ST object) and `*.alias` (`TYPE` declarations,
+   R3). Nothing else: no `*.json` (`Communication.settings.json`, `Libraries.json`,
+   `Libraries.lock.json`, `TaskConfiguration.json`), no `Devices/`, no `ProjectInfo.json`, no caches.
+   These are also the only files the reader keeps. A project without `Application.iecapp` is now
+   refused (`FileNotFoundError`, reported as a config error by the workspace).
+   - Tests (`test_project.py`): changing `Communication.settings.json` (root and application
+     folder), the other settings, `Devices/DeviceTree.json`, `ProjectInfo.json`, caches (also an
+     ST file inside a cache folder) leaves the hash unchanged; changing a POU, a METHOD, a PROPERTY,
+     an ACTION, a new upper-case `*.FN.ST` in a sub-folder, a new `*.alias` or `Application.iecapp`
+     changes it.
+   - **Test changed:** `test_the_source_hash_covers_the_project_but_not_caches` asserted that a
+     change of `Libraries.json` changes the hash. Under the allow-list it does not; the test is
+     replaced by the two tests above.
+   - **New open item** (TODO, provisional): the literal allow-list leaves the library and task
+     settings out, so a library version change leaves the cached `check` valid. Recommendation:
+     add `Libraries.json`, `Libraries.lock.json` and `TaskConfiguration.json`.
+
+The §9.2 checkpoint items (TODO.md) now also list the triage's two reader behaviour changes
+(`x y :` reports "without a name"; `_header` ignores `EXTENDS` / `IMPLEMENTS` after a return type),
+the grammar divergence and the tests changed here.
+
+### Commits
+
+```
+09e67b0 platforms/codesys: docstring names the cache files the working copy leaves out
+dfdf170 analysis: test a body span that starts and ends inside a line (kills the blanking mutant)
+54c2b8b TODO, EXPECTED.md: the author's phase 2 decisions; checkpoint items
+25a633e platforms/codesys: state that ACTIONs and other ^ objects are skipped on purpose
+3b614d2 platforms/codesys: the source hash covers an allow-list of source files
+7ed8f38 analysis: lex each body span alone, text outside it blanked
+e6e36a2 analysis: grammar fixes approved by the author (pragmas, IEC strings, =>)
+12d3451 platforms/codesys: a UNC path gets the UNC form of the long-path prefix
+4b9fe53 app/run: record a test FB's hash with its METHODs, as verdicts() compares it
+```
+
+### CODESYS runs
+
+None.
+
+### Final gates after the review fixes
+
+**Run 1: `uv run nox -s gates` on 54c2b8b, exit 0 (12 minutes, mutmut capped at 4 children).**
+
+```
+800 passed, 1 skipped, 2 xfailed in 42.97s
+Required test coverage of 90% reached. Total coverage: 99.25%
+branch coverage per package (gate 95 %): config, model, analysis, mutation, plans, report 100.00 %;
+app 99.90 %; plcverif no code. gate passed
+ANTLR sync check OK (8 files, ANTLR 4.13.2)
+mutate: rerunning 12 suspicious mutants once
+mutation score per package (gate 85 %)
+ok    config     100.00 % (killed 375)
+ok    model      100.00 % (killed 1221)
+ok    analysis    98.55 % (killed 67, survived 1, timeout 1)
+      survivor mt4plc.analysis.candidates.x_only__mutmut_15: survived
+ok    mutation   100.00 % (killed 135)
+ok    plans      100.00 % (killed 209)
+ok    app        100.00 % (killed 1504)
+ok    report     100.00 % (killed 185)
+ok    plcverif   no mutants
+ok    platforms  100.00 % (killed 905, timeout 19)
+gate passed
+```
+
+**Triage of the one survivor.** `only`: `_NOT_A_LINE_BREAK.sub(" ", part)` ->
+`sub("XX XX", part)`. Not equivalent: it shifts the columns of every token after blanked text on
+the same line. No test had a span that starts inside a line, which is the normal CODESYS case (the
+body starts right after `END_VAR`). Killed by a new test,
+`test_a_span_that_starts_and_ends_inside_a_line_keeps_the_columns` (span from column 21 to 34 of
+`VAR x : INT; END_VAR y := a - b; END_FUNCTION_BLOCK + 1`, CRLF, second line outside; only the `-`
+at column 29, counted by hand). Checked by hand: the test fails with the mutant applied and passes
+without it (commit dfdf170). No pragma, no exclusion, no threshold change.
+
+**Run 2: `uv run nox -s gates` on 09e67b0, not complete.** Tests, coverage and the ANTLR sync passed:
+
+```
+801 passed, 1 skipped, 2 xfailed in 43.23s
+Required test coverage of 90% reached. Total coverage: 99.25%
+branch coverage per package (gate 95 %): config, model, analysis, mutation, plans, report 100.00 %;
+app 99.90 %; plcverif no code. gate passed
+ANTLR sync check OK (8 files, ANTLR 4.13.2)
+```
+
+The mutation stage was stopped by Claude Code while it ran because the machine was low on memory
+(not a failure of the run; no mutmut process was left in WSL). It was not restarted without the
+author. The only code change between run 1 and run 2 is the new test (dfdf170) and a docstring
+(09e67b0), so the expected result is run 1 with `analysis` at 100 % (killed 68, timeout 1), but this
+is **not yet confirmed by a mutation run on 09e67b0**. To finish: `uv run nox -s gates` (or
+`uv run nox -s mutate -- analysis` for the one changed package) when memory allows.
+
+- Gate changes: none. No threshold, pragma, snapshot or exclusion changed; `docs/mutation-exclusions.md`
+  still has 12 rows.
+- Tests changed (not loosened), each listed above: the comment-before-body candidate test and the
+  `Libraries.json` source hash test, both replaced by tests of the author's new rules.
