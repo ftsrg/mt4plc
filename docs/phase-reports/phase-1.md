@@ -68,7 +68,7 @@ Run 2026-12-07, branch head `8c4aeb0`, as part of `nox -s gates`.
 nox > pytest --cov=mt4plc --cov-branch --cov-report=term-missing:skip-covered '--cov-report=json:<worktree>\build\coverage.json' --cov-fail-under=90
 ============================= test session starts =============================
 platform win32 -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
-rootdir: <USERPROFILE>\Egyetem\mt4plc\.claude\worktrees\agent-ab66d27bd62a66526
+rootdir: <worktree>
 configfile: pyproject.toml
 testpaths: tests
 plugins: hypothesis-6.170.32, cov-7.1.0, syrupy-7.0.4
