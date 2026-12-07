@@ -212,9 +212,13 @@ class Workspace:
         return manifest_path.relative_to(self.config.root).as_posix()
 
     def render(
-        self, plan: TestPlan, target: Target, session: Session
+        self, plan: TestPlan, target: Target, session: Session, *, path: str
     ) -> tuple[RenderedTests, Session]:
-        """Render ``plan`` for ``target`` (once per plan id) and record it in the session."""
+        """Render ``plan`` for ``target`` (once per plan id) and record it in the session.
+
+        ``path`` is the file the plan was read from, as recorded in the session. The origin
+        recorded at import is kept; a plan never imported gets ``plan.origin``.
+        """
         if plan.target.upper() != target.fb.upper():
             raise ConfigError(f"the plan is for {plan.target}, but the target is {target.fb}")
         rendered = self.load_rendered(plan.id)
@@ -230,7 +234,7 @@ class Workspace:
         known = session.plan(plan.id)
         record = PlanRecord(
             id=plan.id,
-            path=known.path if known is not None else target.plan or "",
+            path=path,
             target=plan.target,
             origin=known.origin if known is not None else plan.origin,
             rendered=RenderedRecord(renderer=rendered.manifest.renderer, manifest=manifest_path),
@@ -243,7 +247,7 @@ class Workspace:
             assert target.test is not None  # config validation: exactly one of test / plan
             return TestRef(test_fb=self.project.resolve(target.test).pou), session
         plan = self.read_plan(self.config.root / target.plan)
-        rendered, session = self.render(plan, target, session)
+        rendered, session = self.render(plan, target, session, path=target.plan)
         return TestRef(test_fb=rendered.manifest.test_fb, rendered=rendered), session
 
     def plan_ids(self) -> tuple[str, ...]:

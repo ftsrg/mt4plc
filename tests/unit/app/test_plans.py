@@ -220,9 +220,44 @@ def test_render_by_file_path(env: Env) -> None:
     (env.root / "p.csv").write_text(PLAN_CSV, encoding="utf-8", newline="\n")
     record = app.plan_render(env.config, env.services, plan="p.csv")
     assert record.id == PLAN.id
-    assert record.path == ""  # rendered without import and without a [[target]] plan path
+    assert record.path == "p.csv"  # the file it was rendered from (review finding 6)
     assert record.origin == {"source": "human"}
     assert (env.root / record.rendered.manifest).is_file()  # type: ignore[union-attr]
+
+
+def test_render_by_id_refuses_a_plan_file_that_changed_since_import(env: Env) -> None:
+    # Review finding 6: the file now holds another plan, so the requested id cannot be rendered.
+    app.init(env.config, env.services)
+    plan_file = env.root / "p.csv"
+    plan_file.write_text(PLAN_CSV, encoding="utf-8", newline="\n")
+    app.plan_import(env.config, env.services, path=plan_file, origin="llm:gpt-x")
+    changed = PLAN_CSV + "test3,state1,i,FB_Conveyor.Start,TRUE\n"
+    plan_file.write_text(changed, encoding="utf-8", newline="\n")
+    now = TestPlan(read_csv(changed)).id
+    message = (
+        f"p.csv no longer holds plan {PLAN.id} (it now holds {now}); "
+        "import it again or render the file by its path"
+    )
+    with pytest.raises(UsageError, match=exact(message)):
+        app.plan_render(env.config, env.services, plan=PLAN.short_id)
+    (plan,) = session_from_json(_session(env)).plans
+    assert plan.id == PLAN.id
+    assert plan.rendered is None
+
+
+def test_render_by_path_records_that_path_and_the_imported_origin(env: Env) -> None:
+    # Review finding 6: the record names the file that was rendered, not the target's plan path,
+    # and keeps the origin recorded at import.
+    plan_config = write_project(env.root, PLAN_TOML, plan=True)
+    app.init(plan_config, env.services)
+    (env.root / "copy.csv").write_text(PLAN_CSV, encoding="utf-8", newline="\n")
+    first = app.plan_render(plan_config, env.services, plan="copy.csv")
+    assert first.path == "copy.csv"
+    assert first.origin == {"source": "human"}
+    app.plan_import(plan_config, env.services, path=env.root / "copy.csv", origin="plcverif:j1")
+    again = app.plan_render(plan_config, env.services, plan="copy.csv")
+    assert again.path == "copy.csv"
+    assert again.origin == {"source": "plcverif", "job": "j1"}
 
 
 @pytest.mark.parametrize("plan", ["sha256:", "1234567", "deadbeefdeadbeef"])

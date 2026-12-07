@@ -77,17 +77,25 @@ def plan_render(config_path: Path, services: Services, *, plan: str) -> PlanReco
     candidate = ws.config.root / plan
     if candidate.is_file():
         test_plan = ws.read_plan(candidate)
+        path = _relative(ws, candidate)
     else:
         prefix = plan.removeprefix("sha256:")
         matches = [p for p in session.plans if p.id.removeprefix("sha256:").startswith(prefix)]
         if len(prefix) < MIN_ID_PREFIX or len(matches) != 1:
             raise UsageError(f"{plan} is neither a plan file nor the id of exactly one known plan")
+        (known,) = matches
         # The session already knows this plan, so ``ws.render`` keeps the recorded origin.
-        test_plan = ws.read_plan(ws.config.root / matches[0].path)
+        test_plan = ws.read_plan(ws.config.root / known.path)
+        if test_plan.id != known.id:
+            raise UsageError(
+                f"{known.path} no longer holds plan {known.id} (it now holds {test_plan.id}); "
+                "import it again or render the file by its path"
+            )
+        path = known.path
     target = ws.config.target(test_plan.target)
     if target is None:
         raise UsageError(f"the plan is for {test_plan.target}, which is not a configured target")
-    _, session = ws.render(test_plan, target, session)
+    _, session = ws.render(test_plan, target, session, path=path)
     ws.save_session(session)
     record = session.plan(test_plan.id)
     assert record is not None

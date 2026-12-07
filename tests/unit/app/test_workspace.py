@@ -232,22 +232,23 @@ def test_render_hands_the_project_to_the_renderer(env: Env) -> None:
     platforms = {**env.services.platforms, "fake": dataclasses.replace(FAKE, renderer=spy)}
     services = dataclasses.replace(env.services, platforms=platforms)
     ws = open_workspace(env.config, services)
-    ws.render(PLAN, TARGET, Session("fake", "c"))
+    ws.render(PLAN, TARGET, Session("fake", "c"), path="plans/conveyor.csv")
     assert spy.projects == [ws.project]
     # Rendered once per plan id: the second call reads the files back.
-    ws.render(PLAN, TARGET, Session("fake", "c"))
+    ws.render(PLAN, TARGET, Session("fake", "c"), path="plans/conveyor.csv")
     assert len(spy.projects) == 1
 
 
-def test_render_keeps_what_the_session_knows_about_the_plan(env: Env) -> None:
+def test_render_keeps_the_recorded_origin_and_records_the_file_it_read(env: Env) -> None:
     known = PlanRecord(
         PLAN.id, "elsewhere/p.csv", "FB_Conveyor", {"source": "llm", "model": "gpt-x"}
     )
     ws = _workspace(env)
-    _, session = ws.render(PLAN, TARGET, Session("fake", "c").with_plan(known))
+    session = Session("fake", "c").with_plan(known)
+    _, session = ws.render(PLAN, TARGET, session, path="plans/conveyor.csv")
     record = session.plan(PLAN.id)
     assert record is not None
-    assert record.path == "elsewhere/p.csv"
+    assert record.path == "plans/conveyor.csv"  # the file the plan was read from now
     assert record.origin == {"source": "llm", "model": "gpt-x"}
     assert record.id == PLAN.id
     assert record.target == "FB_Conveyor"
@@ -255,13 +256,13 @@ def test_render_keeps_what_the_session_knows_about_the_plan(env: Env) -> None:
     assert record.rendered.renderer == "fake/trivial@1"
 
 
-def test_render_of_an_unknown_plan_records_the_targets_plan_path_and_the_plans_origin(
+def test_render_of_an_unknown_plan_records_the_given_path_and_the_plans_origin(
     env: Env,
 ) -> None:
     origin = {"source": "llm", "model": "m"}
     plan = TestPlan(read_csv(PLAN_CSV), origin=origin)
-    _, session = _workspace(env).render(plan, TARGET, Session("fake", "c"))
+    _, session = _workspace(env).render(plan, TARGET, Session("fake", "c"), path="p.csv")
     record = session.plan(plan.id)
     assert record is not None
-    assert record.path == "plans/conveyor.csv"
+    assert record.path == "p.csv"
     assert record.origin == origin
