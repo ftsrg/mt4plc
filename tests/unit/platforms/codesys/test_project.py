@@ -16,7 +16,8 @@ from mt4plc.errors import ConfigError
 from mt4plc.model import Position, PouKind, SourceRef, Span, Variable
 from mt4plc.platforms.base import AmbiguousName, PlatformSettings, UnknownName
 from mt4plc.platforms.codesys import CODESYS, CodesysSettings
-from mt4plc.platforms.codesys.project import _extended, open_project, validate_target
+from mt4plc.platforms.codesys import project as project_module
+from mt4plc.platforms.codesys.project import _extended, _long, open_project, validate_target
 from tests.support import exact
 
 REFERENCE = Path(__file__).parents[3] / "fixtures" / "reference"
@@ -106,6 +107,15 @@ def test_the_extended_length_prefix_is_added_once_on_windows(
     absolute: str, windows: bool, expected: str
 ) -> None:
     assert _extended(absolute, windows) == expected
+
+
+def test_a_path_gets_the_prefix_only_where_the_platform_is_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(project_module, "WINDOWS", True)
+    assert _long(tmp_path) == PREFIX + str(tmp_path.resolve())
+    monkeypatch.setattr(project_module, "WINDOWS", False)
+    assert _long(tmp_path) == str(tmp_path.resolve())
 
 
 def test_children_are_the_methods_and_properties_in_file_order() -> None:

@@ -155,6 +155,7 @@ def test_scan_tokens() -> None:
             "line 2: unexpected END_VAR in the body",
         ),
         ("FUNCTION F : INT\n(* open (* inner *)\nEND_FUNCTION", "line 2: comment is not closed"),
+        ("FUNCTION F : INT\n(*)\nEND_FUNCTION", "line 2: comment is not closed"),
         ("FUNCTION F : INT\n{ open\nEND_FUNCTION", "line 2: pragma is not closed"),
         ("FUNCTION F : INT\nF := 'abc;\nEND_FUNCTION", "line 2: string is not closed"),
         ("FUNCTION F : INT\nVAR x : INT;\nEND_FUNCTION", "line 2: VAR is not closed by END_VAR"),

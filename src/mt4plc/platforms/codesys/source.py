@@ -105,13 +105,14 @@ class _Positions:
 
 def _skip_comment(text: str, index: int, where: _Positions) -> int:
     """The offset after the (nested) comment that starts at ``index``."""
-    depth, i = 0, index
-    while mark := _COMMENT_MARK.search(text, i):
+    depth, i = 1, index + 2  # the opening "(*" is read
+    while depth > 0:
+        mark = _COMMENT_MARK.search(text, i)
+        if mark is None:
+            raise FormatError(f"line {where.at(index).line}: comment is not closed")
         depth += 1 if mark.group() == "(*" else -1
         i = mark.end()
-        if depth == 0:
-            return i
-    raise FormatError(f"line {where.at(index).line}: comment is not closed")
+    return i
 
 
 def _skip_string(text: str, index: int, where: _Positions) -> int:
@@ -144,7 +145,7 @@ def scan(text: str) -> list[Token]:
             i = _skip_comment(text, i, where)
         elif pair == "//":
             end = text.find("\n", i)
-            i = len(text) if end < 0 else end
+            i = len(text) if end == -1 else end
         elif char == "{":
             end = text.find("}", i)
             if end == -1:
@@ -254,8 +255,7 @@ def _header(tokens: list[Token]) -> _Header:
         return _Header(name, None, end, line)
     if rest and rest[0].upper == "EXTENDS":
         parts = rest[1:]
-        stop = next((j for j, t in enumerate(parts) if t.upper == "IMPLEMENTS"), len(parts))
-        dotted = parts[:stop]
+        dotted = parts[: next((j for j, t in enumerate(parts) if t.upper == "IMPLEMENTS"), None)]
         if not _separated(dotted, "."):
             raise FormatError(f"line {line}: EXTENDS without a base name")
         return _Header(name, "".join(t.text for t in dotted), end, line)
