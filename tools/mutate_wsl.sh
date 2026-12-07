@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Mutation run for `nox -s mutate` (plan §6.3, §6.4). Runs inside WSL (Ubuntu-24.04).
+#
+# Usage: mutate_wsl.sh <git dir> <branch> <min score> [package ...]
+#
+#   <git dir>   the repository's common .git folder as a WSL path (/mnt/c/...); fetching from it
+#               works from any worktree, since every worktree's branches live there
+#   <branch>    the branch to test; its committed HEAD is what gets mutated
+#   <min score> the per-package gate, in percent
+#   package     mt4plc packages to mutate (default: every mutated package)
+#
+# The clone lives in the WSL filesystem (~/mt4plc-mutate/<branch>) because mutmut on /mnt/c is
+# slow. It is synced by a local fetch. mutmut's cache (mutants/) and the venv are kept between
+# runs, so unchanged mutants are not rerun.
+set -euo pipefail
+
+GIT_DIR_WIN="$1"
+BRANCH="$2"
+MIN_SCORE="$3"
+shift 3
+PACKAGES=("$@")
+
+CLONE="$HOME/mt4plc-mutate/${BRANCH//\//_}"
+mkdir -p "$CLONE"
+cd "$CLONE"
+if [ ! -d .git ]; then
+    git init -q .
+fi
+git -c safe.directory='*' fetch -q --force "$GIT_DIR_WIN" "refs/heads/$BRANCH:refs/mutate/$BRANCH"
+git checkout -q --force --detach "refs/mutate/$BRANCH"
+git clean -q -f -d -x -e mutants -e .venv
+echo "mutate: $(git log -1 --format='%h %s') in $CLONE"
+
+uv sync -q --frozen --group mutation
+
+PATTERNS=()
+for package in "${PACKAGES[@]}"; do
+    PATTERNS+=("mt4plc.${package}.*")
+done
+
+# mutmut's exit code is not the gate; the score per package is (tools/gates.py).
+uv run --no-sync mutmut run "${PATTERNS[@]}" > build-mutmut-run.log 2>&1 || {
+    tail -40 build-mutmut-run.log
+    echo "mutate: mutmut run failed" >&2
+    exit 4
+}
+uv run --no-sync mutmut results --all true > build-mutmut-results.txt
+uv run --no-sync python tools/gates.py mutation build-mutmut-results.txt --min "$MIN_SCORE" "${PACKAGES[@]}"
