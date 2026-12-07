@@ -50,11 +50,17 @@ def test_only_tokens_inside_the_body_spans_count() -> None:
     assert find_candidates(text, body, OPS) == (Candidate("*", 4, 8),)
 
 
-def test_a_comment_that_starts_before_the_body_is_still_a_comment() -> None:
-    # The whole text is lexed, so the comment opened on line 1 hides the '<' on line 2.
+def test_text_outside_the_body_does_not_change_how_the_body_is_lexed() -> None:
+    # Only the span is lexed: the comment opened on line 1, outside the span, does not reach into
+    # it (a reader never makes a span start inside a comment; see the module docstring).
     text = "VAR x : INT; END_VAR (* note\n< not an operator *) y := a - b;\n"
     body = (Span(Position(2, 1), Position(3, 1)),)
-    assert find_candidates(text, body, OPS) == (Candidate("-", 2, 29),)
+    assert find_candidates(text, body, OPS) == (
+        Candidate("<", 2, 1),
+        Candidate("not", 2, 3),
+        Candidate("*", 2, 19),
+        Candidate("-", 2, 29),
+    )
 
 
 @pytest.mark.parametrize(
