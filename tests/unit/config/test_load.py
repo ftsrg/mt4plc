@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -12,6 +13,7 @@ from mt4plc.errors import EXIT_PLATFORM_NOT_SUPPORTED, EXIT_USAGE, ConfigError, 
 from mt4plc.platforms.base import PLATFORMS, PlatformSettings
 from mt4plc.platforms.codesys import CodesysSettings
 from tests.platforms.fake import FakeSettings
+from tests.support import exact
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -135,8 +137,9 @@ def test_reads_the_r6_fixture_config() -> None:
 
 
 def test_load_config_missing_file(tmp_path: Path) -> None:
-    with pytest.raises(ConfigError, match="cannot read"):
-        load_config(tmp_path / "missing.toml", PLATFORMS)
+    missing = tmp_path / "missing.toml"
+    with pytest.raises(ConfigError, match=exact(f"cannot read {missing}: {os.strerror(2)}")):
+        load_config(missing, PLATFORMS)
 
 
 def test_target_with_plan_and_helpers(platforms: Mapping[str, Platform]) -> None:
@@ -201,6 +204,103 @@ def test_target_ownership_is_case_insensitive() -> None:
 def test_structure_errors(text: str, message: str, platforms: Mapping[str, Platform]) -> None:
     with pytest.raises(ConfigError, match=message):
         _parse(text, platforms)
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ('[project]\nplatform = "fake"\n', "mt4plc.toml: [project]: path is required"),
+        (
+            MINIMAL.replace('path = "src"', 'path = ""'),
+            "mt4plc.toml: [project]: path must be a non-empty string",
+        ),
+        (
+            MINIMAL + "[project.extra]\n",
+            "mt4plc.toml: [project]: unknown key 'extra'; valid keys: platform, path",
+        ),
+        (NO_TARGET, "mt4plc.toml: at least one [[target]] is required"),
+        ("target = [1]\n" + NO_TARGET, "mt4plc.toml: [[target]] #1: expected a table"),
+        (MINIMAL.replace('fb = "FB_A"', ""), "mt4plc.toml: [[target]] #1: fb is required"),
+        (
+            MINIMAL.replace('fb = "FB_A"', 'fb = " "'),
+            "mt4plc.toml: [[target]] #1: fb must be a non-empty string",
+        ),
+        (
+            MINIMAL + "tests = 1\n",
+            "mt4plc.toml: [[target]] #1: unknown key 'tests'; "
+            "valid keys: fb, mutate_helpers, test, plan",
+        ),
+        (
+            MINIMAL + "mutate_helpers = 1\n",
+            "mt4plc.toml: [[target]] #1: mutate_helpers must be a list of non-empty strings",
+        ),
+        (
+            MINIMAL.replace('test = "TS_A"', "test = 1"),
+            "mt4plc.toml: [[target]] #1: test must be a non-empty string",
+        ),
+        (
+            MINIMAL + "plan = 1\n",
+            "mt4plc.toml: [[target]] #1: plan must be a non-empty string",
+        ),
+        (
+            MINIMAL.replace('test = "TS_A"', ""),
+            "mt4plc.toml: [[target]] #1 (FB_A): set exactly one of test and plan",
+        ),
+        (
+            MINIMAL + '[[target]]\nfb = "FB_B"\n',
+            "mt4plc.toml: [[target]] #2 (FB_B): set exactly one of test and plan",
+        ),
+        ("mutation = 1\n" + MINIMAL, "mt4plc.toml: [mutation] must be a table"),
+        (
+            MINIMAL + "[mutation]\nops = 1\n",
+            "mt4plc.toml: [mutation]: unknown key 'ops'; valid keys: operators, skip_division_mod",
+        ),
+        (
+            MINIMAL + "[mutation]\noperators = 1\n",
+            "mt4plc.toml: [mutation]: operators must be a list of non-empty strings",
+        ),
+        (
+            MINIMAL + "[mutation]\noperators = []\n",
+            "mt4plc.toml: [mutation]: operators must not be empty",
+        ),
+        (
+            MINIMAL + '[mutation]\noperators = ["SDL"]\n',
+            "mt4plc.toml: [mutation]: unknown operator 'SDL'; valid operators: AOR, ROR, LCR",
+        ),
+        (
+            MINIMAL + "[mutation]\nskip_division_mod = 1\n",
+            "mt4plc.toml: [mutation]: skip_division_mod must be true or false",
+        ),
+        (
+            MINIMAL + "[fake]\nx = 1\n",
+            "mt4plc.toml: [fake]: unknown key 'x'; valid keys: ",
+        ),
+        (
+            MINIMAL + "[codesys]\n",
+            'mt4plc.toml: [codesys] is only valid when platform = "codesys" '
+            '(this project is "fake")',
+        ),
+        (MINIMAL + "[nonsense]\n", "mt4plc.toml: unknown section [nonsense]"),
+        (
+            '[project]\nplatform = "fake"\npath = "src"\n',
+            "mt4plc.toml: at least one [[target]] is required",
+        ),
+        (
+            "[project]\n",
+            "mt4plc.toml: [project] platform is missing; valid platforms: codesys, fake",
+        ),
+    ],
+)
+def test_error_messages_in_full(text: str, message: str, platforms: Mapping[str, Platform]) -> None:
+    """Every message starts with the file name and names the section and key it is about."""
+    assert _error(text, platforms) == message
+
+
+def test_settings_errors_name_the_platform_section() -> None:
+    base = MINIMAL.replace('"fake"', '"codesys"')
+    with pytest.raises(ConfigError) as info:
+        parse_config(base.encode(), Path("/proj/mt4plc.toml"), PLATFORMS)
+    assert str(info.value) == "mt4plc.toml: [codesys]: gateway is required"
 
 
 def test_error_messages_name_the_file(platforms: Mapping[str, Platform]) -> None:

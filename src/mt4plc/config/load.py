@@ -46,13 +46,13 @@ def parse_config(data: bytes, path: Path, platforms: Mapping[str, Platform]) -> 
     """Validate the config file contents ``data``; ``path`` locates it (relative paths)."""
     name = path.name
     try:
-        doc = tomllib.loads(data.decode("utf-8"))
+        text = data.decode("utf-8")  # pragma: no mutate - "UTF-8" is utf-8
+        doc = tomllib.loads(text)
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ConfigError(f"{name}: not valid TOML: {error}") from None
 
-    platform = _platform(doc, name, platforms)  # rule 1: before any other validation
+    platform, project = _platform(doc, name, platforms)  # rule 1: before any other validation
     _check_sections(doc, name, platform, platforms)
-    project = _table(doc, "project", name)
     _check_keys(project, PROJECT_KEYS, f"{name}: [project]")
     project_path = _required_str(project, "path", f"{name}: [project]")
     targets = _targets(doc, name)
@@ -70,13 +70,17 @@ def parse_config(data: bytes, path: Path, platforms: Mapping[str, Platform]) -> 
     )
 
 
-def _platform(doc: Mapping[str, object], name: str, platforms: Mapping[str, Platform]) -> Platform:
+def _platform(
+    doc: Mapping[str, object], name: str, platforms: Mapping[str, Platform]
+) -> tuple[Platform, dict[str, object]]:
+    """The platform named in ``[project]`` and the ``[project]`` table it was found in."""
     project = doc.get("project")
-    value = project.get("platform") if isinstance(project, dict) else None
+    table: dict[str, object] = project if isinstance(project, dict) else {}
+    value = table.get("platform")
     if isinstance(value, str) and value in PLANNED:
         raise PlatformNotSupported(PLANNED[value])
     if isinstance(value, str) and value in platforms:
-        return platforms[value]
+        return platforms[value], table
     valid = ", ".join(sorted(platforms))
     if value is None:
         raise ConfigError(f"{name}: [project] platform is missing; valid platforms: {valid}")
