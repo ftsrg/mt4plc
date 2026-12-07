@@ -63,6 +63,13 @@ def test_text_outside_the_body_does_not_change_how_the_body_is_lexed() -> None:
     )
 
 
+def test_a_span_that_starts_and_ends_inside_a_line_keeps_the_columns() -> None:
+    # The body starts right after END_VAR (column 21) and ends before END_FUNCTION_BLOCK.
+    text = "VAR x : INT; END_VAR y := a - b; END_FUNCTION_BLOCK + 1\r\nz := c * d;\r\n"
+    body = (Span(Position(1, 21), Position(1, 34)),)
+    assert find_candidates(text, body, OPS) == (Candidate("-", 1, 29),)
+
+
 @pytest.mark.parametrize(
     "declaration",
     [
