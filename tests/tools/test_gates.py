@@ -16,6 +16,7 @@ from tools.gates import (
     package_of_file,
     package_of_mutant,
     parse_results,
+    suspicious_mutants,
 )
 
 if TYPE_CHECKING:
@@ -153,3 +154,33 @@ def test_main(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["mutation", str(results), "--min", "85"]) == 1
     with pytest.raises(SystemExit):
         main(["coverage", str(cov), "--min", "95"])
+
+
+SUSPICIOUS = """    mt4plc.app.check.x_a__mutmut_1: killed
+    mt4plc.app.check.x_a__mutmut_2: suspicious
+    mt4plc.config.load.x_b__mutmut_7: suspicious
+    mt4plc.app.check.x_a__mutmut_3: survived
+    mt4plc.app.check.x_a__mutmut_4: timeout
+"""
+
+
+def test_suspicious_mutants_lists_only_the_suspicious_ones() -> None:
+    assert suspicious_mutants(SUSPICIOUS) == [
+        "mt4plc.app.check.x_a__mutmut_2",
+        "mt4plc.config.load.x_b__mutmut_7",
+    ]
+    assert suspicious_mutants("    mt4plc.app.x.x_f__mutmut_1: killed\n") == []
+    assert suspicious_mutants("") == []
+
+
+def test_main_suspicious_prints_names_and_needs_no_min(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    results = tmp_path / "results.txt"
+    results.write_text(SUSPICIOUS, encoding="utf-8")
+    assert main(["suspicious", str(results)]) == 0
+    assert capsys.readouterr().out == (
+        "mt4plc.app.check.x_a__mutmut_2\nmt4plc.config.load.x_b__mutmut_7\n"
+    )
+    with pytest.raises(SystemExit):
+        main(["mutation", str(results)])

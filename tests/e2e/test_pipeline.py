@@ -94,6 +94,38 @@ def test_stale_verdicts_and_rechecks(cli: Cli, tmp_path: Path) -> None:
     assert (final["project"]["excluded"], final["project"]["live"]) == (1, 1)
 
 
+def test_every_file_in_the_workspace_is_utf8_with_lf_endings(cli: Cli, tmp_path: Path) -> None:
+    """The rule: text files mt4plc writes are strict UTF-8 and have no CR (plan: UTF-8, LF)."""
+    config = str(write_project(tmp_path, PLAN_TOML, plan=True))
+    plan = str(tmp_path / "plans" / "conveyor.csv")
+    merged = str(tmp_path / "plans" / "merged.csv")
+    for argv in (
+        ["init"],
+        ["check"],
+        ["mutants", "generate"],
+        ["plan", "import", plan, "--origin", "human"],
+        ["plan", "merge", plan, plan, "-o", merged],
+        ["plan", "render", plan],
+        ["run"],
+        ["report"],
+    ):
+        result = cli(*argv, "--config", config)
+        assert result.code == 0, (argv, result.err)
+    files = sorted(path for path in tmp_path.rglob("*") if path.is_file())
+    written = {path.relative_to(tmp_path).parts[0] for path in files}
+    assert ".mt4plc" in written
+    assert (tmp_path / "plans" / "merged.csv").is_file()
+    for path in files:
+        relative = path.relative_to(tmp_path)
+        raw = path.read_bytes()
+        raw.decode("utf-8", errors="strict")
+        # Sources keep the user's line endings (conveyor.st is CRLF on purpose), and so do the
+        # mutated working copies of them; every other file is written by mt4plc: LF only.
+        if relative.parts[0] == "src" or relative.parts[:2] == (".mt4plc", "work"):
+            continue
+        assert b"\r" not in raw, f"{relative} contains CR"
+
+
 def _module(*argv: str, cwd: Path) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "PYTHONPATH": str(REPO / "src")}
     return subprocess.run(
