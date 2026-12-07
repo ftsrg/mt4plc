@@ -1,0 +1,246 @@
+"""The PLCverif source set of one mutant: what is compared, and with which other sources.
+
+New code (phase 5): it replaces the old tool's ``prepare_plcverif_sources`` (in its manager, not a
+copied module), rewritten against the ``Project`` protocol. The comparison harness itself and the
+SCL normalization are the copied :mod:`mt4plc.plcverif.harness`.
+
+A mutant is always judged by its effect on the **target FB** (the FB under test), as the CoUnit
+tests judge it:
+
+* ``original``: the target FB as it is, normalized for PLCverif;
+* ``mutant``: a renamed copy of the target FB (``<fb>_Mut_<mutant id>``) in which the mutant is
+  applied. For a mutant in a helper POU (``mutate_helpers``) the helper is copied and renamed
+  with the mutant applied, and so is every POU on a call path from the target FB to it, each copy
+  calling the renamed copies (phase 5, provisional: TODO.md);
+* the dependencies: every POU the target FB reaches (any identifier of its text that names a POU,
+  transitively), unchanged, plus the declarations (data types, global variables) that the
+  included sources name, or that have no name.
+
+Texts are normalized first (CRLF to LF, then :meth:`VerifExporter.normalize_plcverif_source`).
+Renaming and identifier search skip comments and string literals; a name after ``.`` (a member)
+is never renamed. ST names are case-insensitive, and so is the matching here.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from mt4plc.model.source import offset_of
+from mt4plc.mutation import apply
+from mt4plc.plcverif.harness import VerifExporter
+from mt4plc.textfile import ENCODING
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from mt4plc.model import Mutant, PouSource
+
+MUTANT_INFIX = "_Mut_"
+DEPENDENCY_DIR = "dependencies"
+
+# A comment ``(* ... *)`` / ``// ...``, or a string literal ``'...'`` / ``"..."`` ($ escapes).
+_SKIPPED = re.compile(r"\(\*.*?\*\)|//[^\n]*|'(?:\$.|[^'$])*'|\"(?:\$.|[^\"$])*\"", re.DOTALL)
+_IDENTIFIER = re.compile(r"(?<![\w.])[A-Za-z_]\w*")
+_TYPE_NAME = re.compile(r"^\s*TYPE\s+([A-Za-z_]\w*)", re.IGNORECASE)
+
+# Resolves an identifier to (POU name as declared, POU text), or None when it names no POU.
+type Resolver = Callable[[str], tuple[str, str] | None]
+
+
+class SourceSetError(ValueError):
+    """The source set of a mutant cannot be built (outcome ``source_generation_error``)."""
+
+
+@dataclass(frozen=True)
+class SourceSet:
+    """What PLCverif gets for one mutant (texts normalized, LF line endings).
+
+    ``dependencies`` maps file names (relative to the job folder, ``/``-separated) to texts, in
+    the order PLCverif is given them.
+    """
+
+    target: str
+    mutant_name: str
+    original_text: str
+    mutant_text: str
+    dependencies: tuple[tuple[str, str], ...]
+
+
+def normalize(text: str) -> str:
+    """LF line endings, then the copied PLCverif normalization."""
+    return VerifExporter.normalize_plcverif_source(text.replace("\r\n", "\n"))
+
+
+def _code_parts(text: str) -> Iterator[tuple[bool, str]]:
+    """``text`` split into (is_code, part): comments and string literals are not code."""
+    position = 0
+    for match in _SKIPPED.finditer(text):
+        yield True, text[position : match.start()]
+        yield False, match.group(0)
+        position = match.end()
+    yield True, text[position:]
+
+
+def identifiers(text: str) -> set[str]:
+    """The identifiers of ``text`` (upper case), outside comments and strings, not members."""
+    found: set[str] = set()
+    for is_code, part in _code_parts(text):
+        if is_code:
+            found.update(m.group(0).upper() for m in _IDENTIFIER.finditer(part))
+    return found
+
+
+def rename(text: str, names: Mapping[str, str]) -> str:
+    """``text`` with every identifier in ``names`` (case-insensitive keys) replaced."""
+    wanted = {key.upper(): value for key, value in names.items()}
+
+    def replace(match: re.Match[str]) -> str:
+        return wanted.get(match.group(0).upper(), match.group(0))
+
+    return "".join(
+        _IDENTIFIER.sub(replace, part) if is_code else part for is_code, part in _code_parts(text)
+    )
+
+
+def mutant_name(pou: str, mutant_id: str) -> str:
+    return f"{pou}{MUTANT_INFIX}{mutant_id}"
+
+
+def mutated_pou_text(source: PouSource, mutant: Mutant) -> str:
+    """The text of the POU (its extent) with ``mutant`` applied.
+
+    Raises :class:`mt4plc.mutation.MutationMismatch` when the source no longer has the token.
+    """
+    mutated = apply(source.text, mutant)
+    start = offset_of(source.text, source.extent.start)
+    end = offset_of(source.text, source.extent.end) + len(mutant.replacement) - len(mutant.original)
+    return mutated[start:end]
+
+
+def _reachable(target: str, resolve: Resolver) -> dict[str, tuple[str, str]]:
+    """Upper-case name -> (name, normalized text) of the target and every POU it reaches."""
+    found = resolve(target)
+    if found is None:
+        raise SourceSetError(f"{target} is not a POU of the project")
+    pous = {found[0].upper(): (found[0], normalize(found[1]))}
+    queue = [found[0].upper()]
+    while queue:
+        _, text = pous[queue.pop()]
+        for name in sorted(identifiers(text) - pous.keys()):
+            hit = resolve(name)
+            if hit is not None and hit[0].upper() not in pous:
+                pous[hit[0].upper()] = (hit[0], normalize(hit[1]))
+                queue.append(hit[0].upper())
+    return pous
+
+
+def _on_paths_to(mutated: str, pous: Mapping[str, tuple[str, str]]) -> set[str]:
+    """The POUs (upper-case names) that reach ``mutated``, ``mutated`` included."""
+    refs = {key: identifiers(text) & pous.keys() for key, (_, text) in pous.items()}
+    chain = {mutated.upper()} & pous.keys()
+    changed = True
+    while changed:
+        changed = False
+        for key, used in refs.items():
+            if key not in chain and used & chain:
+                chain.add(key)
+                changed = True
+    return chain
+
+
+def _declarations(
+    declarations: Sequence[str], sources: Sequence[str]
+) -> list[tuple[str | None, str]]:
+    """The declarations to include, as (name or None, normalized text), in their given order."""
+    texts = [normalize(text) for text in declarations]
+    named = [(_declared_name(text), text) for text in texts]
+    pool: set[str] = set()
+    for source in sources:
+        pool |= identifiers(source)
+    included = [i for i, (name, _) in enumerate(named) if name is None]
+    for text in (named[i][1] for i in included):
+        pool |= identifiers(text)
+    changed = True
+    while changed:
+        changed = False
+        for i, (name, text) in enumerate(named):
+            if i not in included and name is not None and name.upper() in pool:
+                included.append(i)
+                pool |= identifiers(text)
+                changed = True
+    return [named[i] for i in sorted(included)]
+
+
+def _declared_name(text: str) -> str | None:
+    match = _TYPE_NAME.match(text)
+    return None if match is None else match.group(1)
+
+
+def comparison_set(
+    *,
+    target: str,
+    mutated_pou: str,
+    mutated_text: str,
+    mutant_id: str,
+    resolve: Resolver,
+    declarations: Sequence[str] = (),
+) -> SourceSet:
+    """The source set comparing the target FB with its mutant (see the module docstring).
+
+    ``mutated_text`` is the text of ``mutated_pou`` with the mutant applied.
+    """
+    pous = _reachable(target, resolve)
+    target_key = target.upper()
+    target_name = pous[target_key][0]
+    chain = _on_paths_to(mutated_pou, pous) | {target_key}
+    renamed = {pous[key][0]: mutant_name(pous[key][0], mutant_id) for key in chain}
+    mutated = normalize(mutated_text)
+
+    def mutant_copy(key: str) -> str:
+        text = mutated if key == mutated_pou.upper() else pous[key][1]
+        return rename(text, renamed)
+
+    dependencies: list[tuple[str, str]] = []
+    for key, (name, text) in pous.items():
+        if key != target_key:
+            dependencies.append((f"{DEPENDENCY_DIR}/{name}.scl", text))
+    for key in sorted(chain - {target_key}):
+        name = pous[key][0]
+        dependencies.append((f"{DEPENDENCY_DIR}/{renamed[name]}.scl", mutant_copy(key)))
+    included_texts = [text for _, text in pous.values()] + [mutant_copy(k) for k in chain]
+    for number, (declared, text) in enumerate(_declarations(declarations, included_texts), start=1):
+        file = declared if declared is not None else f"declaration_{number}"
+        dependencies.append((f"{DEPENDENCY_DIR}/{file}.scl", text))
+
+    return SourceSet(
+        target=target_name,
+        mutant_name=renamed[target_name],
+        original_text=pous[target_key][1],
+        mutant_text=mutant_copy(target_key),
+        dependencies=tuple(dependencies),
+    )
+
+
+def write_source_set(source_set: SourceSet, job_dir: Path) -> list[Path]:
+    """Write the set into ``job_dir``; the files in the order PLCverif is given them.
+
+    The original, the mutant and the harness ``test.scl`` are written by the copied
+    :meth:`VerifExporter.export_comparison_sources`; it raises ``ValueError`` when the target FB
+    declares no inputs and no outputs.
+    """
+    paths = VerifExporter().export_comparison_sources(
+        source_set.original_text,
+        source_set.mutant_text,
+        source_set.target,
+        source_set.mutant_name,
+        job_dir,
+    )
+    for name, text in source_set.dependencies:
+        path = job_dir / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text.rstrip() + "\n", encoding=ENCODING, newline="\n")
+        paths.append(path)
+    return paths

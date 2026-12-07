@@ -1,0 +1,278 @@
+"""plcverif/sources.py: the PLCverif source set of one mutant (new code, phase 5).
+
+Expected texts are worked out by hand from the module docstring's rules on the small sources
+below: T (the target FB) declares an instance of H1 and a variable of TYPE_A; H1 calls F2; U is
+not reached from T.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+
+from mt4plc.model import Mutant, Position, PouKind, PouSource, SourceRef, Span
+from mt4plc.mutation import MutationMismatch
+from mt4plc.plcverif.sources import (
+    SourceSetError,
+    comparison_set,
+    identifiers,
+    mutant_name,
+    mutated_pou_text,
+    normalize,
+    rename,
+    write_source_set,
+)
+from tests.support import exact
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+T = "\n".join(
+    [
+        "FUNCTION_BLOCK T",
+        "VAR_INPUT",
+        "  i : INT;",
+        "END_VAR",
+        "VAR_OUTPUT",
+        "  o : INT;",
+        "END_VAR",
+        "VAR",
+        "  h : H1;",
+        "  a : TYPE_A;",
+        "END_VAR",
+        "h(x := i);",
+        "o := h.y + 1;",
+        "END_FUNCTION_BLOCK",
+    ]
+)
+H1 = "\n".join(
+    [
+        "FUNCTION_BLOCK H1",
+        "VAR_INPUT",
+        "  x : INT;",
+        "END_VAR",
+        "VAR_OUTPUT",
+        "  y : INT;",
+        "END_VAR",
+        "y := F2(x) * 2;",
+        "END_FUNCTION_BLOCK",
+    ]
+)
+F2 = "FUNCTION F2 : INT\nVAR_INPUT\n  v : INT;\nEND_VAR\nF2 := v - 1;\nEND_FUNCTION"
+U = "FUNCTION U : INT\nU := 0;\nEND_FUNCTION"
+POUS = {"T": T, "H1": H1, "F2": F2, "U": U}
+TYPE_A = "TYPE TYPE_A : TYPE_B; END_TYPE"
+TYPE_B = "TYPE TYPE_B : INT; END_TYPE"
+UNUSED = "TYPE UNUSED : INT; END_TYPE"
+GLOBALS = "VAR_GLOBAL\n  g : INT;\nEND_VAR"
+DECLARATIONS = (TYPE_A, TYPE_B, UNUSED, GLOBALS)
+DECLARED = (
+    ("dependencies/TYPE_A.scl", TYPE_A),
+    ("dependencies/TYPE_B.scl", TYPE_B),
+    ("dependencies/declaration_3.scl", GLOBALS),  # the third declaration included
+)
+
+
+def resolve(name: str) -> tuple[str, str] | None:
+    for pou, text in POUS.items():
+        if pou.upper() == name.upper():
+            return pou, text
+    return None
+
+
+# ---------------------------------------------------------------------- text helpers
+
+
+def test_identifiers_skip_comments_strings_and_members() -> None:
+    text = "a := b.c; (* D *) // E\ns := 'F$'G'; x := \"H\" + INT#5 + T#2s;"
+    assert identifiers(text) == {"A", "B", "S", "X", "INT", "T"}
+
+
+def test_identifiers_of_a_comment_over_several_lines() -> None:
+    assert identifiers("(* a\nb *) c") == {"C"}
+
+
+def test_rename_is_case_insensitive_and_leaves_members_comments_and_strings() -> None:
+    text = "buff : delay; buff.delay := DELAY(1); (* delay *) 'delay' Delay2"
+    assert rename(text, {"Delay": "D_M"}) == (
+        "buff : D_M; buff.delay := D_M(1); (* delay *) 'delay' Delay2"
+    )
+
+
+def test_normalize_makes_lf_and_drops_initial_values() -> None:
+    assert normalize("VAR\r\n  x : INT := 5;\r\n  y : BOOL;\r\nEND_VAR\r\n") == (
+        "VAR\n  x : INT;\n  y : BOOL;\nEND_VAR\n"
+    )
+
+
+def test_mutant_name() -> None:
+    assert mutant_name("FT_AVG", "m_1a2b3c4d") == "FT_AVG_Mut_m_1a2b3c4d"
+
+
+def _source() -> PouSource:
+    text = "X\nFUNCTION_BLOCK F\na := b > c;\nEND_FUNCTION_BLOCK\nY\n"
+    ref = SourceRef("F", "f.st")
+    # extent: line 2 col 1 up to the end of line 4 ("END_FUNCTION_BLOCK" has 18 characters)
+    extent = Span(Position(2, 1), Position(4, 19))
+    return PouSource(ref, PouKind.FUNCTION_BLOCK, text, extent, (Span(Position(3, 1), extent.end),))
+
+
+def test_mutated_pou_text_is_the_extent_with_the_mutant_applied() -> None:
+    mutant = Mutant("m_1", SourceRef("F", "f.st"), 3, 8, "ROR", ">", ">=")
+    assert mutated_pou_text(_source(), mutant) == (
+        "FUNCTION_BLOCK F\na := b >= c;\nEND_FUNCTION_BLOCK"
+    )
+    removal = Mutant("m_2", SourceRef("F", "f.st"), 3, 8, "ROR", ">", "")  # the end moves back
+    assert (
+        mutated_pou_text(_source(), removal) == "FUNCTION_BLOCK F\na := b  c;\nEND_FUNCTION_BLOCK"
+    )
+
+
+def test_mutated_pou_text_refuses_a_token_that_moved() -> None:
+    mutant = Mutant("m_1", SourceRef("F", "f.st"), 3, 3, "ROR", ">", ">=")
+    with pytest.raises(MutationMismatch):
+        mutated_pou_text(_source(), mutant)
+
+
+# ---------------------------------------------------------------------- comparison sets
+
+
+def test_a_mutant_in_the_target() -> None:
+    mutated = T.replace("h.y + 1", "h.y - 1")
+    result = comparison_set(
+        target="t",  # names are case-insensitive; the declared spelling is used
+        mutated_pou="T",
+        mutated_text=mutated,
+        mutant_id="m_1",
+        resolve=resolve,
+        declarations=DECLARATIONS,
+    )
+    assert result.target == "T"
+    assert result.mutant_name == "T_Mut_m_1"
+    assert result.original_text == T
+    assert result.mutant_text == mutated.replace("FUNCTION_BLOCK T", "FUNCTION_BLOCK T_Mut_m_1")
+    # reached from T: H1, then F2 (through H1); U is not reached
+    assert result.dependencies == (
+        ("dependencies/H1.scl", H1),
+        ("dependencies/F2.scl", F2),
+        *DECLARED,
+    )
+
+
+def test_a_mutant_in_a_helper_renames_the_call_path() -> None:
+    mutated = F2.replace("v - 1", "v + 1")
+    result = comparison_set(
+        target="T",
+        mutated_pou="F2",
+        mutated_text=mutated,
+        mutant_id="m_2",
+        resolve=resolve,
+        declarations=DECLARATIONS,
+    )
+    assert result.original_text == T
+    assert result.mutant_text == T.replace("FUNCTION_BLOCK T", "FUNCTION_BLOCK T_Mut_m_2").replace(
+        "h : H1;", "h : H1_Mut_m_2;"
+    )
+    f2_copy = (
+        "FUNCTION F2_Mut_m_2 : INT\nVAR_INPUT\n  v : INT;\nEND_VAR\n"
+        "F2_Mut_m_2 := v + 1;\nEND_FUNCTION"
+    )
+    h1_copy = H1.replace("FUNCTION_BLOCK H1", "FUNCTION_BLOCK H1_Mut_m_2").replace(
+        "F2(x)", "F2_Mut_m_2(x)"
+    )
+    assert result.dependencies == (
+        ("dependencies/H1.scl", H1),
+        ("dependencies/F2.scl", F2),
+        ("dependencies/F2_Mut_m_2.scl", f2_copy),
+        ("dependencies/H1_Mut_m_2.scl", h1_copy),
+        *DECLARED,
+    )
+
+
+def test_a_mutant_in_a_pou_the_target_does_not_reach() -> None:
+    result = comparison_set(
+        target="T",
+        mutated_pou="U",
+        mutated_text=U.replace("0", "1"),
+        mutant_id="m_3",
+        resolve=resolve,
+    )
+    # the mutant copy of T is T renamed, unmutated: PLCverif proves it equivalent
+    assert result.mutant_text == T.replace("FUNCTION_BLOCK T", "FUNCTION_BLOCK T_Mut_m_3")
+    assert result.dependencies == (("dependencies/H1.scl", H1), ("dependencies/F2.scl", F2))
+
+
+def test_texts_are_normalized() -> None:
+    crlf = {"T": T.replace("  i : INT;", "  i : INT := 3;").replace("\n", "\r\n")}
+
+    def resolve_crlf(name: str) -> tuple[str, str] | None:
+        return ("T", crlf["T"]) if name.upper() == "T" else resolve(name)
+
+    result = comparison_set(
+        target="T",
+        mutated_pou="T",
+        mutated_text=crlf["T"],
+        mutant_id="m_4",
+        resolve=resolve_crlf,
+        # a member's initial value is dropped (a declaration line ``name : type := value;``)
+        declarations=("TYPE TYPE_A :\r\nSTRUCT\r\n  x : INT := 1;\r\nEND_STRUCT\r\nEND_TYPE",),
+    )
+    assert result.original_text == T
+    assert result.mutant_text == T.replace("FUNCTION_BLOCK T", "FUNCTION_BLOCK T_Mut_m_4")
+    assert result.dependencies[-1] == (
+        "dependencies/TYPE_A.scl",
+        "TYPE TYPE_A :\nSTRUCT\n  x : INT;\nEND_STRUCT\nEND_TYPE",
+    )
+
+
+def test_an_unknown_target_is_refused() -> None:
+    with pytest.raises(SourceSetError, match=exact("NOPE is not a POU of the project")):
+        comparison_set(
+            target="NOPE", mutated_pou="NOPE", mutated_text="", mutant_id="m_5", resolve=resolve
+        )
+
+
+# ---------------------------------------------------------------------- writing
+
+
+def test_write_source_set(tmp_path: Path) -> None:
+    result = comparison_set(
+        target="T",
+        mutated_pou="F2",
+        mutated_text=F2.replace("v - 1", "v + 1"),
+        mutant_id="m_2",
+        resolve=resolve,
+        declarations=(TYPE_A, TYPE_B),
+    )
+    paths = write_source_set(result, tmp_path / "job")
+    job = tmp_path / "job"
+    assert [p.relative_to(job).as_posix() for p in paths] == [
+        "T.scl",
+        "T_Mut_m_2.scl",
+        "test.scl",
+        "dependencies/H1.scl",
+        "dependencies/F2.scl",
+        "dependencies/F2_Mut_m_2.scl",
+        "dependencies/H1_Mut_m_2.scl",
+        "dependencies/TYPE_A.scl",
+        "dependencies/TYPE_B.scl",
+    ]
+    assert (job / "dependencies" / "H1.scl").read_bytes() == (H1 + "\n").encode()
+    assert (job / "T.scl").read_bytes() == (T + "\n").encode()
+    harness = (job / "test.scl").read_text(encoding="utf-8")
+    assert "  original : T;\n  mutant : T_Mut_m_2;\n" in harness
+    assert all(b"\r" not in p.read_bytes() for p in paths)
+
+
+def test_a_target_without_inputs_or_outputs_cannot_be_compared(tmp_path: Path) -> None:
+    bare = "FUNCTION_BLOCK B\nVAR\n  z : INT;\nEND_VAR\nz := z + 1;\nEND_FUNCTION_BLOCK"
+    result = comparison_set(
+        target="B",
+        mutated_pou="B",
+        mutated_text=bare,
+        mutant_id="m_6",
+        resolve=lambda name: ("B", bare) if name.upper() == "B" else None,
+    )
+    with pytest.raises(ValueError, match="requires I/O declarations for B"):
+        write_source_set(result, tmp_path)
