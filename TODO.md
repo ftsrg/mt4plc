@@ -53,6 +53,34 @@ date, and become an ADR in `docs/adr/` if they shape the architecture.
 - Later: about 20 s start-up per c4-cli call and 20–30 s per CODESYS 3.5 start; a persistent session
   (c4-cli lists a JsonRpcService component) is an optimisation after release 1.
 
+### From phase 1 (review at checkpoint 1; current behaviour is provisional)
+Settled by the plan (recorded so phase 2 follows them):
+- [ ] **Mutation candidates come from the ANTLR parse tree** (plan §2.1 "the only parsing left is ANTLR
+      parsing of ST bodies", §4 "keep the grammar"). Phase 1 found candidates from lexer tokens as a
+      shortcut for the fake path; phase 2 replaces that, or shows that it gives the same candidates on
+      R1–R6 and explains why.
+- [ ] **Operator tables equal the old tool's sets** (§4 "keep the operator sets"); phase 2 checks them
+      against R2's two-sided count (25 with `skip_division_mod = true`, 29 with `false`) and R6's hand list.
+- [ ] Config rule 3's CODESYS part (`test` extends `FB_TestSuite`, exactly one `fb` instance) is phase 2.
+- [ ] A failed baseline drops the verdicts of the mutants that target evaluates (§3.3a: "the run is
+      invalid for the mutants that target evaluates").
+- [ ] With `--json`, an argparse usage error prints nothing on stdout (§3.6 allows only JSON there).
+For your review (semantics the plan leaves open; recommendation first):
+- [ ] **Exit code for a missing or stale check**: 2 (usage/precondition, current) or 4.
+- [ ] **Exit code for a busy run lock**: 4 (current) or 2. Recommendation: keep 4; it is transient,
+      not a config error.
+- [ ] **Per-mutant timeout counts as killed** (current; usual in the literature). On `codesys` a hang
+      fails the whole run (§3.3a), so this only matters for `fake` and later `matiec`.
+- [ ] **`plan merge` origin and rule**: whole-row dedup (current) and origin `human`. Recommendation:
+      origin records the merged plans' ids instead of `human`.
+- [ ] **Report schema** stays `mt4plc.report/0` until phase 6 settles it, then `/1`.
+- [ ] **`PLATFORMS` is a lazy read-only mapping**, not a plain `dict` as written in §3.2 (same use; avoids
+      importing `platforms/codesys` from `base.py`).
+Tooling (orchestrator's call, provisional):
+- [ ] The WSL mutation clone uses uv-managed Python 3.12.14, like Windows (WSL's system 3.12.3 differs).
+- [ ] `tests/fixtures/reference/gen_expected.py` stays outside ruff/mypy (phase 0 fixture tooling).
+- [ ] The gate scripts in `tools/` are not mutation-tested (§6.3 scope does not list them).
+
 ### Plan errata found in phase 0 (the plan itself stays unchanged)
 - §5.0 says R5's 8 exclusions are in `manual_exclusions.jsonl`; for `HUMAN_DEC_TO_HEX_simple` they are only
   in `campaign.db` (`status = excluded`). R5's `expected.toml` carries them.
