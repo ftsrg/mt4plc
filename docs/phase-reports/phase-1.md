@@ -780,7 +780,7 @@ The builder listed 374 non-detected mutants (survived, suspicious, no tests).
 |---|---|
 | survived after triage | 0 |
 | killed by a new or stronger test | at least 297 (374 minus the 77 below) |
-| equivalent (pragma, 12 rows in `docs/mutation-exclusions.md`) and simplified away | 77 together: the mutant population fell from 3,531 to 3,454 (config -11, model -2, mutation -8, plans -7, app -46, platforms -3). mutmut does not say which of the removed mutants were pragma-skipped and which disappeared with simplified code, and some of them were already killed |
+| equivalent (pragma, 12 rows in `docs/mutation-exclusions.md`) and simplified away | 77 together: the mutant population fell from 3,512 to 3,435 (config -11, model -2, mutation -8, plans -7, app -46, platforms -3). mutmut does not say which of the removed mutants were pragma-skipped and which disappeared with simplified code, and some of them were already killed |
 | blocked on an open question | 1: `analysis.tokens.x_tokenize__mutmut_5` (`!=` to `==` on the EOF test), a `timeout`. Blocked on question 10 (timeout scoring), counted as detected as before |
 | still suspicious, consistently | 0 |
 
@@ -838,8 +838,7 @@ killable `encoding=None` and dropped-argument mutants stay in the run.
    were reported stale. Fixed: the files are read as bytes and decoded as UTF-8. Test:
    `tests/unit/app/test_workspace.py::test_load_rendered_round_trips_and_reads_utf8`.
 2. `RunLock` crashed with a decoding error when the lock file held bytes that are not text (a
-   half-written or foreign file). Fixed: read with `errors="replace"`, so the holder is unknown and
-   the usual stale/busy decision applies. Test in `tests/unit/app/test_runlock.py`.
+   half-written or foreign file). Fixed: the lock file is read with `errors="replace"`. Test in `tests/unit/app/test_runlock.py`.
 3. Text files (session, plan, rendered files, manifest, lock, merge output) had no explicit
    encoding or newline on some paths: on Windows they were cp1252 and CRLF, in the WSL clone UTF-8
    and LF, so the mutation run and the local run saw different code. Every text file is now UTF-8
@@ -850,10 +849,9 @@ killable `encoding=None` and dropped-argument mutants stay in the run.
 ### Simplified (dead or redundant logic shown by a mutant)
 
 - `config/load.py`: `_platform` now returns the `[project]` table with the platform, which removes
-  a second `_table(doc, "project")` whose error branch was unreachable.
-- `app/workspace.py` `save_session`: `mkdir(parents=True)` removed (the workspace root exists).
-- `app/plans.py` `plan_render`: the explicit `origin` argument of `read_plan` was dead (the
-  recorded plan's origin is used); `plans/plan.py` `merge`: explicit `origin={"source": "human"}`
+  a second, redundant `_table(doc, "project")`.
+- `app/workspace.py` `save_session`: `mkdir(parents=True)` removed (its parent, the workspace root, exists).
+- `app/plans.py` `plan_render`: the explicit `origin` argument of `read_plan` was redundant; `plans/plan.py` `merge`: explicit `origin={"source": "human"}`
   is `TestPlan`'s default.
 - `app/mutants.py` `exclude`: `by="user"` is `Exclusion`'s default.
 - `app/selection.py` `read_ids`: `partition("#")[0]` instead of `split("#")[0]`.
@@ -862,7 +860,7 @@ None of these is in a copied module.
 
 ### Tests added and test tooling
 
-About 190 tests, in `tests/unit/{model,config,mutation,plans,report,app}`: the exact text and
+161 more test cases (407 to 568 passed), in `tests/unit/{model,config,mutation,plans,report,app}`: the exact text and
 context of format and usage errors (`tests.support.exact` builds an anchored `match=` pattern),
 the `--json` shapes of each use case result, the filters of `list` and `report`, the stages and
 the lock-file label of each use case, byte-for-byte session/manifest/rendered files, UTF-8 reads
@@ -876,7 +874,7 @@ not freeze the wording of the hint (question 11).
 
 None added or changed. `tests/e2e/__snapshots__/test_pipeline.ambr` was committed with CRLF line
 endings; `.gitattributes` forces LF in the working tree and I normalised the line endings only
-(`git diff -w` is empty). All 4 snapshots pass.
+(no content change). All 4 snapshots pass.
 
 ### Blocked on open questions
 
