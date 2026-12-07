@@ -31,7 +31,6 @@ from typing import TYPE_CHECKING, Self
 
 from mt4plc.errors import ToolFailure
 from mt4plc.sysinfo import try_lock_file, unlock_file
-from mt4plc.textfile import ENCODING
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -79,7 +78,8 @@ class LockHolder:
 
 def _read(fd: int) -> str:
     os.lseek(fd, 0, os.SEEK_SET)
-    return os.read(fd, os.fstat(fd).st_size).decode(ENCODING, errors="replace")
+    data = os.read(fd, os.fstat(fd).st_size)
+    return data.decode(errors="replace")  # bytes.decode is always UTF-8 (textfile.ENCODING)
 
 
 def _same_file(fd: int, path: Path) -> bool:
@@ -140,7 +140,7 @@ class RunLock:
                 if other is None or not self._is_stale(other):
                     raise RunLockBusy(_busy_message(self.path, other))
                 self.replaced = other
-            record = json.dumps(asdict(self.holder)).encode(ENCODING)
+            record = json.dumps(asdict(self.holder)).encode()  # ASCII: json.dumps escapes the rest
             os.lseek(fd, 0, os.SEEK_SET)
             os.write(fd, record)
             os.ftruncate(fd, len(record))  # cut off the rest of a longer stale record
@@ -153,7 +153,6 @@ class RunLock:
         fd, self._fd = self._fd, None
         if fd is None:
             return
-        removed = False
         try:
             if LockHolder.from_text(_read(fd)) == self.holder:
                 os.ftruncate(fd, 0)  # empty means free, whatever happens next

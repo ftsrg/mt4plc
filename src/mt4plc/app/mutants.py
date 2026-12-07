@@ -52,9 +52,10 @@ def verdicts(ws: Workspace, session: Session) -> dict[str, Verdict]:
 def produced_ids(ws: Workspace, session: Session) -> set[str]:
     """The ids of the session's mutants that the current sources still produce.
 
-    Each mutated source is generated again with the operators its mutants use (and every
-    replacement, whatever ``skip_division_mod`` says now). A mutant whose POU is gone, or whose
-    token moved or changed, is not among them: it is obsolete (provisional, review finding 7).
+    Each mutated source is generated again with the operators its mutants use, and with every
+    replacement (``generate``'s default), whatever ``skip_division_mod`` says now. A mutant whose
+    POU is gone, or whose token moved or changed, is not among them: it is obsolete (provisional,
+    review finding 7).
     """
     operators: dict[SourceRef, set[str]] = {}
     for mutant in session.mutants:
@@ -65,7 +66,7 @@ def produced_ids(ws: Workspace, session: Session) -> set[str]:
             source = ws.project.read(ref)
         except ResolveError:  # the POU is gone from the project
             continue
-        produced.update(m.id for m in generate(source, sorted(used), skip_division_mod=False))
+        produced.update(m.id for m in generate(source, sorted(used)))
     return produced
 
 

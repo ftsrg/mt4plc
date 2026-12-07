@@ -198,3 +198,17 @@ def test_obsolete_overrides_everything() -> None:
     assert derive(session, excluded, HASHES, TESTS) == Verdict(MutantStatus.EXCLUDED)
     live = _session(_run("r1", MutantStatus.LIVE))
     assert derive(live, HELPER, {}, {}, obsolete=True) == Verdict(MutantStatus.OBSOLETE)
+
+
+def test_an_evaluator_without_a_recorded_target_does_not_hide_the_next_one() -> None:
+    run = RunRecord(
+        id="r1",
+        source_hash="s",
+        targets={"FB_A": "TS_A"},
+        pou_hashes={"Fn_Helper": "h1", "FB_A": "a1"},
+        test_fb_hashes={"TS_X": "x1", "TS_A": "t1"},
+        results={"m_1": MutantResult(MutantStatus.LIVE, ("TS_X", "TS_A"))},
+    )
+    hashes = {"Fn_Helper": "h1", "FB_A": "a1", "TS_X": "x1", "TS_A": "t1"}
+    assert not run_verdict_stale(run, run.results["m_1"], HELPER, hashes, {"FB_A": "TS_A"})
+    assert run_verdict_stale(run, run.results["m_1"], HELPER, hashes, {"FB_A": "TS_A2"})

@@ -281,6 +281,11 @@ def test_generate_without_skip_division_mod(env: Env) -> None:
     app.check(env.config, env.services)
     # Each AOR candidate gets 4 replacements instead of 2: 12 + 2 * 3 = 18.
     assert app.generate_mutants(env.config, env.services).total == 18
+    # The sources still produce the "/" and MOD mutants, so none of them is obsolete; neither
+    # after skip_division_mod is switched back on (it decides what is generated, not what exists).
+    assert set(_statuses(env).values()) == {MutantStatus.NEVER_RUN}
+    env.config.write_text(text.replace("= false", "= true"), encoding="utf-8")
+    assert set(_statuses(env).values()) == {MutantStatus.NEVER_RUN}
 
 
 def test_generate_refuses_an_id_collision(env: Env) -> None:
@@ -1151,7 +1156,9 @@ def test_a_mutant_whose_pou_is_gone_is_obsolete(env: Env) -> None:
     (env.root / "src" / "conveyor.st").write_bytes(without_scale.encode("utf-8"))
     statuses = {mid: status.value for mid, status in _statuses(env).items()}
     assert [statuses[m] for m in ids(SCALE18)] == ["obsolete"] * 2
+    # The POUs before and after it in the session are still there.
     assert [statuses[m] for m in ids(LINE10)] == ["never-run"] * 4
+    assert [statuses[m] for m in ids(PUMP8 + PUMP9)] == ["never-run"] * 4
 
 
 def test_an_obsolete_mutant_comes_back_with_its_source(env: Env) -> None:
