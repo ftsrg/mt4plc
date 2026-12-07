@@ -43,9 +43,45 @@ Phase 2 follow-ups (open; each needs the author):
 - [ ] `platforms/codesys` imports `mt4plc.textfile` (`ENCODING`); import-linter passes.
 
 Phase 3:
-- [ ] **`plan merge`** (author): a test case is a group of rows. Merge drops a test case when another
+- [x] **`plan merge`** (author): a test case is a group of rows. Merge drops a test case when another
       one has the same rows, in the same order, identical in every column except the id. The merged
-      plan's origin records the ids of the merged plans.
+      plan's origin records the ids of the merged plans. (Done on `phase-3-plans`; the points below
+      are what the author's sentence left open.)
+- [ ] **Merge: where the origin is recorded** (provisional). `plan merge a b [c ...] -o out` writes
+      only a CSV, so the origin `{"source": "merge", "plans": "<id>,<id>"}` lives on the returned
+      `TestPlan`; the command prints `import it with --origin merge:<ids>` and `plan import
+      --origin merge:<ids>` accepts it. Options: (a) as built; (b) `plan merge` also imports the
+      result into the session when there is one (needs a config; today merge needs none).
+      Recommendation: (a), add (b) as `--import` later if wanted.
+- [ ] **Merge: two different cases with the same name** (provisional). `test0` in both plans with
+      different rows: the later one is renamed to the smallest free `<stem><n>` (`test0` -> `test2`
+      when `test0`, `test1` exist), so the merged plan has unique case names. Options: (a) as built;
+      (b) renumber every case `test0..testN`; (c) refuse. Recommendation: (a): names of cases that
+      are kept stay stable, so manifests and kills keep pointing at the same case.
+- [ ] **Test method names** (provisional; `codesys/renderer.py`). Plan case `testN` becomes the method
+      `TestN` (the campaign's name, so the rendered suites equal the recorded R1–R5 ones); a case
+      not starting with `test` gets `Test_` in front; a name over 24 characters, or one that clashes
+      case-insensitively, gets the campaign's hash name `m_<md5[:8]>`. Alternative: always `m_<hash>`
+      (the campaign's names when it appended tests) or `Test_<case>` (the fake platform).
+      Recommendation: as built; the manifest maps case to method either way.
+- [ ] **Line endings of rendered CODESYS files** (provisional): LF only (mt4plc writes LF). The
+      campaign wrote CRLF (Windows default) and CODESYS 4 writes CRLF. The R1 build in the phase 3
+      report shows whether c4-cli accepts LF.
+- [ ] **Plan reader strictness** (provisional). The campaign's parsers skip a row with fewer than 5
+      fields silently; mt4plc refuses it (`line N: expected 5 fields`). The campaign also lowercases
+      the direction; mt4plc accepts only `i` / `o`. A row with an empty value or case name is refused.
+      Recommendation: keep strict (an LLM plan with a broken row should be fixed or dropped
+      knowingly); add `--lenient` only if real LLM plans need it.
+- [ ] **`run --plan <id>`** (§3.6) is still "not available yet". A target with `plan = ...` in the
+      config already renders and runs its plan. Open: whether `--plan` overrides a target's tests for
+      one run (then its tests would be the plan's rendered suite and the run records it as such).
+      Needs the runner (phase 4) to be testable on codesys. Recommendation: decide with phase 4/6.
+- [ ] **Array values** (`n(x)` repetition) are expanded when a plan is read, up to 65 536 elements
+      (larger plans are refused). The MatIEC renderer (release 2) truncates arrays to 250 elements in
+      the campaign; that belongs to that renderer, not to the plan.
+- [ ] **For phase 5**: PLCverif's counterexample CSV names the FB `sut` (`sut.x0`), not the target FB;
+      a `TestPlan` has one FB name and the renderer checks it against `target.fb`, so phase 5 must
+      write the target's name when it builds the plan.
 
 Phase 4:
 - [ ] **ACTIONs and other `^` objects** (author, 2026-12-07): read and mutate ACTIONs and the other
