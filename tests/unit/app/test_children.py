@@ -102,6 +102,26 @@ def test_verdicts_go_stale_when_a_method_changes(env: Env) -> None:
     assert MutantStatus.OBSOLETE not in {r.verdict.status for r in rows}
 
 
+def test_a_test_fb_with_a_method_keeps_its_verdicts_until_the_method_changes(env: Env) -> None:
+    # A CoUnit suite always has METHODs; the run must record the hash verdicts() compares with.
+    suite_method = "METHOD Setup\nSpare := 0;\nEND_METHOD\n"
+    pump = env.root / "src" / "pump.st"
+    text = PUMP_ST + suite_method  # TS_Pump is the last FUNCTION_BLOCK: the METHOD is its child
+    pump.write_text(text, encoding="utf-8", newline="\n")
+    app.init(env.config, env.services)
+    app.check(env.config, env.services)
+    app.generate_mutants(env.config, env.services)
+    app.run(env.config, env.services, selection=Selection())
+    rows = app.list_mutants(env.config, env.services, selection=Selection(pous=("FB_Pump",)))
+    assert [r.verdict.stale for r in rows] == [False] * 4
+    pump.write_text(text.replace("Spare := 0;", "Spare := 1;"), encoding="utf-8", newline="\n")
+    rows = app.list_mutants(env.config, env.services, selection=Selection(pous=("FB_Pump",)))
+    assert [r.verdict.stale for r in rows] == [True] * 4
+    # FB_Conveyor's verdicts come from TS_Conveyor, which has no METHOD: still current.
+    rows = app.list_mutants(env.config, env.services, selection=Selection(pous=("FB_Conveyor",)))
+    assert {r.verdict.stale for r in rows} == {False}
+
+
 def test_an_unchanged_file_is_not_generated_again(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:

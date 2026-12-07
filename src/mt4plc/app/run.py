@@ -52,9 +52,12 @@ class RunOutcome:
 
 
 def _test_fb_hash(ws: Workspace, suite: Suite) -> str:
+    """The hash :func:`verdicts` compares against: a user test FB's covers its METHODs too."""
     if suite.tests.rendered is not None:
         return rendered_hash(suite.tests.rendered)
-    return ws.project.read(ws.project.resolve(suite.tests.test_fb)).pou_hash()
+    value = ws.pou_hash(suite.tests.test_fb)
+    assert value is not None  # check resolved the test FB (config rule 2)
+    return value
 
 
 @dataclass(frozen=True)
