@@ -1112,4 +1112,9 @@ authored (`.mt4plc/`, plan outputs) has no CR. User sources (`src/`) and their m
 copies (`.mt4plc/work/`) keep the user's line endings (the sample `conveyor.st` is CRLF on
 purpose) and are checked for UTF-8 only. No violation found; no writer changed.
 
-GATES_PLACEHOLDER
+**`nox -s gates` at 7ea0d82 (2026-12-07): passed in 7 minutes.** Tests: 615 passed, 1 skipped,
+4 xfailed; total coverage 99.09 %; branch coverage per package 100 % (app 99.90 %); ANTLR sync OK.
+Mutation (gate 85 %): the main run left 6 `suspicious`; the rerun killed all 6. config 100 %
+(371 killed), model 100 % (1201), analysis 100 % (14 killed, 1 timeout), mutation 100 % (132),
+plans 100 % (209), app 100 % (1480), report 100 % (185), platforms 100 % (42), plcverif no mutants.
+No survivors.
