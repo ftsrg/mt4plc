@@ -192,19 +192,55 @@ def test_interfaces() -> None:
     assert project.interface(OPEN).kind is PouKind.METHOD
 
 
-def test_the_source_hash_covers_the_project_but_not_caches(copy: Path) -> None:
+def _append(path: Path, data: bytes = b" ") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes((path.read_bytes() if path.exists() else b"") + data)
+
+
+def test_the_source_hash_leaves_out_settings_and_caches(copy: Path) -> None:
     first = open_project(copy, SETTINGS).source_hash()
     assert first.startswith("sha256:")
     assert open_project(R6, SETTINGS).source_hash() == first  # the folder's name does not count
-    for cache in (".library-cache", "Application.iecapp^/.compileContexts"):
-        (copy / cache).mkdir(parents=True)
-        (copy / cache / "x.bin").write_bytes(b"cache")
-    (copy / "user.opt").write_bytes(b"options")
-    (_app(copy) / "Application.compileinfo").write_bytes(b"info")
+    for name in (
+        "Communication.settings.json",  # connection settings: in the config hash ([codesys])
+        "Application.iecapp^/Communication.settings.json",
+        "Application.iecapp^/Libraries.json",
+        "Application.iecapp^/TaskConfiguration.json",
+        "Devices/DeviceTree.json",
+        "ProjectInfo.json",
+        ".library-cache/x.bin",
+        ".library-cache/X.fb.st",
+        "Application.iecapp^/.compileContexts/x.bin",
+        "Application.iecapp^/.compileContexts/X.fb.st",  # an ST file in a cache folder
+        "user.opt",
+        "Application.iecapp^/Application.compileinfo",
+    ):
+        _append(copy / name)
     assert open_project(copy, SETTINGS).source_hash() == first
-    libraries = _app(copy) / "Libraries.json"
-    libraries.write_bytes(libraries.read_bytes() + b" ")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "FB_Valve.fb.st",  # a POU
+        "FB_Valve.fb.st^/Open.meth.st",  # a METHOD
+        "FB_Valve.fb.st^/IsOpen.prop.st",  # a PROPERTY
+        "FB_Valve.fb.st^/Step.act.st",  # another ST object (new file)
+        "INCLUDE/Extra.FN.ST",  # in a folder, suffix in upper case (new file)
+        "T.alias",  # a TYPE declaration (new file)
+        "../Application.iecapp",  # the application object
+    ],
+)
+def test_the_source_hash_covers_the_sources(copy: Path, name: str) -> None:
+    first = open_project(copy, SETTINGS).source_hash()
+    _append(_app(copy) / name)
     assert open_project(copy, SETTINGS).source_hash() != first
+
+
+def test_a_project_needs_its_application_object(copy: Path) -> None:
+    (copy / "Application.iecapp").unlink()
+    with pytest.raises(FileNotFoundError):
+        open_project(copy, SETTINGS)
 
 
 def test_the_source_hash_sees_a_renamed_file(copy: Path) -> None:

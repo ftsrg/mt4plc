@@ -19,10 +19,13 @@ Layout (as found in the reference projects R1-R6, plan §5.0)::
 * ``SourceRef.file`` is the path relative to the application folder, with ``/``.
 * Texts are the files' UTF-8 text as stored: CRLF line endings are kept, so a mutated text written
   back is byte-exact outside the mutation.
-* The source hash covers every file of the project except caches and build output: folders whose
-  name starts with ``.`` (``.library-cache``, ``.compileContexts``, ``.bootapp``, ...) and the
-  ``*.opt`` / ``*.precompilecache`` / ``*.compileinfo`` / ``*.bootinfo*`` files (provisional, see
-  TODO.md "CODESYS source hash scope").
+* The source hash covers an allow-list (author decision 2026-12-07): the application object
+  ``Application.iecapp`` and, in its ``^`` folder and sub-folders, the source objects ``*.st``
+  (POUs, METHODs, PROPERTYs and any other ST object) and ``*.alias`` (``TYPE`` declarations).
+  Nothing else is hashed: no settings (``*.json``: libraries, task configuration,
+  ``Communication.settings.json``; connection settings are part of the config hash through
+  ``[codesys]``), no ``Devices/`` or ``ProjectInfo.json``, no folder whose name starts with ``.``
+  (caches and build output) and no other file. These are also the only files read.
 * The working copy copies the project without build output (``.bootapp``, ``.intermediate``,
   ``.compileContexts``) and the files above.
 
@@ -56,7 +59,9 @@ POU_SUFFIXES: Final = {
 }
 CHILD_SUFFIXES: Final = {".meth.st": PouKind.METHOD, ".prop.st": PouKind.PROPERTY}
 APP_SUFFIX: Final = ".iecapp^"
-# Never hashed and never copied: user options and compiler caches.
+# The source objects in the application folder that the source hash covers (and that are read).
+SOURCE_SUFFIXES: Final = (".st", ".alias")
+# Never copied: user options and compiler caches.
 CACHE_SUFFIXES: Final = (".opt", ".precompilecache", ".compileinfo", ".bootinfo", ".bootinfo_guids")
 # Not copied into a working copy: build output.
 BUILD_DIRS: Final = frozenset({".bootapp", ".intermediate", ".compileContexts"})
@@ -73,16 +78,17 @@ def _suffix(name: str, suffixes: dict[str, PouKind]) -> str | None:
     return next((s for s in suffixes if lowered.endswith(s) and len(name) > len(s)), None)
 
 
-def _hashed_files(root: Path) -> dict[str, bytes]:
-    """Every file under ``root`` that the source hash covers, by its ``/`` path."""
+def _source_files(root: Path, app: str) -> dict[str, bytes]:
+    """The files under ``root`` that the source hash covers, by their ``/`` path (see above)."""
     files: dict[str, bytes] = {}
-    for folder, dirs, names in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
-        for name in sorted(names):
-            if name.lower().endswith(CACHE_SUFFIXES):
-                continue
-            path = Path(folder) / name
-            files[path.relative_to(root).as_posix()] = path.read_bytes()
+    application = root / app.removesuffix("^")  # required: CODESYS needs it too
+    files[application.name] = application.read_bytes()
+    for folder, dirs, names in os.walk(root / app):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for name in names:
+            if name.lower().endswith(SOURCE_SUFFIXES):
+                path = Path(folder) / name
+                files[path.relative_to(root).as_posix()] = path.read_bytes()
     return files
 
 
@@ -98,7 +104,7 @@ class CodesysProject:
 
     root: Path
     settings: PlatformSettings
-    files: dict[str, bytes]  # every hashed file, by its path relative to ``root``
+    files: dict[str, bytes]  # the source files (hashed), by their path relative to ``root``
     app: str  # the application folder, relative to ``root``
     pous: tuple[_Pou, ...]
     children_of: dict[SourceRef, tuple[_Pou, ...]]
@@ -206,8 +212,8 @@ def open_project(path: Path, settings: PlatformSettings) -> CodesysProject:
     if len(apps) != 1:
         found = ", ".join(apps) or "none"
         raise ConfigError(f"{path} needs exactly one application folder *{APP_SUFFIX} ({found})")
-    files = _hashed_files(long)
     app = apps[0]
+    files = _source_files(long, app)
     pous: list[_Pou] = []
     children: dict[SourceRef, tuple[_Pou, ...]] = {}
     in_app = {
