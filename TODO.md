@@ -76,6 +76,17 @@ For your review (semantics the plan leaves open; recommendation first):
 - [ ] **Report schema** stays `mt4plc.report/0` until phase 6 settles it, then `/1`.
 - [ ] **`PLATFORMS` is a lazy read-only mapping**, not a plain `dict` as written in §3.2 (same use; avoids
       importing `platforms/codesys` from `base.py`).
+- [ ] **`obsolete` mutants** (code-review fix): a mutant that regenerating its POU's current source no
+      longer produces gets the derived status `obsolete`. `run` never selects it (not even `--mutant`),
+      scores show it separately and never count it, and nothing is deleted, so it comes back with its
+      old verdict if the source produces it again. Alternatives: delete them, re-map them to the moved
+      token, or keep them selectable.
+- [ ] **`obsolete` vs `excluded`**: `obsolete` currently wins. The other way round is also defensible.
+- [ ] **Commands during a run**: `mutants exclude` and `plan import` are allowed while a run holds the
+      run lock; every session save is a read-change-write under a separate session lock (30 s wait,
+      then exit 4).
+- [ ] **mutmut `suspicious` mutants**: they vary from run to run and were all killed on rerun (phase 1
+      triage). Recommendation: the gate reruns `suspicious` once and fails only if they persist.
 Tooling (orchestrator's call, provisional):
 - [ ] The WSL mutation clone uses uv-managed Python 3.12.14, like Windows (WSL's system 3.12.3 differs).
 - [ ] `tests/fixtures/reference/gen_expected.py` stays outside ruff/mypy (phase 0 fixture tooling).
