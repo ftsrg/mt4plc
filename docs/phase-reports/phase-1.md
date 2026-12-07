@@ -747,3 +747,188 @@ f839002 ANTLR: copy st.g4 from the old repo (pin 89cd961), generate the Python p
 a1f74e4 Project setup: pyproject (src layout, Python 3.12, console script), uv lock
 (this report is the next commit)
 ```
+
+## Triage
+
+Triage of the surviving mutants (plan §6.3), by the triager, on branch `phase-1-skeleton`. Commits:
+`d40c418`, `e68be0a`, `20d26dc`, `58c798c`, `aa0e299` (each `triage: ...`). No test was copied, no
+expected value was taken from running the code (messages come from the code's own text as the
+specification of the format, hand-computed byte strings, or the plan), no threshold was touched.
+
+### Mutation score before and after
+
+Before is the builder's full run at `8c4aeb0` (above); after is the final `nox -s gates` run at
+`aa0e299`, on a mutants cache deleted beforehand.
+
+| package | before | after |
+|---|---|---|
+| config | 95.81 % (15 survived, 1 suspicious) | 99.19 % (3 suspicious, see below) |
+| model | 87.54 % (149 survived) | 100.00 % |
+| analysis | 100.00 % (1 timeout) | 100.00 % (1 timeout) |
+| mutation | 94.29 % (8 survived) | 100.00 % |
+| plans | 97.22 % (6 survived) | 100.00 % |
+| app | 85.64 % (178 survived, 14 suspicious) | 99.15 % (11 suspicious, see below) |
+| report | 99.45 % (1 survived) | 100.00 % |
+| platforms | 95.56 % (2 survived) | 100.00 % |
+| plcverif | no mutants | no mutants |
+
+### Counts
+
+The builder listed 374 non-detected mutants (survived, suspicious, no tests).
+
+| outcome | count |
+|---|---|
+| survived after triage | 0 |
+| killed by a new or stronger test | at least 297 (374 minus the 77 below) |
+| equivalent (pragma, 12 rows in `docs/mutation-exclusions.md`) and simplified away | 77 together: the mutant population fell from 3,531 to 3,454 (config -11, model -2, mutation -8, plans -7, app -46, platforms -3). mutmut does not say which of the removed mutants were pragma-skipped and which disappeared with simplified code, and some of them were already killed |
+| blocked on an open question | 1: `analysis.tokens.x_tokenize__mutmut_5` (`!=` to `==` on the EOF test), a `timeout`. Blocked on question 10 (timeout scoring), counted as detected as before |
+| still suspicious, consistently | 0 |
+
+### Suspicious mutants
+
+`suspicious` is mutmut's exit code 35: its worker process raised outside pytest. The set is not
+stable: the builder saw 14 in `app` (6 in an earlier run), I saw 3 + 14, then 3 + 15, then 3 + 11,
+each time with different mutant names. I reran every set once, singly: all 18 of the second run
+and all 14 of the last run were `killed` on the rerun. No mutant is suspicious twice, so none is
+grouped by a common cause and none is counted as killed on the strength of the first run. The cause
+is not proven. Facts: the worker returns 35 for any exception raised before or around
+`pytest.main`; the failures hit unrelated modules, mostly `app` and `config` (the two with the most
+tests per mutant); and at the end of the session the C: volume was full (about 0 MB free, the WSL
+disk image lives on it), which is a plausible cause of at least the last run. Not settled. Question
+14 stays open: with these reruns, `suspicious` could be rerun by the gate instead of counted as
+survived. The gate still scores it as not detected, as before, and passes on the margin.
+
+### Equivalent mutants (`# pragma: no mutate`, each with a reason on the line)
+
+Full arguments are in `docs/mutation-exclusions.md`. Each pragma sits on the one line (or one
+argument line) of the mutated node, so the other mutants of the statement stay in the run.
+
+1. `mutation/ids.py` `identity_key`: `ensure_ascii=False` -> `None` (both falsy).
+2. `mutation/ids.py` `identity_key`: key separator `":"` of `separators`; the identity is a JSON
+   array, which has no key/value pairs.
+3. `mutation/ids.py` `mutant_id`: `encode("utf-8")` -> `"UTF-8"` (codec names are case-insensitive).
+4. `model/source.py` `sha256_text`: same as 3.
+5. `config/load.py` `parse_config`: `decode("utf-8")` -> `"UTF-8"`, same as 3.
+6. `app/workspace.py` `save_session`: `.json.tmp` suffix; renamed away before anything can read it.
+7. `app/workspace.py` `save_session`: `encoding` argument; the text is ASCII (`json.dumps` default
+   escapes), and every encoding is an ASCII superset. `newline="\n"` is not pragma'd and is tested.
+8. `app/workspace.py` `save_rendered`: manifest `encoding`, ASCII as in 7. The rendered files'
+   `encoding` and `newline` are tested byte for byte.
+9. `app/runlock.py` `_create`: `encoding`, ASCII as in 7.
+10. `app/check.py` `init`: the `config_hash` argument of the fresh `Session`; `save_session`
+    overwrites it with the config's hash.
+11. `platforms/base.py` `PlatformRegistry.__getitem__`: `partition(":")` vs `rpartition(":")`; a
+    location has one colon.
+12. `platforms/codesys/__init__.py` `CodesysRunner.check`: default `baseline=True` -> `False` on a
+    stub that only raises. Revisit when phase 4 replaces the body.
+
+Rows 3 to 5 were first written on a line with other killable mutants and, after `ruff format`
+exploded two of them, off the line of the node (one `model.source` survivor appeared in the second
+full run). They now cover only the `encode`/`decode` statement (`aa0e299`).
+
+Not a pragma: `mt4plc/textfile.py` holds `ENCODING = "utf-8"`. mutmut 3 mutates only code inside
+functions, so the equivalent spelling mutant does not exist for the uses in `app/`, and the
+killable `encoding=None` and dropped-argument mutants stay in the run.
+
+### Bugs found
+
+1. `Workspace.load_rendered` read the rendered files in text mode with the platform's newline
+   translation, so a rendered file written with CRLF was read back with LF. The plan's rendered
+   hash (`rendered_hash`) then differed after a reload, and the verdicts of a plan rendered once
+   were reported stale. Fixed: the files are read as bytes and decoded as UTF-8. Test:
+   `tests/unit/app/test_workspace.py::test_load_rendered_round_trips_and_reads_utf8`.
+2. `RunLock` crashed with a decoding error when the lock file held bytes that are not text (a
+   half-written or foreign file). Fixed: read with `errors="replace"`, so the holder is unknown and
+   the usual stale/busy decision applies. Test in `tests/unit/app/test_runlock.py`.
+3. Text files (session, plan, rendered files, manifest, lock, merge output) had no explicit
+   encoding or newline on some paths: on Windows they were cp1252 and CRLF, in the WSL clone UTF-8
+   and LF, so the mutation run and the local run saw different code. Every text file is now UTF-8
+   with LF (`ENCODING`, `newline="\n"` or `""` where bytes must survive). The new fixture
+   `windows_text_defaults` (`tests/conftest.py`, applied to `tests/unit/app` by an autouse fixture)
+   makes a missing argument visible on any OS.
+
+### Simplified (dead or redundant logic shown by a mutant)
+
+- `config/load.py`: `_platform` now returns the `[project]` table with the platform, which removes
+  a second `_table(doc, "project")` whose error branch was unreachable.
+- `app/workspace.py` `save_session`: `mkdir(parents=True)` removed (the workspace root exists).
+- `app/plans.py` `plan_render`: the explicit `origin` argument of `read_plan` was dead (the
+  recorded plan's origin is used); `plans/plan.py` `merge`: explicit `origin={"source": "human"}`
+  is `TestPlan`'s default.
+- `app/mutants.py` `exclude`: `by="user"` is `Exclusion`'s default.
+- `app/selection.py` `read_ids`: `partition("#")[0]` instead of `split("#")[0]`.
+
+None of these is in a copied module.
+
+### Tests added and test tooling
+
+About 190 tests, in `tests/unit/{model,config,mutation,plans,report,app}`: the exact text and
+context of format and usage errors (`tests.support.exact` builds an anchored `match=` pattern),
+the `--json` shapes of each use case result, the filters of `list` and `report`, the stages and
+the lock-file label of each use case, byte-for-byte session/manifest/rendered files, UTF-8 reads
+under Windows defaults, the independence of suites when one baseline fails, and the replacement
+skip of `/` and MOD inside a replacement list. One engine test replaces `replacements` by a stub so
+that it does not depend on the provisional operator tables (question 5); the operator tables
+themselves are untouched. `parse_origin` error tests match only the start of the message, so they do
+not freeze the wording of the hint (question 11).
+
+### Snapshots
+
+None added or changed. `tests/e2e/__snapshots__/test_pipeline.ambr` was committed with CRLF line
+endings; `.gitattributes` forces LF in the working tree and I normalised the line endings only
+(`git diff -w` is empty). All 4 snapshots pass.
+
+### Blocked on open questions
+
+- `analysis.tokens.x_tokenize__mutmut_5`: `timeout`, scored as detected (question 10). By
+  inspection the mutant (`!=` to `==` on `Token.EOF`) also fails every test that tokenizes
+  non-empty text (it returns an empty tuple), and hangs on empty text (EOF forever); I did not run
+  it without the hang to confirm.
+- No other survivor depended on an operator table (5), the exit code of a missing check or busy
+  lock (2, 3; the CLI is not a mutated package), or the plan merge origin (11). The merge origin
+  is the default of `TestPlan`, and the builder's existing test asserts it; no new test freezes it.
+
+### Final `nox -s gates`
+
+Run at `aa0e299`, mutants cache deleted first, `Session gates was successful in 3 minutes`.
+
+```
+568 passed, 4 xfailed in 23.14s   (4 snapshots passed)
+Required test coverage of 90% reached. Total coverage: 99.25%
+branch coverage per package (gate 95 %)
+ok    config     100.00 %
+ok    model      100.00 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.76 %
+ok    report     100.00 %
+ok    plcverif   no code
+gate passed
+ANTLR sync check OK (8 files, ANTLR 4.13.2)
+mutation score per package (gate 85 %)
+ok    config      99.19 % (killed 368, suspicious 3)
+ok    model      100.00 % (killed 1194)
+ok    analysis   100.00 % (killed 14, timeout 1)
+ok    mutation   100.00 % (killed 132)
+ok    plans      100.00 % (killed 209)
+ok    app         99.15 % (killed 1280, suspicious 11)
+ok    report     100.00 % (killed 181)
+ok    plcverif   no mutants
+ok    platforms  100.00 % (killed 42)
+gate passed
+```
+
+(The 14 `suspicious` of this run are all `killed` on a single rerun, see above.)
+
+### For the §9.2 checkpoint
+
+- `docs/mutation-exclusions.md`: 12 rows. Rows 10 to 12 are the weakest in kind (10 relies on
+  `save_session` overwriting a field; 12 is a stub); the author may prefer to simplify 10 instead.
+- The three bug fixes above, especially the UTF-8/LF rule for every text file.
+- Question 14: the suspicious flake and the full C: volume (see above). Free disk before the next
+  mutation run, and consider rerunning `suspicious` once in `tools/gates.py` rather than scoring it
+  as survived.
+- The `windows_text_defaults` fixture patches `Path.open` for the tests of `tests/unit/app`; it is a
+  test-only device and has its own sanity tests.
+- No new `TODO.md` items were added (I was told not to edit it); the items above are for the author.
