@@ -31,32 +31,9 @@ Phase 2 follow-ups (open; each needs the author):
       `END_PROPERTY`. The reader also accepts `PROPERTY_GET` ... `PROPERTY_SET` ... `END_PROPERTY` in one
       file (a guess) and refuses a plain `PROPERTY` header. Recommendation: the author saves one property
       with GET and SET in CODESYS 4 so a fixture can confirm the layout.
-- [ ] **Source hash allow-list: settings left out** (provisional, follows the author's decision of
-      2026-12-07 literally). The hash covers `Application.iecapp` and the `*.st` / `*.alias` objects in
-      its `^` folder. So `Libraries.json`, `Libraries.lock.json` and `TaskConfiguration.json` are not
-      hashed: a library version change or a task change leaves the cached `check` valid and the
-      verdicts current, although it changes what is compiled. Also, an object suffix not seen in
-      R1–R6 (a GVL or DUT saved as something other than `*.st` / `*.alias`) would not be hashed.
-      Options: (a) keep; (b) add the three JSON files (they are not connection settings);
-      (c) also hash every non-JSON file of the application folder. Recommendation: (b), and phase 4
-      lists the suffixes CODESYS 4 writes for GVLs, DUTs and interfaces.
-- [ ] **CODESYS working copy contents** (provisional): copies everything except `.bootapp`,
-      `.intermediate`, `.compileContexts` and the `*.opt`, `*.precompilecache`, `*.compileinfo`,
-      `*.bootinfo*` files; keeps `.library-cache` (saves a
-      `library restore`). Phase 4 confirms with a c4-cli build of a working copy.
-- [ ] **POU names come from file names** (provisional): `GEN_BIT.fb.st` is `GEN_BIT`; reading it checks
-      that its header names the same object and kind (case-insensitively), else a config error.
-- [ ] **Rule 3 instance check** (provisional): a variable counts as an instance of `fb` when its type is
-      exactly the name `fb` (case-insensitive), in any VAR section; `App.FB_Valve`, arrays, pointers
-      and references do not count.
-
-For the §9.2 checkpoint after phase 2 (review items; see `docs/phase-reports/phase-2.md`):
-- [ ] **Interfaces added in phase 2**: `Project.children`, `Platform.validate_target` (default: no
-      extra rule), `PouInterface.locals`, `Mutant.file_hash` (session JSON `mutants[].file_hash`,
-      required).
-- [ ] **Reader behaviour changed by the mutation triage**: a declaration such as `x y :` now reports
-      "without a name" (it was "without a type"); `_header` stops at a return type (`: T`) and no
-      longer looks for `EXTENDS` / `IMPLEMENTS` after it (a METHOD, FUNCTION or accessor has neither).
+- [ ] **Object suffixes in the source hash**: an object saved with a suffix not seen in R1–R6 (a GVL,
+      DUT or interface as something other than `*.st` / `*.alias`) would not be hashed. Phase 4 lists
+      the suffixes CODESYS 4 writes for GVLs, DUTs and interfaces.
 - [ ] **Grammar diverges from the old tool's** (approved 2026-12-07; rules listed in the phase 2
       report): pragmas, IEC strings, `=>`; the quoted identifier `"abc"` is now a WSTRING literal.
 - [ ] **Tests changed by the review fixes**: the candidate test that relied on a comment opened
@@ -135,7 +112,9 @@ Later:
 - 2026-12-07 (author): **the CODESYS source hash is an allow-list** of source files (POU sources and
   the project structure files), not "everything but caches"; connection settings such as
   `Communication.settings.json` are covered by `[codesys]` in the config hash. Built as
-  `Application.iecapp` + `*.st` + `*.alias` in the application folder (see the open item on settings).
+  `Application.iecapp` + `*.st` + `*.alias` in the application folder, plus (author, same day)
+  `Libraries.json`, `Libraries.lock.json` and `TaskConfiguration.json` directly in it: library and
+  task settings change how the project compiles and runs.
 - 2026-12-07 (checkpoint 1): the phase 1 interfaces (`platforms/base.py`, config schema, session schema,
   CLI surface, `AGENTS.md`), the 12 rows of `docs/mutation-exclusions.md`, the e2e snapshots and the work
   done ahead of its phase were reviewed by the author. Confirmed as built: a missing or stale check exits

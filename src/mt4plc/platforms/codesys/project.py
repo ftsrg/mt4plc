@@ -26,11 +26,13 @@ Layout (as found in the reference projects R1-R6, plan §5.0)::
   back is byte-exact outside the mutation.
 * The source hash covers an allow-list (author decision 2026-12-07): the application object
   ``Application.iecapp`` and, in its ``^`` folder and sub-folders, the source objects ``*.st``
-  (POUs, METHODs, PROPERTYs and any other ST object) and ``*.alias`` (``TYPE`` declarations).
-  Nothing else is hashed: no settings (``*.json``: libraries, task configuration,
-  ``Communication.settings.json``; connection settings are part of the config hash through
-  ``[codesys]``), no ``Devices/`` or ``ProjectInfo.json``, no folder whose name starts with ``.``
-  (caches and build output) and no other file. These are also the only files read.
+  (POUs, METHODs, PROPERTYs and any other ST object) and ``*.alias`` (``TYPE`` declarations),
+  plus the application's library and task settings ``Libraries.json``, ``Libraries.lock.json``
+  and ``TaskConfiguration.json`` (author decision 2026-12-07: they change how the project
+  compiles and runs). Nothing else is hashed: no other settings (``Communication.settings.json``:
+  connection settings are part of the config hash through ``[codesys]``), no ``Devices/`` or
+  ``ProjectInfo.json``, no folder whose name starts with ``.`` (caches and build output) and no
+  other file. These are also the only files read.
 * The working copy copies the project without build output (``.bootapp``, ``.intermediate``,
   ``.compileContexts``) and the cache files ``*.opt``, ``*.precompilecache``, ``*.compileinfo``
   and ``*.bootinfo*``.
@@ -67,6 +69,10 @@ CHILD_SUFFIXES: Final = {".meth.st": PouKind.METHOD, ".prop.st": PouKind.PROPERT
 APP_SUFFIX: Final = ".iecapp^"
 # The source objects in the application folder that the source hash covers (and that are read).
 SOURCE_SUFFIXES: Final = (".st", ".alias")
+# The settings files directly in the application folder that the source hash also covers.
+HASHED_SETTINGS: Final = frozenset(
+    {"libraries.json", "libraries.lock.json", "taskconfiguration.json"}
+)
 # Never copied: user options and compiler caches.
 CACHE_SUFFIXES: Final = (".opt", ".precompilecache", ".compileinfo", ".bootinfo", ".bootinfo_guids")
 # Not copied into a working copy: build output.
@@ -91,8 +97,9 @@ def _source_files(root: Path, app: str) -> dict[str, bytes]:
     files[application.name] = application.read_bytes()
     for folder, dirs, names in os.walk(root / app):
         dirs[:] = [d for d in dirs if not d.startswith(".")]
+        top = Path(folder) == root / app
         for name in names:
-            if name.lower().endswith(SOURCE_SUFFIXES):
+            if name.lower().endswith(SOURCE_SUFFIXES) or (top and name.lower() in HASHED_SETTINGS):
                 path = Path(folder) / name
                 files[path.relative_to(root).as_posix()] = path.read_bytes()
     return files

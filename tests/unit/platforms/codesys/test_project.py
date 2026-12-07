@@ -204,8 +204,7 @@ def test_the_source_hash_leaves_out_settings_and_caches(copy: Path) -> None:
     for name in (
         "Communication.settings.json",  # connection settings: in the config hash ([codesys])
         "Application.iecapp^/Communication.settings.json",
-        "Application.iecapp^/Libraries.json",
-        "Application.iecapp^/TaskConfiguration.json",
+        "Application.iecapp^/INCLUDE/Libraries.json",  # only the application folder's own count
         "Devices/DeviceTree.json",
         "ProjectInfo.json",
         ".library-cache/x.bin",
@@ -229,6 +228,10 @@ def test_the_source_hash_leaves_out_settings_and_caches(copy: Path) -> None:
         "INCLUDE/Extra.FN.ST",  # in a folder, suffix in upper case (new file)
         "T.alias",  # a TYPE declaration (new file)
         "../Application.iecapp",  # the application object
+        "Libraries.json",  # library and task settings (author decision 2026-12-07)
+        "Libraries.lock.json",
+        "TaskConfiguration.json",
+        "LIBRARIES.JSON",  # names compared case-insensitively, like the suffixes (new file)
     ],
 )
 def test_the_source_hash_covers_the_sources(copy: Path, name: str) -> None:
