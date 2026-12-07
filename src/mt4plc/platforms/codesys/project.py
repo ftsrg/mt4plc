@@ -43,6 +43,7 @@ from mt4plc.errors import ConfigError
 from mt4plc.model import PouInterface, PouKind, PouSource, SourceRef
 from mt4plc.platforms.base import AmbiguousName, UnknownName
 from mt4plc.platforms.codesys.source import FormatError, Structure, parse
+from mt4plc.textfile import ENCODING
 
 if TYPE_CHECKING:
     from mt4plc.config.schema import Target
@@ -59,6 +60,9 @@ APP_SUFFIX: Final = ".iecapp^"
 CACHE_SUFFIXES: Final = (".opt", ".precompilecache", ".compileinfo", ".bootinfo", ".bootinfo_guids")
 # Not copied into a working copy: build output.
 BUILD_DIRS: Final = frozenset({".bootapp", ".intermediate", ".compileContexts"})
+# Windows: a path with this prefix is not limited to 260 characters.
+EXTENDED_PREFIX: Final = "\\\\?\\"
+WINDOWS: Final = os.name == "nt"
 
 
 def _suffix(name: str, suffixes: dict[str, PouKind]) -> str | None:
@@ -158,7 +162,7 @@ class CodesysProject:
         file = pou.ref.file
         where = f"{self.app}/{file}"
         try:
-            text = self.files[where].decode("utf-8")
+            text = self.files[where].decode(ENCODING)
         except UnicodeDecodeError as error:
             raise ConfigError(f"{where}: not UTF-8 text ({error.reason})") from None
         if file not in self._parsed:
@@ -176,12 +180,16 @@ class CodesysProject:
         return text, self._parsed[file]
 
 
+def _extended(absolute: str, windows: bool) -> str:
+    """``absolute`` with the Windows prefix that lifts the 260-character limit (once)."""
+    if windows and not absolute.startswith(EXTENDED_PREFIX):
+        return EXTENDED_PREFIX + absolute
+    return absolute
+
+
 def _long(path: Path) -> str:
     """``path`` in a form that is not limited to 260 characters on Windows."""
-    absolute = str(path.resolve())
-    if os.name == "nt" and not absolute.startswith("\\\\?\\"):  # pragma: no cover - Windows only
-        return "\\\\?\\" + absolute
-    return absolute  # pragma: no cover - not Windows
+    return _extended(str(path.resolve()), WINDOWS)
 
 
 def open_project(path: Path, settings: PlatformSettings) -> CodesysProject:
@@ -200,20 +208,19 @@ def open_project(path: Path, settings: PlatformSettings) -> CodesysProject:
     in_app = {
         PurePosixPath(p).relative_to(app): p for p in files if PurePosixPath(p).parts[0] == app
     }
-    containers: dict[PurePosixPath, list[_Pou]] = {}
+    containers: dict[PurePosixPath, list[tuple[str, str, PouKind]]] = {}
     for relative in sorted(in_app, key=str):
         inside = any(part.endswith("^") for part in relative.parts[:-1])
         if not inside and (suffix := _suffix(relative.name, POU_SUFFIXES)) is not None:
             ref = SourceRef(relative.name[: -len(suffix)], relative.as_posix())
             pous.append(_Pou(ref, POU_SUFFIXES[suffix]))
         elif inside and (suffix := _suffix(relative.name, CHILD_SUFFIXES)) is not None:
-            ref = SourceRef("", relative.as_posix(), relative.name[: -len(suffix)])
-            containers.setdefault(relative.parent, []).append(_Pou(ref, CHILD_SUFFIXES[suffix]))
+            child = (relative.as_posix(), relative.name[: -len(suffix)], CHILD_SUFFIXES[suffix])
+            containers.setdefault(relative.parent, []).append(child)
     for pou in pous:
-        parts = containers.get(PurePosixPath(pou.ref.file + "^"), [])
-        if parts:
+        if parts := containers.get(PurePosixPath(pou.ref.file + "^")):
             children[pou.ref] = tuple(
-                _Pou(SourceRef(pou.ref.pou, c.ref.file, c.ref.child), c.kind) for c in parts
+                _Pou(SourceRef(pou.ref.pou, file, name), kind) for file, name, kind in parts
             )
     return CodesysProject(path, settings, files, app, tuple(pous), children)
 
@@ -228,9 +235,9 @@ def validate_target(project: Project, target: Target) -> None:
     if target.test is None:
         return
     test = project.interface(project.resolve(target.test))
-    base = (test.extends or "").rsplit(".", 1)[-1]
-    if base.upper() != "FB_TESTSUITE":
-        found = f"extends {test.extends}" if test.extends else "extends nothing"
+    extends = test.extends
+    if extends is None or extends.rpartition(".")[2].upper() != "FB_TESTSUITE":
+        found = "extends nothing" if extends is None else f"extends {extends}"
         raise ConfigError(f"test {target.test} must extend FB_TestSuite (CoUnit); it {found}")
     variables = (*test.inputs, *test.outputs, *test.in_outs, *test.locals)
     instances = [v.name for v in variables if v.type.upper() == target.fb.upper()]

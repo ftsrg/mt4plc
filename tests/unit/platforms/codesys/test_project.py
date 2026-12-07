@@ -5,6 +5,7 @@ Expected values are read off the fixture files by hand (tests/fixtures/reference
 
 from __future__ import annotations
 
+import errno
 import shutil
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from mt4plc.errors import ConfigError
 from mt4plc.model import Position, PouKind, SourceRef, Span, Variable
 from mt4plc.platforms.base import AmbiguousName, PlatformSettings, UnknownName
 from mt4plc.platforms.codesys import CODESYS, CodesysSettings
-from mt4plc.platforms.codesys.project import open_project, validate_target
+from mt4plc.platforms.codesys.project import _extended, open_project, validate_target
 from tests.support import exact
 
 REFERENCE = Path(__file__).parents[3] / "fixtures" / "reference"
@@ -67,6 +68,46 @@ def test_two_pous_of_one_name_are_ambiguous(copy: Path) -> None:
         project.resolve("fn_clamp")
 
 
+def test_pous_are_ordered_by_the_text_of_their_path(copy: Path) -> None:
+    app = _app(copy)
+    (app / "x").mkdir()
+    (app / "x" / "x.fn.st").write_bytes(b"x")
+    (app / "x.fn.st").write_bytes(b"x")
+    # '.' sorts before '/' as text, but ["x"] sorts before ["x.fn.st"] as a list of parts.
+    with pytest.raises(AmbiguousName, match=exact("x: x.fn.st, x/x.fn.st")):
+        open_project(copy, SETTINGS).resolve("x")
+
+
+def test_a_pou_in_a_folder_keeps_its_children(copy: Path) -> None:
+    app = _app(copy)
+    (app / "INCLUDE" / "FB_Inc.fb.st^").mkdir(parents=True)
+    pou = b"FUNCTION_BLOCK FB_Inc\r\nEND_FUNCTION_BLOCK\r\n"
+    (app / "INCLUDE" / "FB_Inc.fb.st").write_bytes(pou)
+    method = b"METHOD M\r\nEND_METHOD\r\n"
+    (app / "INCLUDE" / "FB_Inc.fb.st^" / "M.meth.st").write_bytes(method)
+    project = open_project(copy, SETTINGS)
+    inc = project.resolve("FB_Inc")
+    assert project.children(inc) == (SourceRef("FB_Inc", "INCLUDE/FB_Inc.fb.st^/M.meth.st", "M"),)
+
+
+PREFIX = "\\\\?\\"  # the four characters: two backslashes, a question mark, a backslash
+
+
+@pytest.mark.parametrize(
+    ("absolute", "windows", "expected"),
+    [
+        (r"C:\p\a", True, PREFIX + r"C:\p\a"),
+        (PREFIX + r"C:\p\a", True, PREFIX + r"C:\p\a"),  # not twice
+        (r"C:\p\a", False, r"C:\p\a"),
+        ("/home/a", False, "/home/a"),
+    ],
+)
+def test_the_extended_length_prefix_is_added_once_on_windows(
+    absolute: str, windows: bool, expected: str
+) -> None:
+    assert _extended(absolute, windows) == expected
+
+
 def test_children_are_the_methods_and_properties_in_file_order() -> None:
     project = open_project(R6, SETTINGS)
     assert project.children(VALVE) == (IS_OPEN, OPEN)
@@ -76,8 +117,10 @@ def test_children_are_the_methods_and_properties_in_file_order() -> None:
     )
     assert project.children(project.resolve("Fn_Clamp")) == ()
     assert project.children(OPEN) == ()
-    with pytest.raises(UnknownName):
+    with pytest.raises(UnknownName, match=exact("Close (FB_Valve.fb.st^/Close.meth.st)")):
         project.children(SourceRef("FB_Valve", "FB_Valve.fb.st^/Close.meth.st", "Close"))
+    with pytest.raises(UnknownName, match=exact("Nope (Nope.fb.st)")):
+        project.read(SourceRef("Nope", "Nope.fb.st"))
 
 
 def test_read_a_function_block() -> None:
@@ -208,8 +251,11 @@ def test_a_working_copy_of_a_project_with_long_paths(tmp_path: Path) -> None:
 
 
 def test_opening_errors(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(FileNotFoundError) as missing:
         open_project(tmp_path / "missing.fbsdev", SETTINGS)
+    assert missing.value.errno == errno.ENOENT
+    assert missing.value.strerror == "No such project folder"
+    assert missing.value.filename == str(tmp_path / "missing.fbsdev")
     empty = tmp_path / "empty.fbsdev"
     empty.mkdir()
     with pytest.raises(
@@ -284,6 +330,11 @@ def test_rule_3_accepts_the_r6_suites() -> None:
     validate_target(project, _target())
     validate_target(project, _target("fb_pump", "ts_pump"))  # names compare case-insensitively
     validate_target(project, _target(test=None))  # a plan target has no test FB yet
+
+
+def test_rule_3_takes_the_last_part_of_a_qualified_base(copy: Path) -> None:
+    _suite(copy, "EXTENDS Lib.CoUnit.FB_TestSuite", "VAR sut : FB_Valve; END_VAR")
+    validate_target(open_project(copy, SETTINGS), _target())
 
 
 def _suite(copy: Path, header: str, declarations: str) -> None:

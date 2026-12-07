@@ -158,6 +158,23 @@ def test_scan_tokens() -> None:
         ("FUNCTION F : INT\n{ open\nEND_FUNCTION", "line 2: pragma is not closed"),
         ("FUNCTION F : INT\nF := 'abc;\nEND_FUNCTION", "line 2: string is not closed"),
         ("FUNCTION F : INT\nVAR x : INT;\nEND_FUNCTION", "line 2: VAR is not closed by END_VAR"),
+        ("FUNCTION F : INT\nVAR\nEND_FUNCTION", "line 2: VAR is not closed by END_VAR"),
+        (
+            "FUNCTION F : INT\nVAR x\n: := 1; END_VAR\nEND_FUNCTION",
+            "line 2: declaration without a type",  # the declaration starts on line 2, ':' is on 3
+        ),
+        (
+            "FUNCTION F : INT\nVAR x\ny : INT; END_VAR\nEND_FUNCTION",
+            "line 2: declaration without a name",  # 'x' is on line 2, 'y' on 3
+        ),
+        (
+            "FUNCTION_BLOCK\nVAR_INPUT x : INT; END_VAR\nEND_FUNCTION_BLOCK",
+            "line 1: FUNCTION_BLOCK without a name",  # a section keyword is not a name
+        ),
+        (
+            "FUNCTION_BLOCK\nFB_X\nEND_FUNCTION_BLOCK",
+            "line 1: FUNCTION_BLOCK without a name",  # the name is on the next line
+        ),
         ("FUNCTION F : INT\nVAR x; END_VAR\nEND_FUNCTION", "line 2: declaration without a type"),
         ("FUNCTION F : INT\nVAR x : ; END_VAR\nEND_FUNCTION", "line 2: declaration without a type"),
         (
@@ -209,3 +226,56 @@ def test_declarations_split_at_semicolons_outside_brackets() -> None:
     )
     s = parse(text)
     assert s.locals == (Variable("p", "ST"), Variable("r", "STRING(10)"))
+
+
+def test_a_header_with_two_modifiers() -> None:
+    s = parse("METHOD PUBLIC FINAL M : INT\nEND_METHOD")
+    assert (s.kind, s.name) == (PouKind.METHOD, "M")
+
+
+def test_in_out_variables_are_their_own_group() -> None:
+    text = (
+        "FUNCTION_BLOCK A\n"
+        "VAR_IN_OUT io : INT; END_VAR\n"
+        "VAR_INPUT i : INT; END_VAR\n"
+        "VAR_OUTPUT o : INT; END_VAR\n"
+        "VAR_TEMP t : INT; END_VAR\n"
+        "END_FUNCTION_BLOCK\n"
+    )
+    s = parse(text)
+    assert s.in_outs == (Variable("io", "INT"),)
+    assert (s.inputs, s.outputs) == ((Variable("i", "INT"),), (Variable("o", "INT"),))
+    assert s.locals == (Variable("t", "INT"),)
+
+
+def test_a_type_with_nested_brackets_ends_at_the_initial_value() -> None:
+    s = parse("FUNCTION_BLOCK A\nVAR x : ARRAY[0..((2))] OF INT := 3; END_VAR\nEND_FUNCTION_BLOCK")
+    assert s.locals == (Variable("x", "ARRAY[0..((2))] OF INT"),)
+
+
+def test_a_return_type_runs_to_the_end_of_the_header() -> None:
+    s = parse("FUNCTION F : ARRAY [0..1] OF INT\nEND_FUNCTION")
+    assert (s.name, s.extends) == ("F", None)
+
+
+def _words(text: str) -> list[str]:
+    return [t.text for t in scan(text)]
+
+
+def test_what_follows_a_comment_is_scanned_right_after_it() -> None:
+    assert _words("(**)F (* a *)G(*(*b*)*)H") == ["F", "G", "H"]
+
+
+def test_a_line_comment_ends_at_the_end_of_its_line() -> None:
+    assert _words("x\na // b c\nd") == ["x", "a", "d"]
+    assert _words("a // b c") == ["a"]  # the last line has no line break
+    assert _words("a //") == ["a"]
+
+
+def test_a_pragma_ends_at_its_own_closing_brace() -> None:
+    assert _words("(* } *){a}b {c} d {e}") == ["b", "d"]
+
+
+def test_an_escape_in_a_string_skips_one_character() -> None:
+    assert _words("'$$' x") == ["'$$'", "x"]
+    assert _words("'a$'b' x") == ["'a$'b'", "x"]

@@ -24,7 +24,8 @@ from __future__ import annotations
 import bisect
 import re
 from dataclasses import dataclass
-from typing import Final
+from itertools import pairwise
+from typing import Final, NamedTuple
 
 from mt4plc.model.source import Position, PouKind, Span, Variable, line_starts
 
@@ -50,6 +51,9 @@ OBJECT_WORDS: Final = (
 )
 
 _WORD = re.compile(r"[A-Za-z0-9_#]+")
+_COMMENT_MARK = re.compile(r"\(\*|\*\)")
+OPENING: Final = frozenset({"(", "["})
+CLOSING: Final = frozenset({")", "]"})
 _SYMBOLS2 = frozenset({":=", "=>", "..", "<=", ">=", "<>", "**"})
 _SPACE = re.compile(r"\s+")
 
@@ -102,16 +106,11 @@ class _Positions:
 def _skip_comment(text: str, index: int, where: _Positions) -> int:
     """The offset after the (nested) comment that starts at ``index``."""
     depth, i = 0, index
-    while i < len(text):
-        pair = text[i : i + 2]
-        if pair == "(*":
-            depth, i = depth + 1, i + 2
-        elif pair == "*)":
-            depth, i = depth - 1, i + 2
-            if depth == 0:
-                return i
-        else:
-            i += 1
+    while mark := _COMMENT_MARK.search(text, i):
+        depth += 1 if mark.group() == "(*" else -1
+        i = mark.end()
+        if depth == 0:
+            return i
     raise FormatError(f"line {where.at(index).line}: comment is not closed")
 
 
@@ -148,7 +147,7 @@ def scan(text: str) -> list[Token]:
             i = len(text) if end < 0 else end
         elif char == "{":
             end = text.find("}", i)
-            if end < 0:
+            if end == -1:
                 raise FormatError(f"line {where.at(i).line}: pragma is not closed")
             i = end + 1
         elif char in "'\"":
@@ -176,8 +175,8 @@ def _declarations(text: str, tokens: list[Token]) -> list[Variable]:
     depth = 0
     for token in [*tokens, None]:
         if token is not None and not (token.text == ";" and depth == 0):
-            depth += token.text in "([" if token.kind == "symbol" else 0
-            depth -= token.text in ")]" if token.kind == "symbol" else 0
+            depth += token.text in OPENING
+            depth -= token.text in CLOSING
             statement.append(token)
             continue
         if statement:
@@ -195,19 +194,18 @@ def _separated(tokens: list[Token], separator: str) -> bool:
 
 def _declaration(text: str, tokens: list[Token]) -> list[Variable]:
     colon = next((i for i, t in enumerate(tokens) if t.kind == "symbol" and t.text == ":"), None)
-    if colon is None or colon == len(tokens) - 1:
+    if colon is None:
         raise FormatError(f"line {tokens[0].start.line}: declaration without a type")
     names = tokens[:colon]
-    at = next((i for i, t in enumerate(names) if t.upper == "AT"), len(names))
-    names = names[:at]
+    names = names[: next((i for i, t in enumerate(names) if t.upper == "AT"), None)]
     if not _separated(names, ","):
         raise FormatError(f"line {tokens[0].start.line}: declaration without a name")
     rest = tokens[colon + 1 :]
     depth, end = 0, len(rest)
     for i, token in enumerate(rest):
-        if token.kind == "symbol" and token.text in "([":
+        if token.text in OPENING:
             depth += 1
-        elif token.kind == "symbol" and token.text in ")]":
+        elif token.text in CLOSING:
             depth -= 1
         elif token.text == ":=" and depth == 0:
             end = i
@@ -229,10 +227,17 @@ class _Block:
     body: Span
 
 
-def _header(tokens: list[Token]) -> tuple[str, str | None, int]:
-    """Name, ``EXTENDS`` base and the index after the header (tokens[0] is the kind keyword)."""
-    keyword, line = tokens[0], tokens[0].start.line
-    end = 1
+class _Header(NamedTuple):
+    name: str
+    extends: str | None
+    end: int  # the index of the first token after the header
+    line: int  # of the kind keyword
+
+
+def _header(tokens: list[Token]) -> _Header:
+    """The name, the ``EXTENDS`` base and the end of the header (tokens[0] is the kind keyword)."""
+    keyword = tokens[0]
+    line, end = keyword.start.line, 1
     while (
         end < len(tokens) and tokens[end].start.line == line and tokens[end].upper not in SECTIONS
     ):
@@ -245,31 +250,26 @@ def _header(tokens: list[Token]) -> tuple[str, str | None, int]:
         raise FormatError(f"line {line}: {keyword.text} without a name")
     name = header[i].text
     rest = header[i + 1 :]
-    if rest and rest[0].text == ":":  # a return type, up to EXTENDS / IMPLEMENTS
-        rest = rest[
-            next(
-                (j for j, t in enumerate(rest) if t.upper in ("EXTENDS", "IMPLEMENTS")), len(rest)
-            ) :
-        ]
-    extends: str | None = None
+    if rest and rest[0].text == ":":  # a return type runs to the end of the header
+        return _Header(name, None, end, line)
     if rest and rest[0].upper == "EXTENDS":
         parts = rest[1:]
         stop = next((j for j, t in enumerate(parts) if t.upper == "IMPLEMENTS"), len(parts))
         dotted = parts[:stop]
         if not _separated(dotted, "."):
             raise FormatError(f"line {line}: EXTENDS without a base name")
-        extends = "".join(t.text for t in dotted)
-        rest = parts[stop:]
+        return _Header(name, "".join(t.text for t in dotted), end, line)
     if rest and rest[0].upper != "IMPLEMENTS":
         raise FormatError(f"line {line}: unexpected {rest[0].text!r} in the header")
-    return name, extends, end
+    return _Header(name, None, end, line)
 
 
 def _block(text: str, tokens: list[Token], end: Position) -> _Block:
     """One header, its sections and its body, which ends at ``end``."""
-    name, extends, i = _header(tokens)
+    header = _header(tokens)
+    i = header.end
     sections: list[tuple[str, list[Variable]]] = []
-    body_start = Position(tokens[0].start.line + 1, 1)
+    body_start = Position(header.line + 1, 1)
     while i < len(tokens) and tokens[i].upper in SECTIONS:
         section, opened = tokens[i].upper, tokens[i]
         i += 1
@@ -283,7 +283,9 @@ def _block(text: str, tokens: list[Token], end: Position) -> _Block:
     for token in tokens[i:]:
         if token.upper in OBJECT_WORDS or token.upper in SECTIONS or token.upper == "END_VAR":
             raise FormatError(f"line {token.start.line}: unexpected {token.text} in the body")
-    return _Block(tokens[0].upper, name, extends, sections, Span(min(body_start, end), end))
+    return _Block(
+        tokens[0].upper, header.name, header.extends, sections, Span(min(body_start, end), end)
+    )
 
 
 def parse(text: str) -> Structure:
@@ -309,7 +311,7 @@ def parse(text: str) -> Structure:
         starts = [i for i, t in enumerate(content) if t.upper in ACCESSORS]
     blocks = [
         _block(text, content[a:b], content[b].start if b < len(content) else last.start)
-        for a, b in zip(starts, [*starts[1:], len(content)], strict=True)
+        for a, b in pairwise([*starts, len(content)])
     ]
     names = {b.name.upper() for b in blocks}
     if len(names) > 1:
