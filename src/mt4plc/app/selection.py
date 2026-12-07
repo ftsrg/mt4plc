@@ -83,7 +83,7 @@ def read_ids(text: str) -> tuple[str, ...]:
     """Mutant ids from a ``--mutants-from`` file: one per line; skips blanks and ``#`` comments."""
     ids = []
     for line in text.splitlines():
-        value = line.split("#", 1)[0].strip()
+        value = line.partition("#")[0].strip()
         if value:
             ids.append(value)
     return tuple(ids)

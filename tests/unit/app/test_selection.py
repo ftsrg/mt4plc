@@ -7,6 +7,7 @@ import pytest
 from mt4plc.app.selection import STATUS_VALUES, Selection, owners_of, read_ids
 from mt4plc.config import Target
 from mt4plc.model import Mutant, MutantStatus, SourceRef, Verdict
+from tests.support import exact
 
 FB_A = Target("FB_A", ("Fn_Shared",), test="TS_A")
 FB_B = Target("FB_B", ("Fn_Shared",), test="TS_B")
@@ -92,3 +93,16 @@ def test_read_ids() -> None:
     text = "m_1\n\n  m_2  # the hang\n# comment only\nm_3\r\n"
     assert read_ids(text) == ("m_1", "m_2", "m_3")
     assert read_ids("") == ()
+
+
+def test_unknown_status_message_lists_the_valid_ones() -> None:
+    message = (
+        "unknown status 'zombie'; valid: never-run, live, dead, compile_error, equivalent, "
+        "excluded, stale"
+    )
+    with pytest.raises(ValueError, match=exact(message)):
+        Selection(statuses=("zombie",))
+
+
+def test_read_ids_stops_a_line_at_its_first_hash() -> None:
+    assert read_ids("m_1 # a # b\nm_2#c#d\n#m_3 # e\n") == ("m_1", "m_2")

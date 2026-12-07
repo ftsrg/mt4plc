@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def windows_text_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Text files opened through ``pathlib`` use the defaults of a Windows machine.
+    r"""Text files opened through ``pathlib`` use the defaults of a Windows machine.
 
     On Windows a text file opened without ``encoding`` uses the ANSI code page (cp1252 here) and
     one opened for writing without ``newline`` turns ``"\n"`` into ``"\r\n"``. Linux (and the WSL

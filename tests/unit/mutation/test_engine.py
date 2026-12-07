@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from mt4plc.model import Position, PouKind, PouSource, SourceRef, Span
 from mt4plc.mutation import OPERATORS, generate, mutant_id, replacements
 
@@ -92,3 +94,18 @@ def test_skip_division_mod_drops_those_replacements() -> None:
 def test_ids_are_unique_within_a_pou() -> None:
     mutants = generate(_source(), ["AOR", "ROR", "LCR"])
     assert len({m.id for m in mutants}) == len(mutants)
+
+
+def test_skipping_division_and_mod_keeps_the_replacements_listed_after_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The skip is per replacement: a '/' or MOD in the middle of a table does not end the list."""
+    monkeypatch.setattr(
+        "mt4plc.mutation.engine.replacements",
+        lambda operator, text: ("/", "+", "MOD", "-") if text == "*" else (),
+    )
+    text = "FUNCTION_BLOCK FB_A" + chr(10) * 2 + "a := b * c;" + chr(10) * 3
+    kept = generate(_source(text), ["AOR"], skip_division_mod=True)
+    assert [m.replacement for m in kept] == ["+", "-"]
+    everything = generate(_source(text), ["AOR"], skip_division_mod=False)
+    assert [m.replacement for m in everything] == ["/", "+", "MOD", "-"]

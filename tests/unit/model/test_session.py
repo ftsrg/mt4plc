@@ -434,8 +434,9 @@ def test_with_exclusion() -> None:
     session = session.with_exclusion("m_2", Exclusion("hangs", "user"))
     assert session.mutants[0].excluded is None
     assert session.mutants[1].excluded == Exclusion("hangs", "user")
-    with pytest.raises(KeyError):
+    with pytest.raises(KeyError) as error:
         session.with_exclusion("m_9", Exclusion("x"))
+    assert error.value.args == ("m_9",)  # the unknown id, so the caller can name it
 
 
 def test_with_plan_adds_then_replaces_by_id() -> None:

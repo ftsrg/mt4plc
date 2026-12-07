@@ -89,10 +89,13 @@ def test_plan_cases_target_and_rows() -> None:
 
 
 def test_plan_needs_rows_of_one_fb() -> None:
-    with pytest.raises(PlanFormatError, match="at least one row"):
+    with pytest.raises(PlanFormatError, match=r"^a test plan needs at least one row$"):
         TestPlan(())
-    with pytest.raises(PlanFormatError, match="one FB"):
-        TestPlan(read_csv("t,s,i,FB_A.x,1\nt,s,i,FB_B.x,1\n"))
+    # The message lists the FB names as the plan compares them: upper-cased.
+    with pytest.raises(
+        PlanFormatError, match=r"^a test plan covers one FB; found \['FB_A', 'FB_B'\]$"
+    ):
+        TestPlan(read_csv("t,s,i,FB_A.x,1\nt,s,i,fb_b.x,1\n"))
     # FB names are case-insensitive.
     assert TestPlan(read_csv("t,s,i,FB_A.x,1\nt,s,i,fb_a.y,1\n")).target == "FB_A"
 
@@ -146,7 +149,8 @@ def test_parse_origin(text: str, origin: dict[str, str]) -> None:
     ],
 )
 def test_parse_origin_errors(text: str, message: str) -> None:
-    with pytest.raises(PlanFormatError, match=message):
+    # The start of the message states the rule; the usage hint after it may change (TODO Q11).
+    with pytest.raises(PlanFormatError, match=f"^{message}"):
         parse_origin(text)
 
 

@@ -54,7 +54,7 @@ def _with(key: str, value: object) -> dict[str, Any]:
         (_with("plan_id", 1), r"manifest\.plan_id: expected a string"),
         (_with("renderer", None), r"manifest\.renderer: expected a string"),
         (_with("test_fb", []), r"manifest\.test_fb: expected a string"),
-        (_with("cases", []), r"manifest\.cases: expected an object"),
+        (_with("cases", []), r"^manifest\.cases: expected an object$"),
         (_with("cases", {"test1": "x"}), r"manifest\.cases\.test1: expected a list of strings"),
         (_with("files", [1]), r"manifest\.files: expected a list of strings"),
         (_with("semantics", {"a": 1}), r"manifest\.semantics: expected an object of strings"),

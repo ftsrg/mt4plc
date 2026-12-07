@@ -48,7 +48,12 @@ class CounitRenderer:
 
 class CodesysRunner:
     def check(
-        self, target: Target, tests: TestRef, project: Project, *, baseline: bool = True
+        self,
+        target: Target,
+        tests: TestRef,
+        project: Project,
+        *,
+        baseline: bool = True,  # pragma: no mutate - a stub that only raises; default is unused
     ) -> CheckRecord:
         raise NotImplementedError("the codesys runner arrives in phase 4")
 

@@ -200,3 +200,13 @@ def test_score_percent_has_one_decimal() -> None:
     ]
     text = report_to_text(build_report("fake", ScoreMode.CURRENT, entries, []))
     assert "project: 3 mutants, 66.7 % |" in text
+
+
+def test_report_text_lists_every_test_and_plan_case_of_a_kill() -> None:
+    killed = Verdict(S.DEAD, run_id="r0001", killing_tests=("TS_A.T1", "TS_B.T2"))
+    entry = MutantEntry(SHARED, killed, ("FB_A",), ("sha256:ab#c1", "sha256:ab#c2"))
+    text = report_to_text(build_report("fake", ScoreMode.CURRENT, [entry], []))
+    assert text.endswith(
+        "  m_00000001 Fn_S:3:7 AOR * -> +: dead killed by TS_A.T1, TS_B.T2"
+        " (plan cases sha256:ab#c1, sha256:ab#c2)\n"
+    )

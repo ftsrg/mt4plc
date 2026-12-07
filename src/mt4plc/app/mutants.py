@@ -150,7 +150,7 @@ def exclude(config_path: Path, services: Services, *, mutant_id: str, reason: st
     session = ws.load_session()
     if session.mutant(mutant_id) is None:
         raise UsageError(f"no mutant {mutant_id} in the session")
-    session = session.with_exclusion(mutant_id, Exclusion(reason=reason.strip(), by="user"))
+    session = session.with_exclusion(mutant_id, Exclusion(reason=reason.strip()))  # by: the user
     ws.save_session(session)
     excluded = session.mutant(mutant_id)
     assert excluded is not None

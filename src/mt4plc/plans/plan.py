@@ -141,4 +141,4 @@ def merge(first: TestPlan, second: TestPlan) -> TestPlan:
         if row not in seen:
             seen.add(row)
             rows.append(row)
-    return TestPlan(tuple(rows), origin={"source": "human"})
+    return TestPlan(tuple(rows))  # the origin is TestPlan's default, "human" (open question 11)

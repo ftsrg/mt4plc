@@ -191,7 +191,10 @@ class PlatformRegistry(Mapping[str, Platform]):
 
     def __getitem__(self, name: str) -> Platform:
         if name not in self._loaded:
-            module, _, attribute = self._locations[name].partition(":")
+            location = self._locations[name]
+            module, _, attribute = location.partition(
+                ":"
+            )  # pragma: no mutate - one colon: same as rpartition
             platform = getattr(importlib.import_module(module), attribute)
             if not isinstance(platform, Platform) or platform.name != name:
                 raise TypeError(f"{self._locations[name]} is not the {name!r} platform")
