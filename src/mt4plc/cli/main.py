@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, TextIO
 from mt4plc import app
 from mt4plc.app.events import LOG, MUTANT_RESULT, STAGE_FINISHED, STAGE_STARTED, Event
 from mt4plc.app.selection import STATUS_VALUES, Selection, read_ids
+from mt4plc.app.verify import DEFAULT_NUSMV_TIMEOUT_S, MUTANT_CHOICES
 from mt4plc.errors import EXIT_OK, EXIT_TOOL, EXIT_USAGE, Mt4plcError, UsageError
 from mt4plc.report import ScoreMode, report_to_json, report_to_text
 
@@ -209,7 +210,28 @@ def do_run(args: argparse.Namespace, services: app.Services) -> tuple[object, st
 
 
 def do_verify(args: argparse.Namespace, services: app.Services) -> tuple[object, str]:
-    raise UsageError("verify plcverif is not available yet (PLCverif arrives in phase 5)")
+    outcome = app.verify_plcverif(
+        _config(args),
+        services,
+        mutants=args.mutants,
+        nusmv_timeout_s=args.nusmv_timeout,
+        emit_plan=args.emit_plan,
+    )
+    if outcome.analysis_id is None:
+        text = f"no mutant matches --mutants {args.mutants}; nothing analysed\n"
+        return outcome.to_json(), text
+    counts = ", ".join(
+        f"{n} {name}" for name, n in outcome.counts.items() if name != "inconclusive"
+    )
+    text = (
+        f"plcverif analysis {outcome.analysis_id} (NuSMV timeout {outcome.nusmv_timeout_s} s): "
+        f"{len(outcome.results)} mutants: {counts}\n"
+    )
+    for plan in outcome.plans:
+        where = plan.path if plan.path is not None else "not written (use --emit-plan)"
+        text += f"plan {plan.id} for {plan.target}: {plan.cases} cases, {where}\n"
+    text += f"details: {outcome.workdir}\n"
+    return outcome.to_json(), text
 
 
 def do_report(args: argparse.Namespace, services: app.Services) -> tuple[object, str]:
@@ -296,12 +318,27 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--timeout", type=float, metavar="SECONDS")
     p.set_defaults(handler=do_run)
 
-    verify = commands.add_parser("verify", help="equivalence checking (phase 5)")
+    verify = commands.add_parser("verify", help="equivalence checking")
     sub = verify.add_subparsers(dest="action", required=True, metavar="TOOL")
-    p = sub.add_parser("plcverif", parents=[common], help="PLCverif equivalence check (phase 5)")
-    p.add_argument("--mutants", default="live")
-    p.add_argument("--nusmv-timeout", type=float, default=60.0)
-    p.add_argument("--emit-plan", action="store_true")
+    p = sub.add_parser("plcverif", parents=[common], help="PLCverif equivalence check")
+    p.add_argument(
+        "--mutants",
+        default="live",
+        choices=MUTANT_CHOICES,
+        help="the mutants to analyse, by status, or all (default: %(default)s)",
+    )
+    p.add_argument(
+        "--nusmv-timeout",
+        type=int,
+        default=DEFAULT_NUSMV_TIMEOUT_S,
+        metavar="SECONDS",
+        help="NuSMV timeout per mutant (default: %(default)s)",
+    )
+    p.add_argument(
+        "--emit-plan",
+        action="store_true",
+        help="write the counterexamples as a test plan per target and record it",
+    )
     p.set_defaults(handler=do_verify)
 
     p = commands.add_parser("report", parents=[common], help="scores and mutant verdicts")
