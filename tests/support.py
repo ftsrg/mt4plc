@@ -1,0 +1,126 @@
+"""Sample fake projects and helpers shared by the end-to-end and contract tests.
+
+Expected values below are worked out by hand from the fake platform's rules
+(tests/platforms/fake.py) and the provisional operator tables (mt4plc/mutation/operators.py):
+
+conveyor.st (CRLF line endings; two POUs in one file)
+  line 10  ``Running := Start AND Speed > 0;``   AND -> OR, XOR (LCR); > -> >=, <= (ROR)  = 4
+  line 11  ``Level := Fn_Scale(Speed) + 1; (* fake: no-compile *)``  + -> -, *, /, MOD (AOR)
+           = 4, or 2 with skip_division_mod (default), all compile_error
+  line 18  ``Fn_Scale := X * 2;``                 * -> +, -, /, MOD (AOR) = 4, or 2 with skip
+pump.st (LF; FB_Pump plus both test FBs)
+  line 8   ``On := Fn_Scale(Demand) >= 10;``     >= -> >, < (ROR) = 2
+  line 9   ``Spare := Demand - 1;``              - -> +, *, /, MOD (AOR) = 4, or 2 with skip
+
+Kills: TS_Conveyor.Test_Run checks Running (line 10). TS_Pump.Test_On checks On (line 8);
+TS_Pump.Test_Scale checks Fn_Scale (lines 11 and 18 mention it, but TS_Pump only evaluates
+FB_Pump and Fn_Scale mutants, so it kills line 18 only).
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+CONVEYOR_ST = "\r\n".join(
+    [
+        "FUNCTION_BLOCK FB_Conveyor",
+        "VAR_INPUT",
+        "    Start : BOOL;",
+        "    Speed : INT;",
+        "END_VAR",
+        "VAR_OUTPUT",
+        "    Running : BOOL;",
+        "    Level : INT;",
+        "END_VAR",
+        "Running := Start AND Speed > 0;",
+        "Level := Fn_Scale(Speed) + 1; (* fake: no-compile *)",
+        "END_FUNCTION_BLOCK",
+        "",
+        "FUNCTION Fn_Scale : INT",
+        "VAR_INPUT",
+        "    X : INT;",
+        "END_VAR",
+        "Fn_Scale := X * 2;",
+        "END_FUNCTION",
+        "",
+    ]
+)
+
+PUMP_ST = "\n".join(
+    [
+        "FUNCTION_BLOCK FB_Pump",
+        "VAR_INPUT",
+        "    Demand : INT;",
+        "END_VAR",
+        "VAR_OUTPUT",
+        "    On : BOOL;",
+        "END_VAR",
+        "On := Fn_Scale(Demand) >= 10;",
+        "Spare := Demand - 1;",
+        "END_FUNCTION_BLOCK",
+        "",
+        "FUNCTION_BLOCK TS_Conveyor",
+        "TEST Test_Run CHECKS Running;",
+        "END_FUNCTION_BLOCK",
+        "",
+        "FUNCTION_BLOCK TS_Pump",
+        "TEST Test_On CHECKS On;",
+        "TEST Test_Scale CHECKS Fn_Scale;",
+        "END_FUNCTION_BLOCK",
+        "",
+    ]
+)
+
+TWO_TARGETS_TOML = """\
+[project]
+platform = "fake"
+path = "src"
+
+[[target]]
+fb = "FB_Conveyor"
+mutate_helpers = ["Fn_Scale"]
+test = "TS_Conveyor"
+
+[[target]]
+fb = "FB_Pump"
+mutate_helpers = ["Fn_Scale"]
+test = "TS_Pump"
+"""
+
+PLAN_TOML = """\
+[project]
+platform = "fake"
+path = "src"
+
+[[target]]
+fb = "FB_Conveyor"
+mutate_helpers = ["Fn_Scale"]
+plan = "plans/conveyor.csv"
+"""
+
+# Plan cases: test1 checks Running (line 10), test2 checks Level (line 11).
+PLAN_CSV = """\
+test1,state1,i,FB_Conveyor.Start,TRUE
+test1,state1,i,FB_Conveyor.Speed,5
+test1,state1,o,FB_Conveyor.Running,TRUE
+test2,state1,i,FB_Conveyor.Start,FALSE
+test2,state1,i,FB_Conveyor.Speed,3
+test2,state1,o,FB_Conveyor.Level,7
+"""
+
+
+def write_project(root: Path, config: str = TWO_TARGETS_TOML, *, plan: bool = False) -> Path:
+    """Write the sample fake project under ``root``; returns the config path."""
+    src = root / "src"
+    src.mkdir(parents=True, exist_ok=True)
+    (src / "conveyor.st").write_bytes(CONVEYOR_ST.encode("utf-8"))
+    (src / "pump.st").write_bytes(PUMP_ST.encode("utf-8"))
+    if plan:
+        (root / "plans").mkdir(exist_ok=True)
+        (root / "plans" / "conveyor.csv").write_text(PLAN_CSV, encoding="utf-8", newline="\n")
+    config_path = root / "mt4plc.toml"
+    config_path.write_text(config, encoding="utf-8", newline="\n")
+    return config_path
