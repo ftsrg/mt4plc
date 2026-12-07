@@ -27,10 +27,9 @@ Phase 2 (done on branch `phase-2-core`, see `docs/phase-reports/phase-2.md`):
       the contract tests run on R6's CRLF files.
 
 Phase 2 follow-ups (open; each needs the author):
-- [ ] **CODESYS 4 property layout** (provisional): R6 has only `PROPERTY_GET IsOpen : BOOL` ...
-      `END_PROPERTY`. The reader also accepts `PROPERTY_GET` ... `PROPERTY_SET` ... `END_PROPERTY` in one
-      file (a guess) and refuses a plain `PROPERTY` header. Recommendation: the author saves one property
-      with GET and SET in CODESYS 4 so a fixture can confirm the layout.
+- [ ] **Interfaces added in phase 2** (checkpoint 2: not reviewed yet): `Project.children`,
+      `Platform.validate_target`, `PouInterface.locals`, `Mutant.file_hash`, `analysis.find_candidates`,
+      `OPERATOR_TEXTS`, `expected.toml` schema `mt4plc.expected/1` (phase 2 report, Interfaces changed).
 - [ ] **Object suffixes in the source hash**: an object saved with a suffix not seen in R1–R6 (a GVL,
       DUT or interface as something other than `*.st` / `*.alias`) would not be hashed. Phase 4 lists
       the suffixes CODESYS 4 writes for GVLs, DUTs and interfaces.
@@ -101,6 +100,19 @@ Later:
       at init); conversion time on large projects (SEQUENCE_8 > 3600 s).
 
 ## Decided
+- 2026-12-07 (checkpoint 2): the mutant counts per operator and their explained differences against the
+  campaign are fine; all 10 spot-checked mutants (`mutants list --with-source`, R1-R6) look right. Reviewed
+  and accepted: the two reader behaviour changes from the triage, the tests changed by the review fixes,
+  the phase 2 gate changes (incl. scanner-loop timeouts counted as detected), `platforms/codesys`
+  importing `mt4plc.textfile`, the four review fixes. The phase 2 interfaces are still to be reviewed
+  (Open above).
+- 2026-12-07 (checkpoint 2): **CODESYS 4 property layout confirmed** by the author: GET and SET are written
+  into one `.prop.st` file as `PROPERTY_GET` ... `PROPERTY_SET` ... `END_PROPERTY`, as the reader
+  assumes. No GET+SET fixture will be added.
+- 2026-12-07 (checkpoint 2): CODESYS batches approved: phase 3's c4-cli builds of R2-R5 with their
+  rendered CoUnit suites; phase 4's acceptance runs (`check` on R1, R3, R6; R4 compile-error
+  classification; `run` on R1, R3, R6; R6 single-target and single-mutant rechecks). One at a time under
+  the lock.
 - 2026-12-07 (author, phase 2 review): **the grammar is fixed** although the plan says "keep the
   grammar": pragmas are `{...}` only (also over several lines), the words TITLE, VERSION, FAMILY,
   AUTHOR, NAME, NON_RETAIN, UNLINKED no longer hide the rest of a line, `=>` is a token, strings
