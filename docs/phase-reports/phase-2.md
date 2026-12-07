@@ -256,8 +256,9 @@ and ANTLR sync passed. Mutation: config, model, analysis, mutation, plans, app a
 (killed 375 / 1221 / 55 (+2 timeout) / 135 / 209 / 1503 / 185). `platforms` passed the 85 % gate at
 93.09 % (killed 891, timeout 11, **survived 67**); all 67 survivors were in `platforms/codesys`
 (`project.py` 25, `source.py` 42). None were in the other packages. The gate had passed, but every
-survivor was triaged anyway. Result: **67 survivors, 0 pragmas, 0 new exclusions**: 40 killed by new
-tests, 27 removed by simplifying the code (all of the code is new in phase 2, none is copied).
+survivor was triaged anyway. Result: **67 survivors, 0 pragmas, 0 new exclusions**: each was killed by
+a new test or its code was simplified, as the two lists below say (the code is all new in phase 2,
+none is copied).
 Each expected value is hand-derived from the layout in `source.py`'s docstring or the plan.
 
 ### Killed by a new test (`tests/unit/platforms/codesys/test_source.py`, `test_project.py`)
