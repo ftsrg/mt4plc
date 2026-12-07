@@ -13,6 +13,8 @@
 # slow. It is synced by a local fetch. mutmut's cache (mutants/) and the venv are kept between
 # runs, so unchanged mutants are not rerun.
 set -euo pipefail
+# `wsl -- bash script` is not a login shell: add uv's default install folders to PATH.
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
 GIT_DIR_WIN="$1"
 BRANCH="$2"
