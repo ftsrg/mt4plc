@@ -16,6 +16,11 @@ Layout (as found in the reference projects R1-R6, plan §5.0)::
   is the file name (checked against the header when read). Names resolve case-insensitively.
 * The children of a POU are the ``*.meth.st`` and ``*.prop.st`` files in its ``<file>^`` folder,
   sorted by file name. A child's ``SourceRef`` has the POU's name and the child's name.
+* Every other file in a ``^`` folder (an ACTION ``*.act.st``, a POU file nested there, ...) is
+  skipped on purpose, without an error: it is neither a POU nor a child, so it is not read or
+  mutated, and its changes do not make the POU's verdicts stale (it is in the source hash, so
+  ``check`` goes stale). Author decision 2026-12-07: phase 4 reads and mutates ACTIONs together
+  with the harness (TODO.md, Phase 4).
 * ``SourceRef.file`` is the path relative to the application folder, with ``/``.
 * Texts are the files' UTF-8 text as stored: CRLF line endings are kept, so a mutated text written
   back is byte-exact outside the mutation.
