@@ -1,0 +1,18 @@
+# R5_dec_to_hex: campaign reference project (plan §5.0). Format: plan §3.1.
+# Target and mutation settings: the campaign run's (expected.toml [project]).
+[project]
+platform = "codesys"
+path     = "HUMAN_DEC_TO_HEX_simple.fbsdev"
+
+[[target]]
+fb             = "DEC_TO_HEX"
+mutate_helpers = []
+test           = "DEC_TO_HEX_Tests"
+
+[mutation]
+operators = ["AOR", "ROR", "LCR"]
+skip_division_mod = true
+
+[codesys]
+gateway = "Gateway-1"   # provisional: the values from the plan §3.1 example, as in R6
+device  = "0001"

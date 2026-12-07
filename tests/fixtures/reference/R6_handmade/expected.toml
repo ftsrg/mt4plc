@@ -4,8 +4,9 @@
 # - file: path relative to the application directory `R6_handmade.fbsdev/Application.iecapp^/`.
 # - child: METHOD or PROPERTY name for sources under a `^` container; absent for a POU body.
 #   accessor: "GET" / "SET" for property accessors. (provisional naming, see the phase report)
-# - line, col: 1-based, absolute in that file. col counts characters; the files use LF and spaces
-#   only (no tabs), so a character column is also a byte column within the line.
+# - line, col: 1-based, absolute in that file. col counts characters; the files use CRLF line
+#   endings (the CR is not a column) and spaces only (no tabs), so a character column is also a
+#   byte column within the line.
 # - original / replacement: token texts; replacement "" means the token is removed (unary NOT).
 # - label: a local name for cross-reference in this file and the phase report. It is NOT the mutant
 #   id; ids are deterministic hashes computed by the tool (plan §3.5).
@@ -29,30 +30,64 @@
 #   PROVISIONAL: the old tool only mutated top-level POU bodies (parent_object_name is None);
 #   mutating METHODs and PROPERTY accessors is what plan §5.0 asks R6 to cover.
 
-schema = "mt4plc.expected.r6/1"   # provisional
+schema = "mt4plc.expected/1"     # documented in ../EXPECTED.md
 
-[counts]
-skip_division_mod_true  = 29     # the default (mt4plc.toml)
-skip_division_mod_false = 33     # +4 AOR: replacements '/' and 'MOD' at V-AOR-18 and V-AOR-20
+[source]
+kind = "hand"                    # worked out by hand (phase 0, docs/phase-reports/phase-0-r6.md)
 
-[counts.by_pou]                  # skip_division_mod = true
-FB_Valve  = 17                   # body 9, METHOD Open 6, PROPERTY IsOpen (GET) 2
-Fn_Clamp  = 8
-FB_Pump   = 4
-Fn_Unused = 0                    # not listed in any mutate_helpers (it would have 9 if listed)
-TS_Valve  = 0                    # test FBs are never mutated
-TS_Pump   = 0
-PLC_PRG   = 0
+[project]
+fixture = "R6_handmade"
+path = "R6_handmade.fbsdev"
+operators = ["AOR", "ROR", "LCR"]
+skip_division_mod = true         # the default (mt4plc.toml)
 
-[counts.by_operator]             # skip_division_mod = true
-AOR = 4
-ROR = 16
-LCR = 9
+[[project.target]]
+fb = "FB_Valve"
+test = "TS_Valve"
+mutate_helpers = ["Fn_Clamp"]
 
-[counts.by_status]               # one run over both targets, skip_division_mod = true
+[[project.target]]
+fb = "FB_Pump"
+test = "TS_Pump"
+mutate_helpers = ["Fn_Clamp"]
+
+[counts]                         # one run over both targets, skip_division_mod = true
+total         = 29
 dead          = 22
 live          = 6                # 3 of them equivalent (C2, C6, C7)
 compile_error = 1                # B9
+excluded      = 0                # no exclusions are configured
+
+[counts.by_operator.AOR]
+total = 4
+[counts.by_operator.ROR]
+total = 16
+[counts.by_operator.LCR]
+total = 9
+
+[counts.by_pou.FB_Valve]
+total = 17                       # body 9, METHOD Open 6, PROPERTY IsOpen (GET) 2
+[counts.by_pou.Fn_Clamp]
+total = 8
+[counts.by_pou.FB_Pump]
+total = 4
+[counts.by_pou.Fn_Unused]
+total = 0                        # not listed in any mutate_helpers (it would have 9 if listed)
+[counts.by_pou.TS_Valve]
+total = 0                        # test FBs are never mutated
+[counts.by_pou.TS_Pump]
+total = 0
+[counts.by_pou.PLC_PRG]
+total = 0
+
+[variants.skip_division_mod_false]
+skip_division_mod = false
+
+[variants.skip_division_mod_false.counts]
+total = 33                       # +4 AOR: replacements '/' and 'MOD' at V-AOR-18 and V-AOR-20
+
+[variants.skip_division_mod_false.counts.by_operator.AOR]
+total = 8                        # 4 + B2-div, B2-mod, B8-div, B8-mod
 
 # ---------------------------------------------------------------------------------------------
 # FB_Valve body: FB_Valve.fb.st
@@ -191,7 +226,7 @@ killed_by = []
 note = "Deliberate TIME-operand AOR (like R4). Verified with c4-cli: 'Build complete -- 3 errors', first diagnostic \"Cannot convert type 'UDINT' to type 'TIME'\" at FB_Valve.fb.st (20, 0, length: 6)."
 
 # Only with skip_division_mod = false. Not part of the default run.
-[[mutant]]
+[[variants.skip_division_mod_false.mutant]]
 label = "B2-div"
 pou = "FB_Valve"
 file = "FB_Valve.fb.st"
@@ -200,11 +235,10 @@ col = 16
 operator = "AOR"
 original = "-"
 replacement = "/"
-only_without_skip_division_mod = true
 status = "not_predicted"
 note = "Test_Disabled divides by Position = 0: a runtime division by zero on the PLC. The resulting run-level behaviour is not predicted here."
 
-[[mutant]]
+[[variants.skip_division_mod_false.mutant]]
 label = "B2-mod"
 pou = "FB_Valve"
 file = "FB_Valve.fb.st"
@@ -213,11 +247,10 @@ col = 16
 operator = "AOR"
 original = "-"
 replacement = "MOD"
-only_without_skip_division_mod = true
 status = "not_predicted"
 note = "Test_Disabled computes 30 MOD 0 (runtime division by zero). InRange (50 MOD 50 = 0) and OverRange (150 MOD 100 = 50) would not kill it."
 
-[[mutant]]
+[[variants.skip_division_mod_false.mutant]]
 label = "B8-div"
 pou = "FB_Valve"
 file = "FB_Valve.fb.st"
@@ -226,11 +259,10 @@ col = 16
 operator = "AOR"
 original = "+"
 replacement = "/"
-only_without_skip_division_mod = true
 status = "compile_error"
 note = "Verified with c4-cli: 3 errors, same diagnostics as B9."
 
-[[mutant]]
+[[variants.skip_division_mod_false.mutant]]
 label = "B8-mod"
 pou = "FB_Valve"
 file = "FB_Valve.fb.st"
@@ -239,7 +271,6 @@ col = 16
 operator = "AOR"
 original = "+"
 replacement = "MOD"
-only_without_skip_division_mod = true
 status = "compile_error"
 note = "Verified with c4-cli: 3 errors, same diagnostics as B9 (third one at (20, 19, length: 6))."
 

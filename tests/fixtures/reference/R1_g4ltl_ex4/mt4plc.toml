@@ -1,0 +1,18 @@
+# R1_g4ltl_ex4: campaign reference project (plan §5.0). Format: plan §3.1.
+# Target and mutation settings: the campaign run's (expected.toml [project]).
+[project]
+platform = "codesys"
+path     = "G4LTL_Example_IndustrialAutomation_Example4_simple.fbsdev"
+
+[[target]]
+fb             = "G4LTL_Example_IndustrialAutomation_Example4"
+mutate_helpers = []
+test           = "G4LTL_Example_IndustrialAutomation_Example4_Tests"
+
+[mutation]
+operators = ["AOR", "ROR", "LCR"]
+skip_division_mod = true
+
+[codesys]
+gateway = "Gateway-1"   # provisional: the values from the plan §3.1 example, as in R6
+device  = "0001"
