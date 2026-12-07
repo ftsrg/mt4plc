@@ -408,7 +408,8 @@ def render(db: sqlite3.Connection, campaign: Path, fixture: str, cfg: dict) -> s
             path = files[m["pou"].upper()]
             col, spelling, _ = locate(path, m)
             L2 = ["", f"[[variants.{name}.mutant]]", f"campaign_uuid = {q(vuuid)}"]
-            L2 += [f"same_as = {q(own.get(key(m), ''))}", f"pou = {q(m['pou'])}", f"line = {m['line']}"]
+            L2 += [f"same_as = {q(own.get(key(m), ''))}", f"pou = {q(m['pou'])}"]
+            L2 += [f"file = {q(path.relative_to(app).as_posix())}", f"line = {m['line']}"]
             L2 += [f"col = {col}", f"operator = {q(m['operator'])}", f"original = {q(spelling)}"]
             L2 += [f"replacement = {q(m['replacement'])}", f"status = {q(m['status'])}"]
             listed.append(((m["line"], col, OPERATORS.index(m["operator"]), m["replacement"]), L2))

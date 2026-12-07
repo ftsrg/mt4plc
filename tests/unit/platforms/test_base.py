@@ -101,15 +101,11 @@ def test_require_check() -> None:
 
 
 def test_codesys_parts_arrive_in_later_phases() -> None:
-    """Each stub names the phase that implements it (plan §5: reader 2, renderer 3, runner 4)."""
+    """Each stub names the phase that implements it (plan §5: renderer 3, runner 4)."""
     project = FakeProject({"a.st": "FUNCTION_BLOCK A\nEND_FUNCTION_BLOCK\n"})
     target = Target("A", test="TS_A")
     plan = TestPlan((PlanRow("c1", "s1", "i", "A.x", "1"),))
     calls: list[tuple[Callable[[], object], str]] = [
-        (
-            lambda: CODESYS.open_project(Path("x"), CodesysSettings("Gateway-1", "0001")),
-            "the codesys project reader arrives in phase 2",
-        ),
         (
             lambda: CODESYS.renderer.render(plan, target, project),
             "the CoUnit renderer arrives in phase 3",

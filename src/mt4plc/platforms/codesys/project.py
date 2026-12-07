@@ -1,0 +1,242 @@
+"""Reading a CODESYS 4 project (``<name>.fbsdev`` folder) through the ``Project`` protocol.
+
+Layout (as found in the reference projects R1-R6, plan §5.0)::
+
+    <name>.fbsdev/
+      Application.iecapp                 the application object
+      Application.iecapp^/               its contents: one object per file
+        FB_Valve.fb.st                   FUNCTION_BLOCK   (*.fn.st FUNCTION, *.prg.st PROGRAM)
+        FB_Valve.fb.st^/Open.meth.st     a METHOD of FB_Valve
+        FB_Valve.fb.st^/IsOpen.prop.st   a PROPERTY of FB_Valve
+        INCLUDE/FLOOR.fn.st              folders are allowed
+        Libraries.json, *.alias, ...     other objects and settings
+      Devices/, ProjectInfo.json
+
+* POUs are the ``*.fb.st``, ``*.fn.st`` and ``*.prg.st`` files outside a ``^`` folder; their name
+  is the file name (checked against the header when read). Names resolve case-insensitively.
+* The children of a POU are the ``*.meth.st`` and ``*.prop.st`` files in its ``<file>^`` folder,
+  sorted by file name. A child's ``SourceRef`` has the POU's name and the child's name.
+* ``SourceRef.file`` is the path relative to the application folder, with ``/``.
+* Texts are the files' UTF-8 text as stored: CRLF line endings are kept, so a mutated text written
+  back is byte-exact outside the mutation.
+* The source hash covers every file of the project except caches and build output: folders whose
+  name starts with ``.`` (``.library-cache``, ``.compileContexts``, ``.bootapp``, ...) and the
+  ``*.opt`` / ``*.precompilecache`` / ``*.compileinfo`` / ``*.bootinfo*`` files (provisional, see
+  TODO.md "CODESYS source hash").
+* The working copy copies the project without build output (``.bootapp``, ``.intermediate``,
+  ``.compileContexts``) and the files above.
+
+The project is read once, when it is opened: later reads see that snapshot.
+"""
+
+from __future__ import annotations
+
+import errno
+import hashlib
+import os
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Final
+
+from mt4plc.errors import ConfigError
+from mt4plc.model import PouInterface, PouKind, PouSource, SourceRef
+from mt4plc.platforms.base import AmbiguousName, UnknownName
+from mt4plc.platforms.codesys.source import FormatError, Structure, parse
+
+if TYPE_CHECKING:
+    from mt4plc.config.schema import Target
+    from mt4plc.platforms.base import PlatformSettings, Project
+
+POU_SUFFIXES: Final = {
+    ".fb.st": PouKind.FUNCTION_BLOCK,
+    ".fn.st": PouKind.FUNCTION,
+    ".prg.st": PouKind.PROGRAM,
+}
+CHILD_SUFFIXES: Final = {".meth.st": PouKind.METHOD, ".prop.st": PouKind.PROPERTY}
+APP_SUFFIX: Final = ".iecapp^"
+# Never hashed and never copied: user options and compiler caches.
+CACHE_SUFFIXES: Final = (".opt", ".precompilecache", ".compileinfo", ".bootinfo", ".bootinfo_guids")
+# Not copied into a working copy: build output.
+BUILD_DIRS: Final = frozenset({".bootapp", ".intermediate", ".compileContexts"})
+
+
+def _suffix(name: str, suffixes: dict[str, PouKind]) -> str | None:
+    lowered = name.lower()
+    return next((s for s in suffixes if lowered.endswith(s) and len(name) > len(s)), None)
+
+
+def _hashed_files(root: Path) -> dict[str, bytes]:
+    """Every file under ``root`` that the source hash covers, by its ``/`` path."""
+    files: dict[str, bytes] = {}
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for name in sorted(names):
+            if name.lower().endswith(CACHE_SUFFIXES):
+                continue
+            path = Path(folder) / name
+            files[path.relative_to(root).as_posix()] = path.read_bytes()
+    return files
+
+
+@dataclass(frozen=True)
+class _Pou:
+    ref: SourceRef
+    kind: PouKind
+
+
+@dataclass
+class CodesysProject:
+    """A CODESYS 4 project as read when it was opened (see the module docstring)."""
+
+    root: Path
+    settings: PlatformSettings
+    files: dict[str, bytes]  # every hashed file, by its path relative to ``root``
+    app: str  # the application folder, relative to ``root``
+    pous: tuple[_Pou, ...]
+    children_of: dict[SourceRef, tuple[_Pou, ...]]
+    _parsed: dict[str, Structure] = field(default_factory=dict)
+
+    # ------------------------------------------------------------------ Project protocol
+    def resolve(self, name: str) -> SourceRef:
+        found = [p.ref for p in self.pous if p.ref.pou.upper() == name.upper()]
+        if not found:
+            raise UnknownName(name)
+        if len(found) > 1:
+            raise AmbiguousName(f"{name}: {', '.join(r.file for r in found)}")
+        return found[0]
+
+    def read(self, ref: SourceRef) -> PouSource:
+        pou = self._find(ref)
+        text, structure = self._structure(pou)
+        return PouSource(ref, pou.kind, text, structure.extent, structure.body)
+
+    def children(self, ref: SourceRef) -> tuple[SourceRef, ...]:
+        pou = self._find(ref)
+        return tuple(c.ref for c in self.children_of.get(pou.ref, ()))
+
+    def interface(self, ref: SourceRef) -> PouInterface:
+        pou = self._find(ref)
+        _, s = self._structure(pou)
+        return PouInterface(ref, pou.kind, s.inputs, s.outputs, s.in_outs, s.extends, s.locals)
+
+    def working_copy(self, dest: Path) -> CodesysProject:
+        source, target = self.root.resolve(), dest.resolve()
+        if target == source or source in target.parents:
+            raise ValueError(f"the working copy {dest} must be outside the project {self.root}")
+
+        def ignore(folder: str, names: list[str]) -> set[str]:
+            return {
+                n
+                for n in names
+                if n in BUILD_DIRS
+                or (n.lower().endswith(CACHE_SUFFIXES) and (Path(folder) / n).is_file())
+            }
+
+        shutil.copytree(_long(self.root), _long(dest), ignore=ignore)
+        return open_project(dest, self.settings)
+
+    def source_hash(self) -> str:
+        digest = hashlib.sha256()
+        for path in sorted(self.files):
+            data = self.files[path]
+            digest.update(f"{path}\0{len(data)}\0".encode())
+            digest.update(data)
+        return "sha256:" + digest.hexdigest()
+
+    # ------------------------------------------------------------------ helpers
+    def _find(self, ref: SourceRef) -> _Pou:
+        for pou in self.pous:
+            if pou.ref == ref:
+                return pou
+            for child in self.children_of.get(pou.ref, ()):
+                if child.ref == ref:
+                    return child
+        raise UnknownName(f"{ref.child or ref.pou} ({ref.file})")
+
+    def _structure(self, pou: _Pou) -> tuple[str, Structure]:
+        file = pou.ref.file
+        where = f"{self.app}/{file}"
+        try:
+            text = self.files[where].decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise ConfigError(f"{where}: not UTF-8 text ({error.reason})") from None
+        if file not in self._parsed:
+            try:
+                structure = parse(text)
+            except FormatError as error:
+                raise ConfigError(f"{where}: {error}") from None
+            expected = pou.ref.child or pou.ref.pou
+            if structure.kind is not pou.kind or structure.name.upper() != expected.upper():
+                raise ConfigError(
+                    f"{where}: holds {structure.kind} {structure.name}, "
+                    f"expected {pou.kind} {expected}"
+                )
+            self._parsed[file] = structure
+        return text, self._parsed[file]
+
+
+def _long(path: Path) -> str:
+    """``path`` in a form that is not limited to 260 characters on Windows."""
+    absolute = str(path.resolve())
+    if os.name == "nt" and not absolute.startswith("\\\\?\\"):  # pragma: no cover - Windows only
+        return "\\\\?\\" + absolute
+    return absolute  # pragma: no cover - not Windows
+
+
+def open_project(path: Path, settings: PlatformSettings) -> CodesysProject:
+    """Read the project in the ``.fbsdev`` folder ``path``."""
+    long = Path(_long(path))  # the same folder, without the 260-character limit on Windows
+    if not long.is_dir():
+        raise FileNotFoundError(errno.ENOENT, "No such project folder", str(path))
+    apps = sorted(p.name for p in long.iterdir() if p.is_dir() and p.name.endswith(APP_SUFFIX))
+    if len(apps) != 1:
+        found = ", ".join(apps) or "none"
+        raise ConfigError(f"{path} needs exactly one application folder *{APP_SUFFIX} ({found})")
+    files = _hashed_files(long)
+    app = apps[0]
+    pous: list[_Pou] = []
+    children: dict[SourceRef, tuple[_Pou, ...]] = {}
+    in_app = {
+        PurePosixPath(p).relative_to(app): p for p in files if PurePosixPath(p).parts[0] == app
+    }
+    containers: dict[PurePosixPath, list[_Pou]] = {}
+    for relative in sorted(in_app, key=str):
+        inside = any(part.endswith("^") for part in relative.parts[:-1])
+        if not inside and (suffix := _suffix(relative.name, POU_SUFFIXES)) is not None:
+            ref = SourceRef(relative.name[: -len(suffix)], relative.as_posix())
+            pous.append(_Pou(ref, POU_SUFFIXES[suffix]))
+        elif inside and (suffix := _suffix(relative.name, CHILD_SUFFIXES)) is not None:
+            ref = SourceRef("", relative.as_posix(), relative.name[: -len(suffix)])
+            containers.setdefault(relative.parent, []).append(_Pou(ref, CHILD_SUFFIXES[suffix]))
+    for pou in pous:
+        parts = containers.get(PurePosixPath(pou.ref.file + "^"), [])
+        if parts:
+            children[pou.ref] = tuple(
+                _Pou(SourceRef(pou.ref.pou, c.ref.file, c.ref.child), c.kind) for c in parts
+            )
+    return CodesysProject(path, settings, files, app, tuple(pous), children)
+
+
+def validate_target(project: Project, target: Target) -> None:
+    """Config rule 3, ``codesys`` part (plan §3.1): the test FB is a CoUnit suite for ``fb``.
+
+    ``test`` extends ``FB_TestSuite`` (any namespace, ``CoUnit.FB_TestSuite``) and declares
+    exactly one variable of the type ``fb`` (any section, names compared case-insensitively).
+    A target with a plan instead of a test FB has nothing to check here.
+    """
+    if target.test is None:
+        return
+    test = project.interface(project.resolve(target.test))
+    base = (test.extends or "").rsplit(".", 1)[-1]
+    if base.upper() != "FB_TESTSUITE":
+        found = f"extends {test.extends}" if test.extends else "extends nothing"
+        raise ConfigError(f"test {target.test} must extend FB_TestSuite (CoUnit); it {found}")
+    variables = (*test.inputs, *test.outputs, *test.in_outs, *test.locals)
+    instances = [v.name for v in variables if v.type.upper() == target.fb.upper()]
+    if len(instances) != 1:
+        names = f" ({', '.join(instances)})" if instances else ""
+        raise ConfigError(
+            f"test {target.test} declares {len(instances)} instances of {target.fb}{names}; "
+            "it needs exactly one"
+        )
