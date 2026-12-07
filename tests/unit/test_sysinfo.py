@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from mt4plc.sysinfo import host_name, pid_alive, try_lock_file, unlock_file
+from mt4plc.sysinfo import host_name, pid_alive, try_lock_file, unlock_file, wait_lock_file
 
 
 def test_this_process_is_alive() -> None:
@@ -99,3 +99,19 @@ def test_the_file_lock_excludes_other_processes_and_dies_with_its_holder(tmp_pat
         finally:
             os.close(fd)
             holder.kill()
+
+
+def test_waiting_for_the_file_lock(tmp_path: Path) -> None:
+    path = tmp_path / "session.lock"
+    first, second = _open(path), _open(path)
+    try:
+        assert wait_lock_file(first, 0.0)  # free: taken at once
+        started = time.monotonic()
+        assert not wait_lock_file(second, 0.2)  # held: gives up after the timeout
+        assert time.monotonic() - started >= 0.2
+        unlock_file(first)
+        assert wait_lock_file(second, 0.0)
+        unlock_file(second)
+    finally:
+        os.close(first)
+        os.close(second)

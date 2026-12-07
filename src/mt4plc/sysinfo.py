@@ -10,6 +10,7 @@ import ctypes
 import os
 import socket
 import sys
+import time
 
 if sys.platform == "win32":
     import msvcrt
@@ -24,6 +25,7 @@ _ERROR_INVALID_PARAMETER = 87  # OpenProcess: no process has this pid
 # record. Locking past the end of a file is allowed and does not grow it; the offset stays below
 # 2**31 because the C runtime's locking() works with 32-bit file positions.
 _LOCK_OFFSET = 0x7FFF0000
+_LOCK_POLL_S = 0.02
 
 
 def pid_alive(pid: int) -> bool:
@@ -82,6 +84,16 @@ def try_lock_file(fd: int) -> bool:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return False
+    return True
+
+
+def wait_lock_file(fd: int, timeout_s: float) -> bool:
+    """:func:`try_lock_file`, retried until it succeeds or ``timeout_s`` has passed."""
+    deadline = time.monotonic() + timeout_s
+    while not try_lock_file(fd):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(_LOCK_POLL_S)
     return True
 
 

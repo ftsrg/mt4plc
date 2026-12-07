@@ -7,22 +7,23 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from mt4plc import app
 from mt4plc.app.events import LOG, MUTANT_RESULT, STAGE_FINISHED, STAGE_STARTED, Event
-from mt4plc.app.runlock import RunLockBusy
+from mt4plc.app.runlock import RunLock, RunLockBusy
 from mt4plc.app.selection import Selection
 from mt4plc.app.workspace import open_workspace
 from mt4plc.errors import BaselineFailed, ConfigError, ToolFailure, UsageError
-from mt4plc.model import CheckRecord, MutantStatus, RunRecord
+from mt4plc.model import CheckRecord, Mutant, MutantStatus, RunRecord
 from mt4plc.model.session import session_from_json
 from mt4plc.platforms.base import CheckRequired, PreparedRun, RunPlan, RunResult
 from mt4plc.report import ScoreMode
 from tests.platforms.fake import FAKE, FakeRunner
-from tests.support import CONVEYOR_ST, PUMP_ST, exact
+from tests.support import CONVEYOR_ST, PLAN_CSV, PUMP_ST, exact
 from tests.unit.app.conftest import (
     HOST,
     LINE10,
@@ -899,3 +900,196 @@ def test_report_applies_every_filter_to_the_mutant_entries(env: Env) -> None:
     assert listed(Selection(operators=("ror",))) == ids(LINE10[2:] + PUMP8)
     assert listed(Selection(mutants=(ids(PUMP9)[1],))) == [ids(PUMP9)[1]]
     assert listed(Selection(pous=("FB_Pump",), statuses=("live",))) == ids(PUMP9)
+
+
+# ====================================================================== concurrent saves
+#
+# Review finding 1: a command that saves the session must not lose what another command saved
+# meanwhile, and run ids stay unique. The other command is run from inside a hook, at the point
+# where it would overlap in real life.
+
+
+def _exclude_meanwhile(env: Env, mutant_id: str) -> None:
+    app.exclude(env.config, env.services, mutant_id=mutant_id, reason="saved meanwhile")
+
+
+def _excluded(env: Env) -> dict[str, object]:
+    mutants: list[dict[str, object]] = _session(env)["mutants"]  # type: ignore[assignment]
+    return {str(m["id"]): m["excluded"] for m in mutants if m["excluded"] is not None}
+
+
+def test_an_exclusion_saved_during_a_run_is_kept(env: Env) -> None:
+    target = ids(PUMP9)[0]
+
+    class ExcludesWhileRunning(FakeRunner):
+        def execute(self, prepared: PreparedRun) -> RunResult:
+            _exclude_meanwhile(env, target)  # `mutants exclude` while the PLC runs
+            return super().execute(prepared)
+
+    running = _with_runner(env, ExcludesWhileRunning())
+    _ready(running)
+    outcome = app.run(running.config, running.services, selection=Selection())
+    assert outcome.run_id == "r0001"
+    assert _excluded(env) == {target: {"reason": "saved meanwhile", "by": "user"}}
+    assert [r["id"] for r in _session(env)["runs"]] == ["r0001"]  # type: ignore[attr-defined]
+    assert _statuses(env)[target] is MutantStatus.EXCLUDED
+
+
+def test_a_run_that_started_before_another_one_finished_keeps_it_and_gets_the_next_id(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mt4plc.app.workspace import Workspace
+
+    _ready(env)
+    real = Workspace.run_lock
+    other: list[app.RunOutcome] = []
+    started: list[bool] = []
+
+    def run_lock(self: Workspace, command: str) -> RunLock:
+        if not started:  # another run starts and finishes before this one takes the lock
+            started.append(True)
+            pump = Selection(pous=("FB_Pump",))
+            other.append(app.run(env.config, env.services, selection=pump))
+        return real(self, command)
+
+    monkeypatch.setattr(Workspace, "run_lock", run_lock)
+    outcome = app.run(env.config, env.services, selection=Selection(pous=("FB_Conveyor",)))
+    assert other[0].run_id == "r0001"
+    assert outcome.run_id == "r0002"
+    runs = session_from_json(_session(env)).runs
+    assert [r.id for r in runs] == ["r0001", "r0002"]
+    assert set(runs[0].results) == set(ids(PUMP8 + PUMP9))
+    assert set(runs[1].results) == set(ids(LINE10 + LINE11))
+
+
+def test_an_exclusion_saved_during_a_check_is_kept(env: Env) -> None:
+    target = ids(PUMP9)[0]
+    calls: list[str] = []
+
+    class ExcludesWhileChecking(FakeRunner):
+        def check(
+            self, target_: Target, tests: TestRef, project: Project, *, baseline: bool = True
+        ) -> CheckRecord:
+            if baseline and not calls:
+                calls.append(target_.fb)
+                _exclude_meanwhile(env, target)
+            return super().check(target_, tests, project, baseline=baseline)
+
+    checking = _with_runner(env, ExcludesWhileChecking())
+    app.init(checking.config, checking.services)
+    app.check(checking.config, checking.services, baseline=False)
+    app.generate_mutants(checking.config, checking.services)
+    app.check(checking.config, checking.services)  # with the baseline: not the cached check
+    assert calls == ["FB_Conveyor"]
+    assert _excluded(env) == {target: {"reason": "saved meanwhile", "by": "user"}}
+    assert [c["baseline_ok"] for c in _session(env)["checks"]] == [None, True]  # type: ignore[attr-defined]
+
+
+def test_an_exclusion_saved_during_generate_is_kept(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mt4plc.mutation import generate as real
+
+    _ready(env)
+    target = ids(PUMP9)[0]
+    calls: list[bool] = []
+
+    def generate(*args: Any, **kwargs: Any) -> tuple[Mutant, ...]:
+        if not calls:
+            calls.append(True)
+            _exclude_meanwhile(env, target)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr("mt4plc.app.mutants.generate", generate)
+    result = app.generate_mutants(env.config, env.services)
+    assert (result.added, result.total) == (0, 12)
+    assert _excluded(env) == {target: {"reason": "saved meanwhile", "by": "user"}}
+
+
+def test_a_mutant_excluded_before_the_run_takes_its_lock_is_not_run(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The selection is worked out again under the run lock, from the session as it is then.
+    from mt4plc.app.workspace import Workspace
+
+    _ready(env)
+    real = Workspace.run_lock
+    target = ids(PUMP9)[0]
+
+    def run_lock(self: Workspace, command: str) -> RunLock:
+        _exclude_meanwhile(env, target)
+        return real(self, command)
+
+    monkeypatch.setattr(Workspace, "run_lock", run_lock)
+    outcome = app.run(env.config, env.services, selection=Selection(pous=("FB_Pump",)))
+    assert outcome.mutants == tuple(ids(PUMP8) + ids(PUMP9)[1:])
+    (run,) = session_from_json(_session(env)).runs
+    assert target not in run.results
+
+
+def test_a_selection_that_is_empty_once_the_run_lock_is_taken_runs_nothing(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mt4plc.app.workspace import Workspace
+
+    _ready(env)
+    real = Workspace.run_lock
+
+    def run_lock(self: Workspace, command: str) -> RunLock:
+        for mid in ids(PUMP9):
+            _exclude_meanwhile(env, mid)
+        return real(self, command)
+
+    monkeypatch.setattr(Workspace, "run_lock", run_lock)
+    env.events.clear()
+    outcome = app.run(env.config, env.services, selection=Selection(mutants=tuple(ids(PUMP9))))
+    assert (outcome.run_id, outcome.dry_run, outcome.mutants) == (None, False, ())
+    assert outcome.targets == {}
+    assert _session(env)["runs"] == []
+    nothing = Event(
+        LOG, {"level": "info", "message": "no mutant matches the selection; nothing to run"}
+    )
+    assert env.events.count(nothing) == 1
+    assert not (env.root / ".mt4plc" / "work").exists()
+
+
+def test_commands_that_save_before_init_create_nothing(env: Env) -> None:
+    with pytest.raises(UsageError, match="run `mt4plc init` first"):
+        app.exclude(env.config, env.services, mutant_id="m_1", reason="a reason")
+    (env.root / "p.csv").write_text(PLAN_CSV, encoding="utf-8")
+    with pytest.raises(UsageError, match="run `mt4plc init` first"):
+        app.plan_import(env.config, env.services, path=env.root / "p.csv", origin="human")
+    assert not (env.root / ".mt4plc").exists()
+
+
+def test_a_session_lock_that_is_never_released_is_a_tool_failure(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mt4plc.app import workspace
+    from mt4plc.sysinfo import try_lock_file, unlock_file
+
+    _ready(env)
+    monkeypatch.setattr(workspace, "SESSION_LOCK_WAIT_S", 0.2)
+    path = env.root / ".mt4plc" / "session.lock"
+    fd = os.open(path, os.O_RDWR | getattr(os, "O_BINARY", 0))
+    try:
+        assert try_lock_file(fd)  # another command, hung while saving
+        with pytest.raises(ToolFailure) as info:
+            app.exclude(env.config, env.services, mutant_id=ids(PUMP9)[0], reason="a reason")
+        assert str(info.value) == (
+            f"{path} stayed locked for 0.2 s: another mt4plc command is saving the session "
+            "and does not finish"
+        )
+        assert info.value.exit_code == 4
+        unlock_file(fd)
+    finally:
+        os.close(fd)
+    assert _excluded(env) == {}
+    # Every command lets go of the session lock: it can be taken right after.
+    app.exclude(env.config, env.services, mutant_id=ids(PUMP9)[0], reason="a reason")
+    fd = os.open(path, os.O_RDWR | getattr(os, "O_BINARY", 0))
+    try:
+        assert try_lock_file(fd)
+        unlock_file(fd)
+    finally:
+        os.close(fd)

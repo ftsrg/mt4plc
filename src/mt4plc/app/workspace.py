@@ -3,6 +3,7 @@
 Layout of ``.mt4plc/`` (next to the config file; git-ignored):
 
 * ``session.json``: the session (plan §3.5);
+* ``session.lock``: held while a command reads, changes and writes the session (never removed);
 * ``run.lock``: the run lock (plan §3.8);
 * ``rendered/<plan hex>/manifest.json`` and ``rendered/<plan hex>/files/...``: rendered plans;
 * ``work/<run id>/``: working copies of runs (the user's sources are never written).
@@ -12,7 +13,8 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import cached_property
@@ -22,13 +24,13 @@ from typing import TYPE_CHECKING
 from mt4plc.app.events import EventSink, ignore
 from mt4plc.app.runlock import LockHolder, RunLock
 from mt4plc.config import load_config, validate_objects
-from mt4plc.errors import ConfigError, UsageError
+from mt4plc.errors import ConfigError, ToolFailure, UsageError
 from mt4plc.model import PlanRecord, RenderedRecord, Session, SessionFormatError
 from mt4plc.model.session import session_from_json, session_to_json
 from mt4plc.model.source import sha256_text
 from mt4plc.plans import Manifest, ManifestFormatError, PlanFormatError, TestPlan, read_csv
 from mt4plc.platforms.base import PLATFORMS, RenderedTests, ResolveError, TestRef
-from mt4plc.sysinfo import host_name, pid_alive
+from mt4plc.sysinfo import host_name, pid_alive, unlock_file, wait_lock_file
 from mt4plc.textfile import ENCODING
 
 if TYPE_CHECKING:
@@ -38,6 +40,11 @@ if TYPE_CHECKING:
 STATE_DIR = ".mt4plc"
 SESSION_FILE = "session.json"
 LOCK_FILE = "run.lock"
+SESSION_LOCK_FILE = "session.lock"
+# The session lock is held for one read-change-write (milliseconds), so a long wait means a hung
+# or very slow command.
+SESSION_LOCK_WAIT_S = 30.0
+_OPEN_FLAGS = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0)
 RENDERED_DIR = "rendered"
 WORK_DIR = "work"
 MANIFEST_FILE = "manifest.json"
@@ -91,9 +98,12 @@ class Workspace:
     def has_session(self) -> bool:
         return self.session_path.is_file()
 
-    def load_session(self) -> Session:
+    def _require_session(self) -> None:
         if not self.has_session():
             raise UsageError(f"no session in {self.state_dir}; run `mt4plc init` first")
+
+    def load_session(self) -> Session:
+        self._require_session()
         try:
             text = self.session_path.read_text(encoding=ENCODING)
             session = session_from_json(json.loads(text))
@@ -106,7 +116,45 @@ class Workspace:
             )
         return session
 
+    @contextmanager
+    def session_lock(self) -> Iterator[None]:
+        """Hold ``.mt4plc/session.lock`` (an OS-level lock) for one read-change-write.
+
+        Every command that saves the session does so under this lock, through
+        :meth:`update_session` (``init`` uses the lock directly), so no save is lost to another
+        command's stale copy. It is separate from the run lock: ``mutants exclude`` or
+        ``plan import`` can save while a run is executing.
+        """
+        self.state_dir.mkdir(exist_ok=True)  # the config folder exists: it holds the config file
+        path = self.state_dir / SESSION_LOCK_FILE
+        fd = os.open(path, _OPEN_FLAGS)
+        try:
+            if not wait_lock_file(fd, SESSION_LOCK_WAIT_S):
+                raise ToolFailure(
+                    f"{path} stayed locked for {SESSION_LOCK_WAIT_S:g} s: another mt4plc command "
+                    "is saving the session and does not finish"
+                )
+            try:
+                yield
+            finally:
+                unlock_file(fd)
+        finally:
+            os.close(fd)
+
+    def update_session(self, change: Callable[[Session], Session]) -> Session:
+        """Apply ``change`` to the session as it is on disk now, and save the result.
+
+        The read, the change and the write happen under :meth:`session_lock`, so what other
+        commands saved meanwhile is kept. ``change`` may raise to save nothing.
+        """
+        self._require_session()  # before the lock, which would create .mt4plc
+        with self.session_lock():
+            session = change(self.load_session())
+            self.save_session(session)
+        return session
+
     def save_session(self, session: Session) -> None:
+        """Write the session file. Callers hold :meth:`session_lock` (see update_session)."""
         session = session.with_config_hash(self.config.config_hash)
         self.state_dir.mkdir(exist_ok=True)  # the config folder exists: it holds the config file
         tmp = self.session_path.with_suffix(".json.tmp")  # pragma: no mutate - temp name unseen
@@ -262,6 +310,17 @@ class Workspace:
             rendered=RenderedRecord(renderer=rendered.manifest.renderer, manifest=manifest_path),
         )
         return rendered, session.with_plan(record)
+
+    @staticmethod
+    def plan_records(session: Session, refs: Iterable[TestRef]) -> tuple[PlanRecord, ...]:
+        """The session's records of the plans that ``refs`` were rendered from."""
+        records = []
+        for ref in refs:
+            if ref.rendered is not None:
+                record = session.plan(ref.rendered.manifest.plan_id)
+                assert record is not None  # test_ref recorded it
+                records.append(record)
+        return tuple(records)
 
     def test_ref(self, target: Target, session: Session) -> tuple[TestRef, Session]:
         """The tests of ``target``: its own test FB, or the tests rendered from its plan."""

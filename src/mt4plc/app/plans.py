@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from mt4plc.app.workspace import Services, Workspace
+    from mt4plc.model import Session
 
 MIN_ID_PREFIX = 8
 
@@ -38,17 +39,23 @@ def plan_import(config_path: Path, services: Services, *, path: Path, origin: st
     except PlanFormatError as error:
         raise UsageError(f"--origin: {error}") from None
     ws = open_workspace(config_path, services)
-    session = ws.load_session()
+    ws.load_session()  # a valid session is needed before anything is read
     plan = ws.read_plan(path, parsed_origin)
-    known = session.plan(plan.id)
-    record = PlanRecord(
-        id=plan.id,
-        path=_relative(ws, path),
-        target=plan.target,
-        origin=plan.origin,
-        rendered=None if known is None else known.rendered,
-    )
-    ws.save_session(session.with_plan(record))
+    recorded_path = _relative(ws, path)
+
+    def add(current: Session) -> Session:
+        known = current.plan(plan.id)
+        record = PlanRecord(
+            id=plan.id,
+            path=recorded_path,
+            target=plan.target,
+            origin=plan.origin,
+            rendered=None if known is None else known.rendered,
+        )
+        return current.with_plan(record)
+
+    record = ws.update_session(add).plan(plan.id)
+    assert record is not None
     return record
 
 
@@ -95,8 +102,7 @@ def plan_render(config_path: Path, services: Services, *, plan: str) -> PlanReco
     target = ws.config.target(test_plan.target)
     if target is None:
         raise UsageError(f"the plan is for {test_plan.target}, which is not a configured target")
-    _, session = ws.render(test_plan, target, session, path=path)
-    ws.save_session(session)
+    session = ws.update_session(lambda current: ws.render(test_plan, target, current, path=path)[1])
     record = session.plan(test_plan.id)
     assert record is not None
     return record

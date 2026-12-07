@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from mt4plc.app.events import log, stage
 from mt4plc.app.workspace import open_workspace
 from mt4plc.errors import BaselineFailed, ToolFailure
-from mt4plc.model import CheckRecord, Session
+from mt4plc.model import CheckRecord, PlanRecord, Session
 from mt4plc.platforms.base import CheckRequired
 
 if TYPE_CHECKING:
@@ -47,12 +47,13 @@ def init(config_path: Path, services: Services) -> InitResult:
     ws = open_workspace(config_path, services)
     with stage(ws.on_event, "validate"):
         ws.validate()
-    created = not ws.has_session()
-    fresh = Session(
-        ws.platform.name,
-        ws.config.config_hash,  # pragma: no mutate - save_session stores this very value
-    )
-    ws.save_session(fresh if created else ws.load_session())
+    with ws.session_lock():
+        created = not ws.has_session()
+        fresh = Session(
+            ws.platform.name,
+            ws.config.config_hash,  # pragma: no mutate - save_session stores this very value
+        )
+        ws.save_session(fresh if created else ws.load_session())
     return InitResult(
         config=str(ws.config.path),
         platform=ws.platform.name,
@@ -135,6 +136,12 @@ def merge_checks(records: Sequence[CheckRecord]) -> CheckRecord:
     )
 
 
+def _with_plans(session: Session, plans: Sequence[PlanRecord]) -> Session:
+    for plan in plans:
+        session = session.with_plan(plan)
+    return session
+
+
 def _reusable(check: CheckRecord, *, baseline: bool) -> bool:
     """A passed check is reused; one without a baseline only when no baseline is asked for.
 
@@ -157,9 +164,11 @@ def check(config_path: Path, services: Services, *, baseline: bool = True) -> Ch
 
     with ws.run_lock("check"):
         records: list[CheckRecord] = []
+        refs = []
         for target in ws.config.targets:
             with stage(ws.on_event, f"check {target.fb}"):
                 tests, session = ws.test_ref(target, session)
+                refs.append(tests)
                 records.append(
                     ws.platform.runner.check(target, tests, ws.project, baseline=baseline)
                 )
@@ -176,7 +185,8 @@ def check(config_path: Path, services: Services, *, baseline: bool = True) -> Ch
             config_hash=ws.config.config_hash,
             plan_ids=ws.plan_ids(),
         )
-        ws.save_session(session.with_check(record))
+        plans = ws.plan_records(session, refs)
+        ws.update_session(lambda current: _with_plans(current, plans).with_check(record))
 
     details = "; ".join(record.messages)
     if not record.ok:

@@ -77,15 +77,19 @@ def generate_mutants(
                 found.extend(generated)
                 count += len(generated)
             per_target[target.fb] = count
-    try:
-        check_unique([*session.mutants, *found])
-    except IdCollision as error:
-        raise ToolFailure(str(error)) from None
-    before = len(session.mutants)
-    session = session.with_mutants(found)
-    ws.save_session(session)
+    before: list[int] = []
+
+    def add(current: Session) -> Session:
+        try:
+            check_unique([*current.mutants, *found])
+        except IdCollision as error:
+            raise ToolFailure(str(error)) from None
+        before.append(len(current.mutants))
+        return current.with_mutants(found)
+
+    session = ws.update_session(add)
     return GenerateResult(
-        added=len(session.mutants) - before, total=len(session.mutants), per_target=per_target
+        added=len(session.mutants) - before[0], total=len(session.mutants), per_target=per_target
     )
 
 
@@ -166,11 +170,13 @@ def exclude(config_path: Path, services: Services, *, mutant_id: str, reason: st
     if not reason.strip():
         raise UsageError("an exclusion needs a reason (--reason)")
     ws = open_workspace(config_path, services)
-    session = ws.load_session()
-    if session.mutant(mutant_id) is None:
-        raise UsageError(f"no mutant {mutant_id} in the session")
-    session = session.with_exclusion(mutant_id, Exclusion(reason=reason.strip()))  # by: the user
-    ws.save_session(session)
+
+    def add(current: Session) -> Session:
+        if current.mutant(mutant_id) is None:
+            raise UsageError(f"no mutant {mutant_id} in the session")
+        return current.with_exclusion(mutant_id, Exclusion(reason=reason.strip()))  # by: the user
+
+    session = ws.update_session(add)
     excluded = session.mutant(mutant_id)
     assert excluded is not None
     return excluded
