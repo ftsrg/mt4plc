@@ -1,6 +1,7 @@
 """``run`` (plan §3.3, §3.3a): evaluate a selection of mutants in one run.
 
-* With no filter, every mutant that is not excluded is selected.
+* With no filter, every mutant that is not excluded is selected. Obsolete mutants (the current
+  sources no longer produce them; provisional) are never selected.
 * A mutant in POU *P* is evaluated by the tests of every selected target that owns *P*; it is dead
   if any of them kills it.
 * If a target's baseline fails, the run gives no verdict to the mutants that target evaluates
@@ -79,6 +80,7 @@ def _plan(ws: Workspace, session: Session, selection: Selection) -> _Planned:
         owners = owners_of(mutant.pou, targets)
         if (
             mutant.excluded is None
+            and current[mutant.id].status is not MutantStatus.OBSOLETE
             and owners
             and selection.matches(mutant, current[mutant.id], owners)
         ):

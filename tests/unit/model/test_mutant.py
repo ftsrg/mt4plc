@@ -13,6 +13,7 @@ def test_status_values_are_the_cli_spellings() -> None:
         "compile_error",
         "equivalent",
         "excluded",
+        "obsolete",  # provisional (review finding 7)
     ]
 
 

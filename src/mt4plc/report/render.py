@@ -20,6 +20,7 @@ def score_to_json(score: Score) -> dict[str, object]:
         "equivalent": score.equivalent,
         "excluded": score.excluded,
         "never_run": score.never_run,
+        "obsolete": score.obsolete,
         "stale": score.stale,
     }
 
@@ -68,6 +69,7 @@ def format_score(score: Score) -> str:
         f"equivalent {score.equivalent}",
         f"excluded {score.excluded}",
         f"never-run {score.never_run}",
+        f"obsolete {score.obsolete}",
         f"stale {score.stale}",
     ]
     return " | ".join(parts)

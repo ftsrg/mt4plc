@@ -182,3 +182,19 @@ def test_a_new_test_fb_of_a_target_that_did_not_evaluate_the_mutant_does_not_mat
     assert not run_verdict_stale(
         run, run.results["m_1"], HELPER, HASHES, {**TESTS, "FB_B": "TS_B2"}
     )
+
+
+def test_obsolete_overrides_everything() -> None:
+    # Provisional (review finding 7): the current sources no longer produce the mutant.
+    excluded = Mutant("m_1", HELPER.ref, 3, 5, "AOR", "+", "-", Exclusion("hangs"))
+    session = Session(
+        "fake",
+        "c",
+        mutants=(excluded,),
+        runs=(_run("r1", MutantStatus.DEAD),),
+        analyses=(_analysis("equivalent"),),
+    )
+    assert derive(session, excluded, HASHES, TESTS, obsolete=True) == Verdict(MutantStatus.OBSOLETE)
+    assert derive(session, excluded, HASHES, TESTS) == Verdict(MutantStatus.EXCLUDED)
+    live = _session(_run("r1", MutantStatus.LIVE))
+    assert derive(live, HELPER, {}, {}, obsolete=True) == Verdict(MutantStatus.OBSOLETE)

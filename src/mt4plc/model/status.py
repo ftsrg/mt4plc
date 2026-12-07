@@ -2,10 +2,13 @@
 
 The status is: the verdict of the latest run that included the mutant (``never-run`` if none),
 overridden by an ``equivalent`` verdict of the latest analysis that included it, overridden by an
-exclusion. ``stale`` is shown on top of a run or analysis verdict when the hashes it recorded no
-longer match the current sources: the mutated POU, the FB under test or an evaluating test FB. A
-run verdict is also stale when a target that evaluated the mutant is now evaluated by another test
-FB (a new plan, another ``test``), or is no longer configured: its evaluating test FB changed.
+exclusion, overridden by ``obsolete`` when the current sources no longer produce the mutant
+(provisional, see :class:`mt4plc.model.mutant.MutantStatus`).
+
+``stale`` is shown on top of a run or analysis verdict when the hashes it recorded no longer match
+the current sources: the mutated POU, the FB under test or an evaluating test FB. A run verdict is
+also stale when a target that evaluated the mutant is now evaluated by another test FB (a new plan,
+another ``test``), or is no longer configured: its evaluating test FB changed.
 """
 
 from __future__ import annotations
@@ -68,12 +71,17 @@ def derive(
     mutant: Mutant,
     current: Mapping[str, str],
     test_fbs: Mapping[str, str | None],
+    *,
+    obsolete: bool = False,
 ) -> Verdict:
     """The current verdict of ``mutant``.
 
     ``current`` maps POU names to their current hashes; ``test_fbs`` maps each configured target FB
-    to the test FB that evaluates it now (see :func:`run_verdict_stale`).
+    to the test FB that evaluates it now (see :func:`run_verdict_stale`). ``obsolete``: the current
+    sources no longer produce the mutant.
     """
+    if obsolete:
+        return Verdict(MutantStatus.OBSOLETE)
     if mutant.excluded is not None:
         return Verdict(MutantStatus.EXCLUDED)
     for analysis in reversed(session.analyses):

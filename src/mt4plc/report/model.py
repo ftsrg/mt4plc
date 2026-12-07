@@ -4,9 +4,10 @@
 killing tests and the plan cases they trace back to. Line scores, the kill matrix and HTML arrive
 in phase 6, together with the versioned schema in ``docs/schemas/``.
 
-The mutation score is ``dead / (dead + live)``. ``compile_error``, ``equivalent``, ``excluded``
-and ``never-run`` mutants are counted but not scored. In ``current`` mode stale verdicts are left
-out of the score; in ``last-known`` mode they are scored like the others (plan §3.3a).
+The mutation score is ``dead / (dead + live)``. ``compile_error``, ``equivalent``, ``excluded``,
+``never-run`` and ``obsolete`` (provisional) mutants are counted but not scored. In ``current``
+mode stale verdicts are left out of the score; in ``last-known`` mode they are scored like the
+others (plan §3.3a).
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ class Score:
     equivalent: int = 0
     excluded: int = 0
     never_run: int = 0
+    obsolete: int = 0
     stale: int = 0
 
     @property
@@ -90,6 +92,7 @@ def tally(verdicts: Iterable[Verdict], mode: ScoreMode) -> Score:
         equivalent=counts[MutantStatus.EQUIVALENT],
         excluded=counts[MutantStatus.EXCLUDED],
         never_run=counts[MutantStatus.NEVER_RUN],
+        obsolete=counts[MutantStatus.OBSOLETE],
         stale=counts["stale"],
     )
 

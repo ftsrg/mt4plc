@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
     from mt4plc.app.workspace import Services, Workspace
     from mt4plc.config import Target
-    from mt4plc.model import Session, Verdict
+    from mt4plc.model import Session, SourceRef, Verdict
 
 
 def select_targets(ws: Workspace, names: Sequence[str]) -> tuple[Target, ...]:
@@ -42,7 +42,31 @@ def verdicts(ws: Workspace, session: Session) -> dict[str, Verdict]:
         names.extend(run.test_fb_hashes)
     current = ws.current_hashes(names)
     test_fbs = ws.current_test_fbs()
-    return {m.id: derive(session, m, current, test_fbs) for m in session.mutants}
+    produced = produced_ids(ws, session)
+    return {
+        m.id: derive(session, m, current, test_fbs, obsolete=m.id not in produced)
+        for m in session.mutants
+    }
+
+
+def produced_ids(ws: Workspace, session: Session) -> set[str]:
+    """The ids of the session's mutants that the current sources still produce.
+
+    Each mutated source is generated again with the operators its mutants use (and every
+    replacement, whatever ``skip_division_mod`` says now). A mutant whose POU is gone, or whose
+    token moved or changed, is not among them: it is obsolete (provisional, review finding 7).
+    """
+    operators: dict[SourceRef, set[str]] = {}
+    for mutant in session.mutants:
+        operators.setdefault(mutant.ref, set()).add(mutant.operator)
+    produced: set[str] = set()
+    for ref, used in operators.items():
+        try:
+            source = ws.project.read(ref)
+        except ResolveError:  # the POU is gone from the project
+            continue
+        produced.update(m.id for m in generate(source, sorted(used), skip_division_mod=False))
+    return produced
 
 
 @dataclass(frozen=True)

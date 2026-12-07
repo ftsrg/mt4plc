@@ -38,16 +38,18 @@ def test_tally_counts_every_status_but_scores_only_dead_and_live() -> None:
         _v(S.EQUIVALENT),
         _v(S.EXCLUDED),
         _v(S.NEVER_RUN),
+        _v(S.OBSOLETE),
     ]
     score = tally(verdicts, ScoreMode.CURRENT)
     assert score == Score(
-        total=7,
+        total=8,
         dead=2,
         live=1,
         compile_error=1,
         equivalent=1,
         excluded=1,
         never_run=1,
+        obsolete=1,
         stale=0,
     )
     assert score.score == pytest.approx(2 / 3)
@@ -115,6 +117,7 @@ def test_report_json() -> None:
         "equivalent": 0,
         "excluded": 0,
         "never_run": 0,
+        "obsolete": 0,
         "stale": 1,
     }
     assert data["targets"] == [
@@ -129,6 +132,7 @@ def test_report_json() -> None:
             "equivalent": 0,
             "excluded": 0,
             "never_run": 0,
+            "obsolete": 0,
             "stale": 0,
         }
     ]
@@ -177,11 +181,11 @@ def test_report_text() -> None:
     assert report_to_text(report) == (
         "mt4plc report (fake), scores: current\n"
         "project: 2 mutants, 100.0 % | dead 1 | live 0 | compile_error 0 | equivalent 0"
-        " | excluded 0 | never-run 0 | stale 1\n"
+        " | excluded 0 | never-run 0 | obsolete 0 | stale 1\n"
         "target FB_A (TS_A): 1 mutants, 100.0 % | dead 1 | live 0 | compile_error 0"
-        " | equivalent 0 | excluded 0 | never-run 0 | stale 0\n"
+        " | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0\n"
         "target FB_B (TS_B): 2 mutants, 100.0 % | dead 1 | live 0 | compile_error 0"
-        " | equivalent 0 | excluded 0 | never-run 0 | stale 1\n"
+        " | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 1\n"
         "  m_00000001 Fn_S:3:7 AOR * -> +: dead killed by TS_A.Test_1 (plan cases sha256:ab#c1)\n"
         "  m_00000002 FB_B:9:2 ROR > -> >=: live (stale)\n"
     )

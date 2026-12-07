@@ -13,6 +13,10 @@ class MutantStatus(StrEnum):
 
     ``stale`` is not a status: it is a flag shown on top of a run or analysis verdict whose recorded
     hashes no longer match the sources (see :class:`mt4plc.model.status.Verdict`).
+
+    ``obsolete`` (provisional, review finding 7; the plan is silent): the current sources no longer
+    produce the mutant (its token moved, changed or is gone). It is never run nor scored; its
+    history stays in the session, and it is current again if the sources produce it again.
     """
 
     NEVER_RUN = "never-run"
@@ -21,6 +25,7 @@ class MutantStatus(StrEnum):
     COMPILE_ERROR = "compile_error"
     EQUIVALENT = "equivalent"
     EXCLUDED = "excluded"
+    OBSOLETE = "obsolete"
 
 
 # Statuses a run can give a mutant.

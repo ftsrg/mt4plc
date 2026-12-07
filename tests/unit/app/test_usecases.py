@@ -21,7 +21,7 @@ from mt4plc.errors import BaselineFailed, ConfigError, ToolFailure, UsageError
 from mt4plc.model import CheckRecord, Mutant, MutantStatus, RunRecord
 from mt4plc.model.session import session_from_json
 from mt4plc.platforms.base import CheckRequired, PreparedRun, RunPlan, RunResult
-from mt4plc.report import ScoreMode
+from mt4plc.report import ScoreMode, report_to_json
 from tests.platforms.fake import FAKE, FakeRunner
 from tests.support import CONVEYOR_ST, PLAN_CSV, PUMP_ST, exact
 from tests.unit.app.conftest import (
@@ -30,6 +30,7 @@ from tests.unit.app.conftest import (
     LINE11,
     NOW,
     PID,
+    PUMP,
     PUMP8,
     PUMP9,
     SCALE18,
@@ -1093,3 +1094,75 @@ def test_a_session_lock_that_is_never_released_is_a_tool_failure(
         unlock_file(fd)
     finally:
         os.close(fd)
+
+
+# ====================================================================== obsolete mutants
+#
+# Review finding 7, provisional: a mutant that the current sources no longer produce (its token
+# moved, changed or is gone) is "obsolete". It is not selected by run, not scored, listed with that
+# status, and kept in the session's history.
+
+MOVED = "On := Fn_Scale(Demand) >= 10;\n(* a new line *)\n"
+# PUMP9's token after MOVED: one line further down, same column.
+PUMP10 = [(PUMP, 10, 17, "AOR", "-", "+"), (PUMP, 10, 17, "AOR", "-", "*")]
+
+
+def test_mutants_the_current_sources_no_longer_produce_are_obsolete(env: Env) -> None:
+    _ready(env)
+    app.run(env.config, env.services, selection=Selection())
+    pump = env.root / "src" / "pump.st"
+    pump.write_text(
+        PUMP_ST.replace("On := Fn_Scale(Demand) >= 10;\n", MOVED), encoding="utf-8", newline="\n"
+    )
+    app.check(env.config, env.services)
+    statuses = {mid: status.value for mid, status in _statuses(env).items()}
+    assert [statuses[m] for m in ids(PUMP9)] == ["obsolete"] * 2
+    assert [statuses[m] for m in ids(PUMP8)] == ["dead"] * 2  # line 8 did not move
+    # Without regenerating, run leaves them out instead of failing to apply them.
+    first = app.run(env.config, env.services, selection=Selection(pous=("FB_Pump",)))
+    assert first.mutants == tuple(ids(PUMP8))
+    # Regenerating adds the moved mutants; the obsolete ones stay in the session.
+    generated = app.generate_mutants(env.config, env.services)
+    assert (generated.added, generated.total) == (2, 14)
+    outcome = app.run(env.config, env.services, selection=Selection())
+    assert outcome.mutants == tuple(ids(LINE10 + LINE11 + SCALE18 + PUMP8 + PUMP10))
+    assert outcome.counts == {"dead": 8, "compile_error": 2, "live": 2}
+    obsolete = app.list_mutants(
+        env.config, env.services, selection=Selection(statuses=("obsolete",))
+    )
+    assert [r.mutant.id for r in obsolete] == ids(PUMP9)
+    assert [r.verdict.stale for r in obsolete] == [False, False]
+    # Not even an explicit selection runs them.
+    none = app.run(env.config, env.services, selection=Selection(mutants=tuple(ids(PUMP9))))
+    assert (none.run_id, none.mutants) == (None, ())
+    report = report_to_json(
+        app.report(env.config, env.services, selection=Selection(), mode=ScoreMode.CURRENT)
+    )
+    project = report["project"]
+    assert isinstance(project, dict)
+    assert (project["total"], project["obsolete"]) == (14, 2)
+    assert (project["dead"], project["live"], project["compile_error"]) == (8, 2, 2)
+    assert project["score"] == pytest.approx(8 / 10)
+
+
+def test_a_mutant_whose_pou_is_gone_is_obsolete(env: Env) -> None:
+    _ready(env)
+    without_scale = CONVEYOR_ST.split("\r\n\r\nFUNCTION Fn_Scale")[0] + "\r\n"
+    (env.root / "src" / "conveyor.st").write_bytes(without_scale.encode("utf-8"))
+    statuses = {mid: status.value for mid, status in _statuses(env).items()}
+    assert [statuses[m] for m in ids(SCALE18)] == ["obsolete"] * 2
+    assert [statuses[m] for m in ids(LINE10)] == ["never-run"] * 4
+
+
+def test_an_obsolete_mutant_comes_back_with_its_source(env: Env) -> None:
+    # Reversible: the history is kept, so undoing the edit restores the verdict and the exclusion.
+    _ready(env)
+    app.run(env.config, env.services, selection=Selection())
+    app.exclude(env.config, env.services, mutant_id=ids(PUMP9)[1], reason="kept in history")
+    pump = env.root / "src" / "pump.st"
+    pump.write_text(
+        PUMP_ST.replace("On := Fn_Scale(Demand) >= 10;\n", MOVED), encoding="utf-8", newline="\n"
+    )
+    assert [_statuses(env)[m].value for m in ids(PUMP9)] == ["obsolete"] * 2
+    pump.write_text(PUMP_ST, encoding="utf-8", newline="\n")
+    assert [_statuses(env)[m].value for m in ids(PUMP9)] == ["live", "excluded"]

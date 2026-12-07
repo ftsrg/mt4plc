@@ -26,6 +26,7 @@ def test_status_values() -> None:
         "compile_error",
         "equivalent",
         "excluded",
+        "obsolete",
         "stale",
     )
 
@@ -98,7 +99,7 @@ def test_read_ids() -> None:
 def test_unknown_status_message_lists_the_valid_ones() -> None:
     message = (
         "unknown status 'zombie'; valid: never-run, live, dead, compile_error, equivalent, "
-        "excluded, stale"
+        "excluded, obsolete, stale"
     )
     with pytest.raises(ValueError, match=exact(message)):
         Selection(statuses=("zombie",))
