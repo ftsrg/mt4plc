@@ -248,3 +248,134 @@ dd09333 codesys: read CODESYS 4 .fbsdev projects; config rule 3's CoUnit part; m
 54c6732 analysis, mutation: candidates from the ANTLR parse tree; the old tool's operator sets with NOT removal
 37ffdfe model: mutants record the hash of their whole source file (file_hash, not part of the id)
 ```
+
+## Triage
+
+First `nox -s gates` run on 0320317 (which includes main's rerun of suspicious mutants): tests, coverage
+and ANTLR sync passed. Mutation: config, model, analysis, mutation, plans, app and report at 100 %
+(killed 375 / 1221 / 55 (+2 timeout) / 135 / 209 / 1503 / 185). `platforms` passed the 85 % gate at
+93.09 % (killed 891, timeout 11, **survived 67**); all 67 survivors were in `platforms/codesys`
+(`project.py` 25, `source.py` 42). None were in the other packages. The gate had passed, but every
+survivor was triaged anyway. Result: **67 survivors, 0 pragmas, 0 new exclusions**: 40 killed by new
+tests, 27 removed by simplifying the code (all of the code is new in phase 2, none is copied).
+Each expected value is hand-derived from the layout in `source.py`'s docstring or the plan.
+
+### Killed by a new test (`tests/unit/platforms/codesys/test_source.py`, `test_project.py`)
+
+| Mutants | Test |
+|---|---|
+| `_find` message (`None`, `child and pou`) | `UnknownName` for a missing child and a missing POU, exact messages `Close (FB_Valve.fb.st^/Close.meth.st)` and `Nope (Nope.fb.st)` |
+| `open_project` `FileNotFoundError(errno, text, filename)` (4) | `errno == ENOENT`, `strerror`, `filename == str(path)` |
+| `sorted(in_app, key=str)` (2) | `x.fn.st` and `x/x.fn.st`: as text `.` sorts before `/`, as a list of parts the folder sorts first; the ambiguity message pins `x.fn.st, x/x.fn.st` |
+| `relative.parts[:-1]` -> `[:+1]` | a POU with a METHOD inside a folder (`INCLUDE/FB_Inc.fb.st^/M.meth.st`) keeps its child |
+| `rsplit(".", 1)` -> `split` | rule 3 with `Lib.CoUnit.FB_TestSuite` (two dots) is accepted |
+| `_long`, `os.name`, prefix, `startswith`, `+` (7) and `_long(..., None)` | `_extended(absolute, windows)` is a pure function, tested with and without the prefix, with a prefixed input (not twice), and `_long` with the module constant `WINDOWS` patched to both values |
+| scanner: `//` comment (`"//"`, `find` start, EOF, `end` compare) (6) | `x \n a // b c \n d`, `a // b c` and `a //` at the end of the text |
+| scanner: pragma `find` start, `rfind`, `end + 2` (3) | `(* } *){a}b {c} d {e}` gives `b`, `d` |
+| scanner: `$` escape `i += 3` | `'$$' x`: the escaped `$` is followed by the closing quote |
+| `_declaration`: `tokens[1]` in the two error lines (2) | declarations whose first and second token are on different lines (`VAR x` / `y : INT;` -> "line 2: ... without a name"; `x` / `: := 1;` -> "line 2: ... without a type") |
+| `depth = 1` (nested brackets in a type) | `x : ARRAY[0..((2))] OF INT := 3;` has the type `ARRAY[0..((2))] OF INT` |
+| `_header`: `end = 2`, `i = 1` (modifier loop) | `FUNCTION_BLOCK` / `VAR_INPUT ...` and `FUNCTION_BLOCK` / `FB_X` give "FUNCTION_BLOCK without a name"; `METHOD PUBLIC FINAL M` has two modifiers |
+| `_block`: `tokens[1]`, `i <= len(tokens)` | `FUNCTION F : INT` / `VAR` / `END_FUNCTION` gives "VAR is not closed by END_VAR" (the mutant raises `IndexError`) |
+| `"VAR_IN_OUT"` key (2) | a function block with VAR_IN_OUT, VAR_INPUT, VAR_OUTPUT and VAR_TEMP: each in its own group |
+| (second run) `(*)` | `(*)` is an unclosed comment |
+
+Timing: mutants that make the scanner loop (a line or pragma `find` that goes backwards, `i = 1` in
+the modifier loop) end as `timeout`, which the gate counts as detected (provisional, tools/gates.py).
+After the triage `platforms` has 19 of them (14 in `scan`), `analysis` 2 (`parse_statements`, as
+before the triage).
+
+### Removed by simplifying the code (equivalent mutants whose logic was redundant)
+
+All in `platforms/codesys/source.py` and `project.py`. Each was a real equivalent mutant, so each
+simplification keeps the behaviour, except where noted.
+
+- `_skip_comment`: the char-by-char loop (`while i <= len(text)` mutant: one extra iteration that
+  does nothing) is a regex search for `(*` / `*)` that counts a depth. The depth counts down from the
+  opening mark (`while depth > 0`): a depth that starts at 0 and counts up has a mirror image
+  (`+1` / `-1` swapped) that reaches 0 at the same marks, an equivalent mutant, so the loop condition
+  `depth > 0` is asymmetric on purpose.
+- `scan`: `end <= 0` and `end < 1` for the line comment (a `find` that starts on `//` returns >= i + 2) and
+  `end < 0`/`<= 0` for the pragma: both now compare `== -1`.
+- `_declarations`, `_declaration`: `"([" `/`")]"` as strings (`"XX([XX"` still contains both) and the
+  `token.kind == "symbol"` condition (no word or string token has the text `(`/`[`, so it was dead):
+  the sets `OPENING` / `CLOSING`, tested by `token.text in OPENING`.
+- `_declaration`: the check `colon == len(tokens) - 1` is redundant (the empty type is caught by
+  `end == 0` below). **Behaviour change:** for a declaration such as `x y :` the error is now
+  "without a name" (it was "without a type"); both are `FormatError`s on the same line.
+- `_declaration`: `next(..., len(names))` -> `next(..., None)` with `names[:None]`.
+- `_header`: a return type (`: T`) now ends the header at once. **Behaviour change:** after a return type
+  it no longer looks for `EXTENDS` / `IMPLEMENTS` (a METHOD, FUNCTION or PROPERTY accessor has neither).
+  This removed the mutants of the `("EXTENDS", "IMPLEMENTS")` tuple and of `rest = None` (4 + 1). The
+  check `rest[0].upper != "IMPLEMENTS"` after an `EXTENDS` could never fire (`rest` was `[]` or
+  started with `IMPLEMENTS`), so `rest = parts[stop:]` is gone, and `stop` is a `None` slice end.
+- `_header` returns the line of its keyword (`_Header` named tuple): `_block`'s
+  `Position(tokens[0].start.line + 1, 1)` was equal to the keyword's line by the header rules
+  (`tokens[1]` is on the same line in every valid header), an equivalent mutant.
+- `parse`: `zip(starts, [*starts[1:], len(content)], strict=...)`: the lengths are equal, so
+  `strict=True/False/None` were equivalent; `itertools.pairwise([*starts, len(content)])`.
+- `project.open_project`: children are collected as `(file, name, kind)` tuples. The placeholder
+  `SourceRef("", ...)` (mutants `None`, `"XXXX"`) was overwritten when the POU is attached, so it is
+  gone. `containers.get(key, [])` (mutants `None`, dropped default) is `containers.get(key)` in a
+  walrus `if`: both default to a falsy value.
+- `project.validate_target`: `(test.extends or "").rsplit(".", 1)[-1]` (mutants `or "XXXX"`, `maxsplit`
+  2 and -1) is `extends.rpartition(".")[2]` with an explicit `extends is None` branch (the last part
+  is the same for every `maxsplit` >= 1).
+- `project._structure`: `.decode("utf-8")` uses `ENCODING` (the `"UTF-8"` spelling is not generated
+  for a name; `decode(None)` raises). No pragma, as for the `app/` readers (see
+  docs/mutation-exclusions.md, "Not a pragma").
+- `project._long`: the `# pragma: no cover` lines are gone. `_extended(absolute, windows)` is pure and
+  tested on both platforms, `WINDOWS = os.name == "nt"` is a module constant (mutmut mutates only
+  function bodies). A mutant of `os.name == "nt"` could not be told apart in WSL, where `os.name` is
+  `posix`; as a constant it is not mutated.
+
+### Not fixed or changed
+
+- Nothing in `docs/mutation-exclusions.md` was added or changed. No threshold, snapshot or fixture was
+  touched. No `no cover` / `no mutate` pragma was added; two `no cover` pragmas were removed (`_long`).
+- Remaining design questions (not mutants): `WINDOWS` is read at import time, so a test must patch the
+  module attribute, as the test does.
+
+## Final gates
+
+`uv run nox -s gates` on d495419, exit 0 (12 minutes).
+
+```
+766 passed, 1 skipped, 2 xfailed in 43.32s       (the 2 xfails are the phase 3 / 4 contract marks)
+Required test coverage of 90% reached. Total coverage: 99.25%
+
+branch coverage per package (gate 95 %)
+ok    config     100.00 %
+ok    model      100.00 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.90 %
+ok    report     100.00 %
+ok    plcverif   no code
+gate passed
+ANTLR sync check OK (8 files, ANTLR 4.13.2)
+
+mutation score per package (gate 85 %)           (rerun of 6 suspicious mutants once, as designed)
+ok    config     100.00 % (killed 375)
+ok    model      100.00 % (killed 1221)
+ok    analysis   100.00 % (killed 55, timeout 2)
+ok    mutation   100.00 % (killed 135)
+ok    plans      100.00 % (killed 209)
+ok    app        100.00 % (killed 1503)
+ok    report     100.00 % (killed 185)
+ok    plcverif   no mutants
+ok    platforms  100.00 % (killed 894, timeout 19)
+gate passed
+```
+
+- Survivors: 0. Mutation exclusions: 12 rows, unchanged. New pragmas: none.
+- `platforms/codesys/` branch coverage is 100 % (it is within the `platforms` entry of the overall
+  gate; `platforms` is not one of the 95 % per-package packages, plan §6.2).
+- Test count: 741 -> 766 passed (25 new tests and cases in `test_source.py` and `test_project.py`).
+- Commits of the triage: 5ebc5c4 (tests and simplifications for 67 survivors), d495419 (6 left over
+  after the first rerun of `platforms`: the comment depth, the `//` compare, the EXTENDS slice, the
+  `_long` constant).
+- Review point for the checkpoint: the two behaviour changes in the reader (error message of
+  `x y :`; a return type no longer scans for `EXTENDS`/`IMPLEMENTS`), and `ENCODING` in a platform
+  module (`platforms/codesys` now imports `mt4plc.textfile`; import-linter still passes).
