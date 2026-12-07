@@ -11,12 +11,14 @@ from mt4plc.plans import PlanFormatError, TestPlan, merge, parse_origin, read_cs
 from mt4plc.textfile import ENCODING
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from mt4plc.app.workspace import Services, Workspace
     from mt4plc.model import Session
 
 MIN_ID_PREFIX = 8
+MIN_MERGE = 2
 
 
 def _relative(ws: Workspace, path: Path) -> str:
@@ -59,10 +61,16 @@ def plan_import(config_path: Path, services: Services, *, path: Path, origin: st
     return record
 
 
-def plan_merge(first: Path, second: Path, output: Path) -> TestPlan:
-    """Write the merge of two plan files to ``output``; needs no config or session."""
+def plan_merge(paths: Sequence[Path], output: Path) -> TestPlan:
+    """Write the merge of the plan files (two or more) to ``output``; needs no config or session.
+
+    The merged plan's origin names the ids of the plans merged (``merge:<id>,<id>``): give it to
+    ``plan import --origin`` when the merged file is imported.
+    """
+    if len(paths) < MIN_MERGE:
+        raise UsageError("plan merge needs at least two plan files")
     plans = []
-    for path in (first, second):
+    for path in paths:
         try:
             plans.append(TestPlan(read_csv(path.read_text(encoding=ENCODING))))
         except OSError as error:
@@ -70,7 +78,7 @@ def plan_merge(first: Path, second: Path, output: Path) -> TestPlan:
         except PlanFormatError as error:
             raise UsageError(f"{path}: {error}") from None
     try:
-        merged = merge(plans[0], plans[1])
+        merged = merge(*plans)
     except PlanFormatError as error:
         raise UsageError(str(error)) from None
     output.write_text(write_csv(merged.rows), encoding=ENCODING, newline="\n")

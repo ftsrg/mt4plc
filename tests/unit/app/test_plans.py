@@ -301,29 +301,42 @@ def test_render_for_an_unconfigured_target(env: Env) -> None:
 def test_merge_writes_the_union_and_needs_no_config(tmp_path: Path) -> None:
     first = tmp_path / "a.csv"
     second = tmp_path / "b.csv"
+    third = tmp_path / "c.csv"
     extra = "test3,state1,i,FB_Conveyor.Start,TRUE\n"
     first.write_text(PLAN_CSV, encoding="utf-8", newline="\n")
-    second.write_text(PLAN_CSV.splitlines(keepends=True)[0] + extra, encoding="utf-8")
+    # The second file holds test1 again, under another name, and a new case.
+    copy = "".join(line for line in PLAN_CSV.splitlines(keepends=True) if line.startswith("test1"))
+    second.write_text(copy.replace("test1", "again") + extra, encoding="utf-8", newline="\n")
+    third.write_text(extra.replace("test3", "last"), encoding="utf-8", newline="\n")
     out = tmp_path / "merged.csv"
-    merged = app.plan_merge(first, second, out)
+    merged = app.plan_merge([first, second, third], out)
     assert out.read_bytes().decode("utf-8") == PLAN_CSV + extra
-    assert merged.origin == {"source": "human"}
     assert merged.cases == ("test1", "test2", "test3")
+    ids = [TestPlan(read_csv(p.read_text(encoding="utf-8"))).id for p in (first, second, third)]
+    assert merged.origin == {"source": "merge", "plans": ",".join(ids)}
+
+
+def test_merge_needs_two_files(tmp_path: Path) -> None:
+    good = tmp_path / "a.csv"
+    good.write_text(PLAN_CSV, encoding="utf-8")
+    with pytest.raises(UsageError, match=exact("plan merge needs at least two plan files")):
+        app.plan_merge([good], tmp_path / "out.csv")
+    assert not (tmp_path / "out.csv").exists()
 
 
 def test_merge_errors(tmp_path: Path) -> None:
     good = tmp_path / "a.csv"
     good.write_text(PLAN_CSV, encoding="utf-8")
     with pytest.raises(UsageError, match="cannot read"):
-        app.plan_merge(good, tmp_path / "missing.csv", tmp_path / "out.csv")
+        app.plan_merge([good, tmp_path / "missing.csv"], tmp_path / "out.csv")
     bad = tmp_path / "bad.csv"
     bad.write_text("x\n", encoding="utf-8")
     with pytest.raises(UsageError, match=r"bad\.csv: "):
-        app.plan_merge(bad, good, tmp_path / "out.csv")
+        app.plan_merge([bad, good], tmp_path / "out.csv")
     other = tmp_path / "other.csv"
     other.write_text(PLAN_CSV.replace("FB_Conveyor.", "FB_Pump."), encoding="utf-8")
     with pytest.raises(UsageError):
-        app.plan_merge(good, other, tmp_path / "out.csv")
+        app.plan_merge([good, other], tmp_path / "out.csv")
     assert not (tmp_path / "out.csv").exists()
 
 
@@ -334,9 +347,11 @@ def test_merge_reads_and_writes_utf8_with_lf_endings(tmp_path: Path) -> None:
     first = tmp_path / "a.csv"
     second = tmp_path / "b.csv"
     first.write_bytes("t1,s1,i,FB_A.Name,Größe\r\nt1,s1,o,FB_A.Out,ok\r\n".encode())
-    second.write_bytes("t1,s1,o,FB_A.Out,ok\nt2,s1,o,FB_A.Out,→ überläuft\n".encode())
+    second.write_bytes(
+        "t1,s1,i,FB_A.Name,Größe\nt1,s1,o,FB_A.Out,ok\nt2,s1,o,FB_A.Out,→ überläuft\n".encode()
+    )
     out = tmp_path / "merged.csv"
-    app.plan_merge(first, second, out)
+    app.plan_merge([first, second], out)
     assert out.read_bytes() == (
         "t1,s1,i,FB_A.Name,Größe\nt1,s1,o,FB_A.Out,ok\nt2,s1,o,FB_A.Out,→ überläuft\n".encode()
     )
@@ -347,9 +362,9 @@ def test_merge_error_messages(tmp_path: Path) -> None:
     good.write_text(PLAN_CSV, encoding="utf-8")
     missing = tmp_path / "missing.csv"
     with pytest.raises(UsageError, match=exact(f"cannot read {missing}: {os.strerror(2)}")):
-        app.plan_merge(good, missing, tmp_path / "out.csv")
+        app.plan_merge([good, missing], tmp_path / "out.csv")
     other = tmp_path / "other.csv"
     other.write_text(PLAN_CSV.replace("FB_Conveyor.", "FB_Pump."), encoding="utf-8")
     message = "cannot merge plans for different FBs (FB_Conveyor, FB_Pump)"
     with pytest.raises(UsageError, match=exact(message)):
-        app.plan_merge(good, other, tmp_path / "out.csv")
+        app.plan_merge([good, other], tmp_path / "out.csv")

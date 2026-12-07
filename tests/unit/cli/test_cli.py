@@ -356,7 +356,17 @@ def test_plan_commands(cli: Cli, config: str, tmp_path: Path) -> None:
     out = tmp_path / "merged.csv"
     merged = cli("plan", "merge", str(plan), str(plan), "-o", str(out))
     assert merged.code == 0
-    assert merged.out.startswith(f"wrote {out}: 6 rows, plan sha256:")
+    assert merged.out.startswith(f"wrote {out}: 2 cases, 6 rows, plan sha256:")
+    plan_id = str(imported["id"])
+    assert merged.out.endswith(f"\nimport it with --origin merge:{plan_id}\n")
+    as_json = cli("plan", "merge", str(plan), str(plan), str(plan), "-o", str(out), "--json").json()
+    assert as_json == {
+        "id": plan_id,
+        "rows": 6,
+        "cases": 2,
+        "output": str(out),
+        "origin": {"source": "merge", "plans": plan_id},
+    }
 
 
 # ====================================================================== pieces
@@ -383,6 +393,7 @@ def test_every_command_takes_the_common_options() -> None:
         ["mutants", "exclude", "m_1", "--reason", "r"],
         ["plan", "import", "f"],
         ["plan", "merge", "a", "b", "-o", "c"],
+        ["plan", "merge", "a", "b", "c", "d", "-o", "e"],
         ["plan", "render", "p"],
         ["run"],
         ["verify", "plcverif"],
