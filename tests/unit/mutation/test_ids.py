@@ -65,3 +65,23 @@ def test_check_unique() -> None:
     check_unique([_m("m_1", 1), _m("m_2", 2), _m("m_1", 1)])  # same mutant twice is fine
     with pytest.raises(IdCollision, match="m_1 is shared by two different mutants"):
         check_unique([_m("m_1", 1), _m("m_1", 2)])
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        Mutant("m_1", SourceRef("Other", "p.st"), 1, 1, "AOR", "+", "-"),
+        Mutant("m_1", SourceRef("FB_Conveyor", "other.st"), 1, 1, "AOR", "+", "-"),
+        Mutant("m_1", SourceRef("FB_Conveyor", "FB_Conveyor.fb.st", "M"), 1, 1, "AOR", "+", "-"),
+        Mutant("m_1", REF, 2, 1, "AOR", "+", "-"),
+        Mutant("m_1", REF, 1, 2, "AOR", "+", "-"),
+        Mutant("m_1", REF, 1, 1, "ROR", "+", "-"),
+        Mutant("m_1", REF, 1, 1, "AOR", "-", "-"),
+        Mutant("m_1", REF, 1, 1, "AOR", "+", "*"),
+    ],
+    ids=["pou", "file", "child", "line", "col", "operator", "original", "replacement"],
+)
+def test_check_unique_compares_every_identity_field(other: Mutant) -> None:
+    first = Mutant("m_1", REF, 1, 1, "AOR", "+", "-")
+    with pytest.raises(IdCollision):
+        check_unique([first, other])

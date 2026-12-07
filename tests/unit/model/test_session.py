@@ -228,6 +228,135 @@ def test_rejects_schema_violations(path: list[str | int], value: object, message
         session_from_json(_broken(path, value))
 
 
+# One entry per field the reader checks: where it is in PLAN_EXAMPLE, a value of the wrong type,
+# and the message that names the record kind and the field (written by hand from the reader's
+# documented format "<record>.<field>: expected <type>").
+_TYPE_ERRORS: list[tuple[list[str | int], object, str]] = [
+    (["platform"], 1, "session.platform: expected a string"),
+    (["config_hash"], 1, "session.config_hash: expected a string"),
+    (["checks"], 1, "session.checks: expected a list"),
+    (["plans"], 1, "session.plans: expected a list"),
+    (["mutants"], 1, "session.mutants: expected a list"),
+    (["runs"], 1, "session.runs: expected a list"),
+    (["analyses"], 1, "session.analyses: expected a list"),
+    (["checks", 0], 1, "check: expected an object"),
+    (["plans", 0], 1, "plan: expected an object"),
+    (["mutants", 0], 1, "mutant: expected an object"),
+    (["runs", 0], 1, "run: expected an object"),
+    (["analyses", 0], 1, "analysis: expected an object"),
+    # check
+    (["checks", 0, "source_hash"], 1, "check.source_hash: expected a string"),
+    (["checks", 0, "ok"], 1, "check.ok: expected a boolean"),
+    (["checks", 0, "baseline_ok"], 1, "check.baseline_ok: expected a boolean"),
+    (["checks", 0, "inventory"], 1, "check.inventory: expected a list of strings"),
+    (["checks", 0, "timings_s"], 1, "check.timings_s: expected an object"),
+    (["checks", 0, "timings_s", "compile"], "x", "check.timings_s.compile: expected a number"),
+    (["checks", 0, "versions"], 1, "check.versions: expected an object"),
+    (["checks", 0, "versions", "c4-cli"], 1, "check.versions.c4-cli: expected a string"),
+    (["checks", 0, "messages"], 1, "check.messages: expected a list of strings"),
+    (["checks", 0, "started_at"], 1, "check.started_at: expected a string"),
+    (["checks", 0, "config_hash"], 1, "check.config_hash: expected a string"),
+    (["checks", 0, "plan_ids"], 1, "check.plan_ids: expected a list of strings"),
+    # plan
+    (["plans", 0, "id"], 1, "plan.id: expected a string"),
+    (["plans", 0, "path"], 1, "plan.path: expected a string"),
+    (["plans", 0, "target"], 1, "plan.target: expected a string"),
+    (["plans", 0, "origin"], 1, "plan.origin: expected an object"),
+    (["plans", 0, "origin", "source"], 1, "plan.origin.source: expected a string"),
+    (["plans", 0, "rendered"], 1, "plan.rendered: expected an object"),
+    (["plans", 0, "rendered", "renderer"], 1, "plan.rendered.renderer: expected a string"),
+    (["plans", 0, "rendered", "manifest"], 1, "plan.rendered.manifest: expected a string"),
+    # mutant
+    (["mutants", 0, "id"], 1, "mutant.id: expected a string"),
+    (["mutants", 0, "pou"], 1, "mutant.pou: expected a string"),
+    (["mutants", 0, "ref"], 1, "mutant.ref: expected an object"),
+    (["mutants", 0, "ref", "file"], 1, "mutant.ref.file: expected a string"),
+    (["mutants", 0, "ref", "child"], 1, "mutant.ref.child: expected a string"),
+    (["mutants", 0, "line"], "1", "mutant.line: expected an integer"),
+    (["mutants", 0, "col"], "1", "mutant.col: expected an integer"),
+    (["mutants", 0, "operator"], 1, "mutant.operator: expected a string"),
+    (["mutants", 0, "original"], 1, "mutant.original: expected a string"),
+    (["mutants", 0, "replacement"], 1, "mutant.replacement: expected a string"),
+    (["mutants", 0, "excluded"], 1, "mutant.excluded: expected an object"),
+    (["mutants", 0, "excluded", "reason"], 1, "mutant.excluded.reason: expected a string"),
+    (["mutants", 0, "excluded", "by"], 1, "mutant.excluded.by: expected a string"),
+    # run
+    (["runs", 0, "id"], 1, "run.id: expected a string"),
+    (["runs", 0, "started_at"], 1, "run.started_at: expected a string"),
+    (["runs", 0, "selection"], 1, "run.selection: expected an object"),
+    (["runs", 0, "selection", "target"], 1, "run.selection.target: expected a list of strings"),
+    (["runs", 0, "targets"], 1, "run.targets: expected an object"),
+    (["runs", 0, "targets", "FB_Conveyor"], 1, "run.targets.FB_Conveyor: expected a string"),
+    (["runs", 0, "source_hash"], 1, "run.source_hash: expected a string"),
+    (["runs", 0, "pou_hashes"], 1, "run.pou_hashes: expected an object"),
+    (["runs", 0, "test_fb_hashes"], 1, "run.test_fb_hashes: expected an object"),
+    (["runs", 0, "baseline"], 1, "run.baseline: expected an object"),
+    (["runs", 0, "baseline", "TS_Conveyor"], 1, "run.baseline.TS_Conveyor: expected a boolean"),
+    (["runs", 0, "timings_s"], 1, "run.timings_s: expected an object"),
+    (["runs", 0, "timings_s", "execute"], "x", "run.timings_s.execute: expected a number"),
+    (["runs", 0, "results"], 1, "run.results: expected an object"),
+    (["runs", 0, "results", "m_3f9a1c2e"], 1, "run.result: expected an object"),
+    (["runs", 0, "results", "m_3f9a1c2e", "status"], 1, "run.result.status: expected a string"),
+    (
+        ["runs", 0, "results", "m_3f9a1c2e", "status"],
+        "bogus",
+        "run.result: 'bogus' is not a run status",
+    ),
+    (
+        ["runs", 0, "results", "m_3f9a1c2e", "evaluated_by"],
+        1,
+        "run.result.evaluated_by: expected a list of strings",
+    ),
+    (
+        ["runs", 0, "results", "m_3f9a1c2e", "killing_tests"],
+        1,
+        "run.result.killing_tests: expected a list of strings",
+    ),
+    # analysis
+    (["analyses", 0, "tool"], 1, "analysis.tool: expected a string"),
+    (["analyses", 0, "nusmv_timeout_s"], "x", "analysis.nusmv_timeout_s: expected a number"),
+    (["analyses", 0, "results"], 1, "analysis.results: expected an object"),
+    (["analyses", 0, "results", "m_3f9a1c2e"], 1, "analysis.result: expected an object"),
+    (
+        ["analyses", 0, "results", "m_3f9a1c2e", "outcome"],
+        1,
+        "analysis.result.outcome: expected a string",
+    ),
+    (
+        ["analyses", 0, "results", "m_3f9a1c2e", "runtime_s"],
+        "x",
+        "analysis.result.runtime_s: expected a number",
+    ),
+    (
+        ["analyses", 0, "results", "m_3f9a1c2e", "plan"],
+        1,
+        "analysis.result.plan: expected a string",
+    ),
+    (
+        ["analyses", 0, "results", "m_3f9a1c2e", "pou_hash"],
+        1,
+        "analysis.result.pou_hash: expected a string",
+    ),
+]
+
+
+@pytest.mark.parametrize(("path", "value", "message"), _TYPE_ERRORS, ids=lambda x: str(x)[:40])
+def test_every_field_names_its_record_and_name_in_its_error(
+    path: list[str | int], value: object, message: str
+) -> None:
+    with pytest.raises(SessionFormatError) as error:
+        session_from_json(_broken(path, value))
+    assert str(error.value) == message
+
+
+def test_unsupported_schema_names_both_schemas() -> None:
+    with pytest.raises(SessionFormatError) as error:
+        session_from_json(_broken(["schema"], "mt4plc.session/2"))
+    assert str(error.value) == (
+        "unsupported session schema 'mt4plc.session/2' (expected 'mt4plc.session/1')"
+    )
+
+
 def test_rejects_a_non_object() -> None:
     with pytest.raises(SessionFormatError, match="session: expected an object"):
         session_from_json([])

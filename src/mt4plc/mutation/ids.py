@@ -30,14 +30,22 @@ def identity_key(
 ) -> str:
     """The canonical text that is hashed into the id."""
     fields = [ref.pou, ref.file, ref.child, line, col, operator, original, replacement]
-    return json.dumps(fields, separators=(",", ":"), ensure_ascii=False)
+    return json.dumps(
+        fields,
+        separators=(
+            ",",
+            ":",  # pragma: no mutate - a JSON array has no key/value pairs: never used
+        ),
+        ensure_ascii=False,  # pragma: no mutate - None is falsy, so it equals False
+    )
 
 
 def mutant_id(
     ref: SourceRef, line: int, col: int, operator: str, original: str, replacement: str
 ) -> str:
     key = identity_key(ref, line, col, operator, original, replacement)
-    return ID_PREFIX + hashlib.sha256(key.encode("utf-8")).hexdigest()[:ID_HEX_DIGITS]
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()  # pragma: no mutate - "UTF-8" is utf-8
+    return ID_PREFIX + digest[:ID_HEX_DIGITS]
 
 
 def check_unique(mutants: Iterable[Mutant]) -> None:

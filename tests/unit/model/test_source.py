@@ -8,6 +8,7 @@ from hypothesis import strategies as st
 
 from mt4plc.model import Position, PouKind, PouSource, SourceRef, Span
 from mt4plc.model.source import line_at, line_starts, offset_of, sha256_text, text_of
+from tests.support import exact
 
 TEXT_LF = "ab\ncde\n\nf"
 TEXT_CRLF = "ab\r\ncde\r\n\r\nf"
@@ -69,6 +70,14 @@ def test_offset_of_lf_and_crlf() -> None:
 def test_offset_of_outside(pos: Position, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         offset_of(TEXT_LF, pos)
+
+
+def test_offset_of_column_message_gives_the_valid_range() -> None:
+    # Line 2 is "cde": columns 1..4 are valid (4 = end of the line).
+    with pytest.raises(ValueError, match=exact("column 5 is outside line 2 (1..4)")):
+        offset_of(TEXT_LF, Position(2, 5))
+    with pytest.raises(ValueError, match=exact("line 5 is outside the text (1..4)")):
+        offset_of(TEXT_LF, Position(5, 1))
 
 
 def test_offset_of_cr_is_not_a_column() -> None:

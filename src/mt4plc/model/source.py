@@ -86,7 +86,10 @@ def text_of(text: str, span: Span) -> str:
 
 def sha256_text(text: str) -> str:
     """``sha256:<hex>`` of the UTF-8 encoding of ``text``."""
-    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(
+        text.encode("utf-8")
+    ).hexdigest()  # pragma: no mutate - "UTF-8" is utf-8
+    return "sha256:" + digest
 
 
 @dataclass(frozen=True)

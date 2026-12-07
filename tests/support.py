@@ -19,6 +19,7 @@ FB_Pump and Fn_Scale mutants, so it kills line 18 only).
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -124,3 +125,8 @@ def write_project(root: Path, config: str = TWO_TARGETS_TOML, *, plan: bool = Fa
     config_path = root / "mt4plc.toml"
     config_path.write_text(config, encoding="utf-8", newline="\n")
     return config_path
+
+
+def exact(message: str) -> str:
+    """A ``pytest.raises(match=...)`` pattern that accepts exactly ``message``."""
+    return f"^{re.escape(message)}$"
