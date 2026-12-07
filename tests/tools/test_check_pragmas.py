@@ -34,6 +34,36 @@ def test_lines(line: str, ok: bool) -> None:
     assert (check_source(line + "\n", "f.py") == []) is ok
 
 
+#  Spellings the tools accept, so the check must see them too (review finding 10):
+#  * coverage.py's default exclusion is the regex
+#    #\s*(pragma|PRAGMA)[:\s]?\s*(no|NO)\s*(cover|COVER)
+#    (coverage.config.DEFAULT_EXCLUDE, coverage 7.18): the colon is optional, and so is the space
+#    between "no" and "cover";
+#  * mutmut 3 (mutation/pragma_handling.py) takes a comment that contains "# pragma:" and
+#    "no mutate" anywhere, so "no mutate" need not follow the colon directly.
+P = "# pragma"
+TOOL_SPELLINGS = [
+    f"x = 1  {P} no cover",
+    f"x = 1  {P}:nocover",
+    f"x = 1  {P}nocover",
+    f"x = 1  #{P[2:]}: no cover",
+    f"x = 1  {P}: NO COVER",
+    f"x = 1  {P}: no branch, no mutate",
+    f"x = 1  {P}: no cover, no mutate - one",
+]
+
+
+@pytest.mark.parametrize("line", TOOL_SPELLINGS)
+def test_every_spelling_the_tools_accept_needs_a_reason(line: str) -> None:
+    assert check_source(line + "\n", "f.py") != []
+    assert check_source(line + " - reached only on Windows\n", "f.py") == []
+
+
+def test_both_pragmas_on_one_line_are_both_reported() -> None:
+    line = f"x = 1  {P}: no cover, no mutate\n"
+    assert check_source(line, "f.py") == [Finding("f.py", 1, "cover"), Finding("f.py", 1, "mutate")]
+
+
 def test_findings_name_the_file_line_and_kind() -> None:
     text = f"a = 1\nb = 2  {MUTATE}\nc = 3  {COVER} - two words\n"
     assert check_source(text, "src/x.py") == [Finding("src/x.py", 2, "mutate")]
