@@ -22,7 +22,7 @@ import pytest
 
 from mt4plc.config import load_config
 from mt4plc.model.source import line_at
-from mt4plc.mutation import apply, generate, undo
+from mt4plc.mutation import apply, generate, mutated_line, undo
 from mt4plc.plans import PlanRow, TestPlan
 from mt4plc.platforms.base import PLATFORMS, CheckRequired, RunPlan, Suite, TestRef, UnknownName
 from tests.platforms.fake import FAKE
@@ -79,12 +79,15 @@ def test_name_resolution(config: Config) -> None:
         project.resolve("No_Such_Pou_Anywhere")
 
 
-def test_position_round_trip(config: Config) -> None:
+def test_position_round_trip(config: Config, tmp_path: Path) -> None:
     _, project = _open(config)
+    copy = project.working_copy(tmp_path / "copy")
     seen = 0
     for target in config.targets:
         for name in target.mutated_pous:
             source = project.read(project.resolve(name))
+            copied = copy.read(copy.resolve(name))
+            assert copied.text == source.text
             for mutant in generate(source, config.mutation.operators):
                 line = line_at(source.text, mutant.line)
                 start = mutant.col - 1
@@ -93,8 +96,12 @@ def test_position_round_trip(config: Config) -> None:
                 changed = line_at(mutated, mutant.line)
                 assert changed[start : start + len(mutant.replacement)] == mutant.replacement
                 assert undo(mutated, mutant) == source.text
+                # Plan §3.2: the mutated line from apply equals the line in the working copy.
+                in_copy = line_at(apply(copied.text, mutant), mutant.line)
+                assert in_copy == mutated_line(source.text, mutant)
                 seen += 1
     assert seen > 0
+    assert copy.source_hash() == project.source_hash()
 
 
 def _plan_for(project: Project, fb: str) -> TestPlan:
