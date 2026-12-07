@@ -1,0 +1,3526 @@
+# serializer version: 1
+# name: test_rendered_suite[R1]
+  '''
+  {
+    "schema": "mt4plc.manifest/1",
+    "plan_id": "<the plan's id>",
+    "renderer": "codesys/counit@1",
+    "test_fb": "TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>",
+    "semantics": {
+      "mapping": "one test method per plan case; the states of the case run in one method",
+      "init": "the FB under test is initialised (FB_Init) at the start of each test",
+      "cycle": "one call of the FB per state, in state order; inputs are set before the call",
+      "inputs": "VAR_IN_OUT and array inputs are passed through variables of the suite FB",
+      "outputs": "the expected outputs of a state are checked right after its call (AssertEquals)",
+      "real_comparison": "REAL and LREAL are equal within 0.0001",
+      "time": "no time passes between states"
+    },
+    "cases": {
+      "test0": [
+        "TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.Test0"
+      ],
+      "test1": [
+        "TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.Test1"
+      ],
+      "test2": [
+        "TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.Test2"
+      ],
+      "test3": [
+        "TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.Test3"
+      ],
+      "test4": [
+        "TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.Test4"
+      ],
+      "test5": [
+        "TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.Test5"
+      ],
+      "test6": [
+        "TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.Test6"
+      ],
+      "test7": [
+        "TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.Test7"
+      ]
+    },
+    "files": [
+      "Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st",
+      "Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test0.meth.st",
+      "Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test1.meth.st",
+      "Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test2.meth.st",
+      "Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test3.meth.st",
+      "Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test4.meth.st",
+      "Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test5.meth.st",
+      "Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test6.meth.st",
+      "Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test7.meth.st"
+    ]
+  }
+  === Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st
+  FUNCTION_BLOCK TS_G4LTL_Example_IndustrialAutomation_Example4_<short id> EXTENDS CoUnit.FB_TestSuite
+  VAR_INPUT
+  	sut: G4LTL_Example_IndustrialAutomation_Example4;
+  END_VAR
+  VAR_OUTPUT
+  END_VAR
+  VAR
+  END_VAR
+  
+  Test0();
+  Test1();
+  Test2();
+  Test3();
+  Test4();
+  Test5();
+  Test6();
+  Test7();
+  
+  END_FUNCTION_BLOCK
+  
+  === Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test0.meth.st
+  METHOD Test0
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test0');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.x0 := TRUE;
+  sut.x1 := FALSE;
+  sut.x2 := FALSE;
+  sut.x3 := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.y0, 'Test0 failed for y0');
+  AssertEquals_BOOL(TRUE, sut.y1, 'Test0 failed for y1');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test1.meth.st
+  METHOD Test1
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test1');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.x0 := FALSE;
+  sut.x1 := FALSE;
+  sut.x2 := TRUE;
+  sut.x3 := TRUE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.y0, 'Test1 failed for y0');
+  AssertEquals_BOOL(FALSE, sut.y1, 'Test1 failed for y1');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test2.meth.st
+  METHOD Test2
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test2');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.x0 := FALSE;
+  sut.x1 := TRUE;
+  sut.x2 := FALSE;
+  sut.x3 := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.y0, 'Test2 failed for y0');
+  AssertEquals_BOOL(FALSE, sut.y1, 'Test2 failed for y1');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test3.meth.st
+  METHOD Test3
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test3');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.x0 := TRUE;
+  sut.x1 := FALSE;
+  sut.x2 := FALSE;
+  sut.x3 := TRUE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.y0, 'Test3 failed for y0');
+  AssertEquals_BOOL(FALSE, sut.y1, 'Test3 failed for y1');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test4.meth.st
+  METHOD Test4
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test4');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.x0 := FALSE;
+  sut.x1 := TRUE;
+  sut.x2 := TRUE;
+  sut.x3 := TRUE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.y0, 'Test4 failed for y0');
+  AssertEquals_BOOL(FALSE, sut.y1, 'Test4 failed for y1');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test5.meth.st
+  METHOD Test5
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test5');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.x0 := TRUE;
+  sut.x1 := FALSE;
+  sut.x2 := TRUE;
+  sut.x3 := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.y0, 'Test5 failed for y0');
+  AssertEquals_BOOL(FALSE, sut.y1, 'Test5 failed for y1');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test6.meth.st
+  METHOD Test6
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test6');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.x0 := TRUE;
+  sut.x1 := TRUE;
+  sut.x2 := FALSE;
+  sut.x3 := TRUE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.y0, 'Test6 failed for y0');
+  AssertEquals_BOOL(FALSE, sut.y1, 'Test6 failed for y1');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_G4LTL_Example_IndustrialAutomation_Example4_<short id>.fb.st^/Test7.meth.st
+  METHOD Test7
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test7');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.x0 := TRUE;
+  sut.x1 := TRUE;
+  sut.x2 := TRUE;
+  sut.x3 := TRUE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.y0, 'Test7 failed for y0');
+  AssertEquals_BOOL(FALSE, sut.y1, 'Test7 failed for y1');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  '''
+# ---
+# name: test_rendered_suite[R2]
+  '''
+  {
+    "schema": "mt4plc.manifest/1",
+    "plan_id": "<the plan's id>",
+    "renderer": "codesys/counit@1",
+    "test_fb": "TS_GEN_BIT_<short id>",
+    "semantics": {
+      "mapping": "one test method per plan case; the states of the case run in one method",
+      "init": "the FB under test is initialised (FB_Init) at the start of each test",
+      "cycle": "one call of the FB per state, in state order; inputs are set before the call",
+      "inputs": "VAR_IN_OUT and array inputs are passed through variables of the suite FB",
+      "outputs": "the expected outputs of a state are checked right after its call (AssertEquals)",
+      "real_comparison": "REAL and LREAL are equal within 0.0001",
+      "time": "no time passes between states"
+    },
+    "cases": {
+      "test0": [
+        "TS_GEN_BIT_<short id>.Test0"
+      ],
+      "test1": [
+        "TS_GEN_BIT_<short id>.Test1"
+      ],
+      "test2": [
+        "TS_GEN_BIT_<short id>.Test2"
+      ],
+      "test3": [
+        "TS_GEN_BIT_<short id>.Test3"
+      ],
+      "test4": [
+        "TS_GEN_BIT_<short id>.Test4"
+      ],
+      "test5": [
+        "TS_GEN_BIT_<short id>.Test5"
+      ],
+      "test6": [
+        "TS_GEN_BIT_<short id>.Test6"
+      ],
+      "test7": [
+        "TS_GEN_BIT_<short id>.Test7"
+      ],
+      "test8": [
+        "TS_GEN_BIT_<short id>.Test8"
+      ],
+      "test9": [
+        "TS_GEN_BIT_<short id>.Test9"
+      ],
+      "test10": [
+        "TS_GEN_BIT_<short id>.Test10"
+      ],
+      "test11": [
+        "TS_GEN_BIT_<short id>.Test11"
+      ]
+    },
+    "files": [
+      "Application.iecapp^/TS_GEN_BIT_<short id>.fb.st",
+      "Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test0.meth.st",
+      "Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test1.meth.st",
+      "Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test10.meth.st",
+      "Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test11.meth.st",
+      "Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test2.meth.st",
+      "Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test3.meth.st",
+      "Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test4.meth.st",
+      "Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test5.meth.st",
+      "Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test6.meth.st",
+      "Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test7.meth.st",
+      "Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test8.meth.st",
+      "Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test9.meth.st"
+    ]
+  }
+  === Application.iecapp^/TS_GEN_BIT_<short id>.fb.st
+  FUNCTION_BLOCK TS_GEN_BIT_<short id> EXTENDS CoUnit.FB_TestSuite
+  VAR_INPUT
+  	sut: GEN_BIT;
+  END_VAR
+  VAR_OUTPUT
+  END_VAR
+  VAR
+  END_VAR
+  
+  Test0();
+  Test1();
+  Test2();
+  Test3();
+  Test4();
+  Test5();
+  Test6();
+  Test7();
+  Test8();
+  Test9();
+  Test10();
+  Test11();
+  
+  END_FUNCTION_BLOCK
+  
+  === Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test0.meth.st
+  METHOD Test0
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test0');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#00000001;
+  sut.IN1 := DWORD#16#00000002;
+  sut.IN2 := DWORD#16#00000004;
+  sut.IN3 := DWORD#16#00000008;
+  sut.CLK := TRUE;
+  sut.STEPS := 4;
+  sut.REP := 0;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test0 [state0] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test0 [state0] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test0 [state0] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test0 [state0] failed for Q3');
+  AssertEquals_INT(1, sut.CNT, 'Test0 [state0] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test0 [state0] failed for RUN');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#FFFFFFFF;
+  sut.IN1 := DWORD#16#FFFFFFFF;
+  sut.IN2 := DWORD#16#FFFFFFFF;
+  sut.IN3 := DWORD#16#FFFFFFFF;
+  sut.CLK := TRUE;
+  sut.STEPS := 4;
+  sut.REP := 0;
+  sut.RST := TRUE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test0 [state1] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test0 [state1] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test0 [state1] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test0 [state1] failed for Q3');
+  AssertEquals_INT(0, sut.CNT, 'Test0 [state1] failed for CNT');
+  AssertEquals_BOOL(FALSE, sut.RUN, 'Test0 [state1] failed for RUN');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test1.meth.st
+  METHOD Test1
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test1');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#0000000F;
+  sut.IN1 := DWORD#16#0000000A;
+  sut.IN2 := DWORD#16#00000005;
+  sut.IN3 := DWORD#16#00000000;
+  sut.CLK := TRUE;
+  sut.STEPS := 3;
+  sut.REP := 0;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test1 [state0] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test1 [state0] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test1 [state0] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test1 [state0] failed for Q3');
+  AssertEquals_INT(1, sut.CNT, 'Test1 [state0] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test1 [state0] failed for RUN');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#00000000;
+  sut.IN1 := DWORD#16#00000000;
+  sut.IN2 := DWORD#16#00000000;
+  sut.IN3 := DWORD#16#FFFFFFFF;
+  sut.CLK := FALSE;
+  sut.STEPS := 3;
+  sut.REP := 0;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test1 [state1] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test1 [state1] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test1 [state1] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test1 [state1] failed for Q3');
+  AssertEquals_INT(1, sut.CNT, 'Test1 [state1] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test1 [state1] failed for RUN');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test10.meth.st
+  METHOD Test10
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test10');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#00000001;
+  sut.IN1 := DWORD#16#00000001;
+  sut.IN2 := DWORD#16#00000001;
+  sut.IN3 := DWORD#16#00000001;
+  sut.CLK := TRUE;
+  sut.STEPS := 2;
+  sut.REP := 0;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test10 [state0] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test10 [state0] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test10 [state0] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test10 [state0] failed for Q3');
+  AssertEquals_INT(1, sut.CNT, 'Test10 [state0] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test10 [state0] failed for RUN');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#FFFFFFFF;
+  sut.IN1 := DWORD#16#FFFFFFFF;
+  sut.IN2 := DWORD#16#FFFFFFFF;
+  sut.IN3 := DWORD#16#FFFFFFFF;
+  sut.CLK := FALSE;
+  sut.STEPS := 2;
+  sut.REP := 0;
+  sut.RST := TRUE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test10 [state1] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test10 [state1] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test10 [state1] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test10 [state1] failed for Q3');
+  AssertEquals_INT(0, sut.CNT, 'Test10 [state1] failed for CNT');
+  AssertEquals_BOOL(FALSE, sut.RUN, 'Test10 [state1] failed for RUN');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test11.meth.st
+  METHOD Test11
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test11');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#00000000;
+  sut.IN1 := DWORD#16#00000001;
+  sut.IN2 := DWORD#16#00000002;
+  sut.IN3 := DWORD#16#00000003;
+  sut.CLK := TRUE;
+  sut.STEPS := 1;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test11 [state0] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test11 [state0] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test11 [state0] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test11 [state0] failed for Q3');
+  AssertEquals_INT(1, sut.CNT, 'Test11 [state0] failed for CNT');
+  AssertEquals_BOOL(FALSE, sut.RUN, 'Test11 [state0] failed for RUN');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#FFFFFFFF;
+  sut.IN1 := DWORD#16#FFFFFFFF;
+  sut.IN2 := DWORD#16#FFFFFFFF;
+  sut.IN3 := DWORD#16#FFFFFFFF;
+  sut.CLK := TRUE;
+  sut.STEPS := 1;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test11 [state1] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test11 [state1] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test11 [state1] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test11 [state1] failed for Q3');
+  AssertEquals_INT(1, sut.CNT, 'Test11 [state1] failed for CNT');
+  AssertEquals_BOOL(FALSE, sut.RUN, 'Test11 [state1] failed for RUN');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test2.meth.st
+  METHOD Test2
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test2');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#0000000A;
+  sut.IN1 := DWORD#16#00000005;
+  sut.IN2 := DWORD#16#0000000F;
+  sut.IN3 := DWORD#16#00000000;
+  sut.CLK := TRUE;
+  sut.STEPS := 4;
+  sut.REP := 0;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test2 [state0] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test2 [state0] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test2 [state0] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test2 [state0] failed for Q3');
+  AssertEquals_INT(1, sut.CNT, 'Test2 [state0] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test2 [state0] failed for RUN');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#0000000A;
+  sut.IN1 := DWORD#16#00000005;
+  sut.IN2 := DWORD#16#0000000F;
+  sut.IN3 := DWORD#16#00000000;
+  sut.CLK := TRUE;
+  sut.STEPS := 4;
+  sut.REP := 0;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test2 [state1] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test2 [state1] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test2 [state1] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test2 [state1] failed for Q3');
+  AssertEquals_INT(2, sut.CNT, 'Test2 [state1] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test2 [state1] failed for RUN');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#0000000A;
+  sut.IN1 := DWORD#16#00000005;
+  sut.IN2 := DWORD#16#0000000F;
+  sut.IN3 := DWORD#16#00000000;
+  sut.CLK := TRUE;
+  sut.STEPS := 4;
+  sut.REP := 0;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test2 [state2] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test2 [state2] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test2 [state2] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test2 [state2] failed for Q3');
+  AssertEquals_INT(3, sut.CNT, 'Test2 [state2] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test2 [state2] failed for RUN');
+  
+  // --- Cycle 3 (state3) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#0000000A;
+  sut.IN1 := DWORD#16#00000005;
+  sut.IN2 := DWORD#16#0000000F;
+  sut.IN3 := DWORD#16#00000000;
+  sut.CLK := TRUE;
+  sut.STEPS := 4;
+  sut.REP := 0;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test2 [state3] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test2 [state3] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test2 [state3] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test2 [state3] failed for Q3');
+  AssertEquals_INT(4, sut.CNT, 'Test2 [state3] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test2 [state3] failed for RUN');
+  
+  // --- Cycle 4 (state4) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#0000000A;
+  sut.IN1 := DWORD#16#00000005;
+  sut.IN2 := DWORD#16#0000000F;
+  sut.IN3 := DWORD#16#00000000;
+  sut.CLK := TRUE;
+  sut.STEPS := 4;
+  sut.REP := 0;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test2 [state4] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test2 [state4] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test2 [state4] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test2 [state4] failed for Q3');
+  AssertEquals_INT(1, sut.CNT, 'Test2 [state4] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test2 [state4] failed for RUN');
+  
+  // --- Cycle 5 (state5) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#00000003;
+  sut.IN1 := DWORD#16#0000000C;
+  sut.IN2 := DWORD#16#00000008;
+  sut.IN3 := DWORD#16#00000001;
+  sut.CLK := TRUE;
+  sut.STEPS := 4;
+  sut.REP := 0;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test2 [state5] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test2 [state5] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test2 [state5] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test2 [state5] failed for Q3');
+  AssertEquals_INT(2, sut.CNT, 'Test2 [state5] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test2 [state5] failed for RUN');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test3.meth.st
+  METHOD Test3
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test3');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#00000007;
+  sut.IN1 := DWORD#16#00000002;
+  sut.IN2 := DWORD#16#00000004;
+  sut.IN3 := DWORD#16#00000001;
+  sut.CLK := TRUE;
+  sut.STEPS := 3;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test3 [state0] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test3 [state0] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test3 [state0] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test3 [state0] failed for Q3');
+  AssertEquals_INT(1, sut.CNT, 'Test3 [state0] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test3 [state0] failed for RUN');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#00000007;
+  sut.IN1 := DWORD#16#00000002;
+  sut.IN2 := DWORD#16#00000004;
+  sut.IN3 := DWORD#16#00000001;
+  sut.CLK := TRUE;
+  sut.STEPS := 3;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test3 [state1] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test3 [state1] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test3 [state1] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test3 [state1] failed for Q3');
+  AssertEquals_INT(2, sut.CNT, 'Test3 [state1] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test3 [state1] failed for RUN');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#00000007;
+  sut.IN1 := DWORD#16#00000002;
+  sut.IN2 := DWORD#16#00000004;
+  sut.IN3 := DWORD#16#00000001;
+  sut.CLK := TRUE;
+  sut.STEPS := 3;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test3 [state2] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test3 [state2] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test3 [state2] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test3 [state2] failed for Q3');
+  AssertEquals_INT(3, sut.CNT, 'Test3 [state2] failed for CNT');
+  AssertEquals_BOOL(FALSE, sut.RUN, 'Test3 [state2] failed for RUN');
+  
+  // --- Cycle 3 (state3) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#FFFFFFFF;
+  sut.IN1 := DWORD#16#FFFFFFFF;
+  sut.IN2 := DWORD#16#FFFFFFFF;
+  sut.IN3 := DWORD#16#FFFFFFFF;
+  sut.CLK := TRUE;
+  sut.STEPS := 3;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test3 [state3] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test3 [state3] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test3 [state3] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test3 [state3] failed for Q3');
+  AssertEquals_INT(3, sut.CNT, 'Test3 [state3] failed for CNT');
+  AssertEquals_BOOL(FALSE, sut.RUN, 'Test3 [state3] failed for RUN');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test4.meth.st
+  METHOD Test4
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test4');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#00000001;
+  sut.IN1 := DWORD#16#00000002;
+  sut.IN2 := DWORD#16#00000003;
+  sut.IN3 := DWORD#16#00000000;
+  sut.CLK := TRUE;
+  sut.STEPS := 2;
+  sut.REP := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test4 [state0] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test4 [state0] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test4 [state0] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test4 [state0] failed for Q3');
+  AssertEquals_INT(1, sut.CNT, 'Test4 [state0] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test4 [state0] failed for RUN');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#00000001;
+  sut.IN1 := DWORD#16#00000002;
+  sut.IN2 := DWORD#16#00000003;
+  sut.IN3 := DWORD#16#00000000;
+  sut.CLK := TRUE;
+  sut.STEPS := 2;
+  sut.REP := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test4 [state1] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test4 [state1] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test4 [state1] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test4 [state1] failed for Q3');
+  AssertEquals_INT(2, sut.CNT, 'Test4 [state1] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test4 [state1] failed for RUN');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#00000002;
+  sut.IN1 := DWORD#16#00000001;
+  sut.IN2 := DWORD#16#00000000;
+  sut.IN3 := DWORD#16#00000003;
+  sut.CLK := TRUE;
+  sut.STEPS := 2;
+  sut.REP := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test4 [state2] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test4 [state2] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test4 [state2] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test4 [state2] failed for Q3');
+  AssertEquals_INT(1, sut.CNT, 'Test4 [state2] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test4 [state2] failed for RUN');
+  
+  // --- Cycle 3 (state3) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#00000002;
+  sut.IN1 := DWORD#16#00000001;
+  sut.IN2 := DWORD#16#00000000;
+  sut.IN3 := DWORD#16#00000003;
+  sut.CLK := TRUE;
+  sut.STEPS := 2;
+  sut.REP := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test4 [state3] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test4 [state3] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test4 [state3] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test4 [state3] failed for Q3');
+  AssertEquals_INT(2, sut.CNT, 'Test4 [state3] failed for CNT');
+  AssertEquals_BOOL(FALSE, sut.RUN, 'Test4 [state3] failed for RUN');
+  
+  // --- Cycle 4 (state4) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#FFFFFFFF;
+  sut.IN1 := DWORD#16#FFFFFFFF;
+  sut.IN2 := DWORD#16#FFFFFFFF;
+  sut.IN3 := DWORD#16#FFFFFFFF;
+  sut.CLK := TRUE;
+  sut.STEPS := 2;
+  sut.REP := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test4 [state4] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test4 [state4] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test4 [state4] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test4 [state4] failed for Q3');
+  AssertEquals_INT(2, sut.CNT, 'Test4 [state4] failed for CNT');
+  AssertEquals_BOOL(FALSE, sut.RUN, 'Test4 [state4] failed for RUN');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test5.meth.st
+  METHOD Test5
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test5');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#FFFFFFFF;
+  sut.IN1 := DWORD#16#80000000;
+  sut.IN2 := DWORD#16#7FFFFFFF;
+  sut.IN3 := DWORD#16#00000000;
+  sut.CLK := TRUE;
+  sut.STEPS := 32767;
+  sut.REP := 32767;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test5 failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test5 failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test5 failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test5 failed for Q3');
+  AssertEquals_INT(1, sut.CNT, 'Test5 failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test5 failed for RUN');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test6.meth.st
+  METHOD Test6
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test6');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state0] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state0] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state0] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state0] failed for Q3');
+  AssertEquals_INT(1, sut.CNT, 'Test6 [state0] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state0] failed for RUN');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state1] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state1] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state1] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state1] failed for Q3');
+  AssertEquals_INT(2, sut.CNT, 'Test6 [state1] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state1] failed for RUN');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state2] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state2] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state2] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state2] failed for Q3');
+  AssertEquals_INT(3, sut.CNT, 'Test6 [state2] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state2] failed for RUN');
+  
+  // --- Cycle 3 (state3) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state3] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state3] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state3] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state3] failed for Q3');
+  AssertEquals_INT(4, sut.CNT, 'Test6 [state3] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state3] failed for RUN');
+  
+  // --- Cycle 4 (state4) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state4] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state4] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state4] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state4] failed for Q3');
+  AssertEquals_INT(5, sut.CNT, 'Test6 [state4] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state4] failed for RUN');
+  
+  // --- Cycle 5 (state5) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state5] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state5] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state5] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state5] failed for Q3');
+  AssertEquals_INT(6, sut.CNT, 'Test6 [state5] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state5] failed for RUN');
+  
+  // --- Cycle 6 (state6) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state6] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state6] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state6] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state6] failed for Q3');
+  AssertEquals_INT(7, sut.CNT, 'Test6 [state6] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state6] failed for RUN');
+  
+  // --- Cycle 7 (state7) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state7] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state7] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state7] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state7] failed for Q3');
+  AssertEquals_INT(8, sut.CNT, 'Test6 [state7] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state7] failed for RUN');
+  
+  // --- Cycle 8 (state8) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state8] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state8] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state8] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state8] failed for Q3');
+  AssertEquals_INT(9, sut.CNT, 'Test6 [state8] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state8] failed for RUN');
+  
+  // --- Cycle 9 (state9) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state9] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state9] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state9] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state9] failed for Q3');
+  AssertEquals_INT(10, sut.CNT, 'Test6 [state9] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state9] failed for RUN');
+  
+  // --- Cycle 10 (state10) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state10] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state10] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state10] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state10] failed for Q3');
+  AssertEquals_INT(11, sut.CNT, 'Test6 [state10] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state10] failed for RUN');
+  
+  // --- Cycle 11 (state11) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state11] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state11] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state11] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state11] failed for Q3');
+  AssertEquals_INT(12, sut.CNT, 'Test6 [state11] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state11] failed for RUN');
+  
+  // --- Cycle 12 (state12) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state12] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state12] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state12] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state12] failed for Q3');
+  AssertEquals_INT(13, sut.CNT, 'Test6 [state12] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state12] failed for RUN');
+  
+  // --- Cycle 13 (state13) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state13] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state13] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state13] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state13] failed for Q3');
+  AssertEquals_INT(14, sut.CNT, 'Test6 [state13] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state13] failed for RUN');
+  
+  // --- Cycle 14 (state14) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state14] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state14] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state14] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state14] failed for Q3');
+  AssertEquals_INT(15, sut.CNT, 'Test6 [state14] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state14] failed for RUN');
+  
+  // --- Cycle 15 (state15) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state15] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state15] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state15] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state15] failed for Q3');
+  AssertEquals_INT(16, sut.CNT, 'Test6 [state15] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state15] failed for RUN');
+  
+  // --- Cycle 16 (state16) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state16] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state16] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state16] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state16] failed for Q3');
+  AssertEquals_INT(17, sut.CNT, 'Test6 [state16] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state16] failed for RUN');
+  
+  // --- Cycle 17 (state17) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state17] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state17] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state17] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state17] failed for Q3');
+  AssertEquals_INT(18, sut.CNT, 'Test6 [state17] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state17] failed for RUN');
+  
+  // --- Cycle 18 (state18) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state18] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state18] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state18] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state18] failed for Q3');
+  AssertEquals_INT(19, sut.CNT, 'Test6 [state18] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state18] failed for RUN');
+  
+  // --- Cycle 19 (state19) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state19] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state19] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state19] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state19] failed for Q3');
+  AssertEquals_INT(20, sut.CNT, 'Test6 [state19] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state19] failed for RUN');
+  
+  // --- Cycle 20 (state20) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state20] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state20] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state20] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state20] failed for Q3');
+  AssertEquals_INT(21, sut.CNT, 'Test6 [state20] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state20] failed for RUN');
+  
+  // --- Cycle 21 (state21) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state21] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state21] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state21] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state21] failed for Q3');
+  AssertEquals_INT(22, sut.CNT, 'Test6 [state21] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state21] failed for RUN');
+  
+  // --- Cycle 22 (state22) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state22] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state22] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state22] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state22] failed for Q3');
+  AssertEquals_INT(23, sut.CNT, 'Test6 [state22] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state22] failed for RUN');
+  
+  // --- Cycle 23 (state23) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state23] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state23] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state23] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state23] failed for Q3');
+  AssertEquals_INT(24, sut.CNT, 'Test6 [state23] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state23] failed for RUN');
+  
+  // --- Cycle 24 (state24) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state24] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state24] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state24] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state24] failed for Q3');
+  AssertEquals_INT(25, sut.CNT, 'Test6 [state24] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state24] failed for RUN');
+  
+  // --- Cycle 25 (state25) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state25] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state25] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state25] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state25] failed for Q3');
+  AssertEquals_INT(26, sut.CNT, 'Test6 [state25] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state25] failed for RUN');
+  
+  // --- Cycle 26 (state26) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state26] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state26] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state26] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state26] failed for Q3');
+  AssertEquals_INT(27, sut.CNT, 'Test6 [state26] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state26] failed for RUN');
+  
+  // --- Cycle 27 (state27) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state27] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state27] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state27] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state27] failed for Q3');
+  AssertEquals_INT(28, sut.CNT, 'Test6 [state27] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state27] failed for RUN');
+  
+  // --- Cycle 28 (state28) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state28] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state28] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state28] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state28] failed for Q3');
+  AssertEquals_INT(29, sut.CNT, 'Test6 [state28] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state28] failed for RUN');
+  
+  // --- Cycle 29 (state29) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state29] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state29] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state29] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state29] failed for Q3');
+  AssertEquals_INT(30, sut.CNT, 'Test6 [state29] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state29] failed for RUN');
+  
+  // --- Cycle 30 (state30) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test6 [state30] failed for Q0');
+  AssertEquals_BOOL(TRUE, sut.Q1, 'Test6 [state30] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test6 [state30] failed for Q2');
+  AssertEquals_BOOL(TRUE, sut.Q3, 'Test6 [state30] failed for Q3');
+  AssertEquals_INT(31, sut.CNT, 'Test6 [state30] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test6 [state30] failed for RUN');
+  
+  // --- Cycle 31 (state31) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#80000000;
+  sut.IN1 := DWORD#16#7FFFFFFF;
+  sut.IN2 := DWORD#16#AAAAAAAA;
+  sut.IN3 := DWORD#16#55555555;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test6 [state31] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test6 [state31] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state31] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state31] failed for Q3');
+  AssertEquals_INT(32, sut.CNT, 'Test6 [state31] failed for CNT');
+  AssertEquals_BOOL(FALSE, sut.RUN, 'Test6 [state31] failed for RUN');
+  
+  // --- Cycle 32 (state32) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#00000000;
+  sut.IN1 := DWORD#16#00000000;
+  sut.IN2 := DWORD#16#00000000;
+  sut.IN3 := DWORD#16#00000000;
+  sut.CLK := TRUE;
+  sut.STEPS := 32;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q0, 'Test6 [state32] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test6 [state32] failed for Q1');
+  AssertEquals_BOOL(TRUE, sut.Q2, 'Test6 [state32] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test6 [state32] failed for Q3');
+  AssertEquals_INT(32, sut.CNT, 'Test6 [state32] failed for CNT');
+  AssertEquals_BOOL(FALSE, sut.RUN, 'Test6 [state32] failed for RUN');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test7.meth.st
+  METHOD Test7
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test7');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#FFFFFFFF;
+  sut.IN1 := DWORD#16#FFFFFFFF;
+  sut.IN2 := DWORD#16#FFFFFFFF;
+  sut.IN3 := DWORD#16#FFFFFFFF;
+  sut.CLK := TRUE;
+  sut.STEPS := 0;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test7 [state0] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test7 [state0] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test7 [state0] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test7 [state0] failed for Q3');
+  AssertEquals_INT(1, sut.CNT, 'Test7 [state0] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test7 [state0] failed for RUN');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#00000000;
+  sut.IN1 := DWORD#16#00000000;
+  sut.IN2 := DWORD#16#00000000;
+  sut.IN3 := DWORD#16#00000000;
+  sut.CLK := TRUE;
+  sut.STEPS := 0;
+  sut.REP := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test7 [state1] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test7 [state1] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test7 [state1] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test7 [state1] failed for Q3');
+  AssertEquals_INT(2, sut.CNT, 'Test7 [state1] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test7 [state1] failed for RUN');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test8.meth.st
+  METHOD Test8
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test8');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#FFFFFFFF;
+  sut.IN1 := DWORD#16#00000001;
+  sut.IN2 := DWORD#16#80000000;
+  sut.IN3 := DWORD#16#7FFFFFFF;
+  sut.CLK := TRUE;
+  sut.STEPS := -32768;
+  sut.REP := 0;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test8 [state0] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test8 [state0] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test8 [state0] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test8 [state0] failed for Q3');
+  AssertEquals_INT(1, sut.CNT, 'Test8 [state0] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test8 [state0] failed for RUN');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#00000000;
+  sut.IN1 := DWORD#16#00000000;
+  sut.IN2 := DWORD#16#00000000;
+  sut.IN3 := DWORD#16#00000000;
+  sut.CLK := TRUE;
+  sut.STEPS := -32768;
+  sut.REP := 0;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test8 [state1] failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test8 [state1] failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test8 [state1] failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test8 [state1] failed for Q3');
+  AssertEquals_INT(2, sut.CNT, 'Test8 [state1] failed for CNT');
+  AssertEquals_BOOL(TRUE, sut.RUN, 'Test8 [state1] failed for RUN');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_BIT_<short id>.fb.st^/Test9.meth.st
+  METHOD Test9
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test9');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.IN0 := DWORD#16#FFFFFFFF;
+  sut.IN1 := DWORD#16#FFFFFFFF;
+  sut.IN2 := DWORD#16#FFFFFFFF;
+  sut.IN3 := DWORD#16#FFFFFFFF;
+  sut.CLK := TRUE;
+  sut.STEPS := 1;
+  sut.REP := -32768;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q0, 'Test9 failed for Q0');
+  AssertEquals_BOOL(FALSE, sut.Q1, 'Test9 failed for Q1');
+  AssertEquals_BOOL(FALSE, sut.Q2, 'Test9 failed for Q2');
+  AssertEquals_BOOL(FALSE, sut.Q3, 'Test9 failed for Q3');
+  AssertEquals_INT(0, sut.CNT, 'Test9 failed for CNT');
+  AssertEquals_BOOL(FALSE, sut.RUN, 'Test9 failed for RUN');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  '''
+# ---
+# name: test_rendered_suite[R3]
+  '''
+  {
+    "schema": "mt4plc.manifest/1",
+    "plan_id": "<the plan's id>",
+    "renderer": "codesys/counit@1",
+    "test_fb": "TS_FT_AVG_<short id>",
+    "semantics": {
+      "mapping": "one test method per plan case; the states of the case run in one method",
+      "init": "the FB under test is initialised (FB_Init) at the start of each test",
+      "cycle": "one call of the FB per state, in state order; inputs are set before the call",
+      "inputs": "VAR_IN_OUT and array inputs are passed through variables of the suite FB",
+      "outputs": "the expected outputs of a state are checked right after its call (AssertEquals)",
+      "real_comparison": "REAL and LREAL are equal within 0.0001",
+      "time": "no time passes between states"
+    },
+    "cases": {
+      "test0": [
+        "TS_FT_AVG_<short id>.Test0"
+      ],
+      "test1": [
+        "TS_FT_AVG_<short id>.Test1"
+      ],
+      "test2": [
+        "TS_FT_AVG_<short id>.Test2"
+      ],
+      "test3": [
+        "TS_FT_AVG_<short id>.Test3"
+      ],
+      "test4": [
+        "TS_FT_AVG_<short id>.Test4"
+      ],
+      "test5": [
+        "TS_FT_AVG_<short id>.Test5"
+      ],
+      "test6": [
+        "TS_FT_AVG_<short id>.Test6"
+      ],
+      "test7": [
+        "TS_FT_AVG_<short id>.Test7"
+      ],
+      "test8": [
+        "TS_FT_AVG_<short id>.Test8"
+      ],
+      "test9": [
+        "TS_FT_AVG_<short id>.Test9"
+      ],
+      "test10": [
+        "TS_FT_AVG_<short id>.Test10"
+      ],
+      "test11": [
+        "TS_FT_AVG_<short id>.Test11"
+      ],
+      "test12": [
+        "TS_FT_AVG_<short id>.Test12"
+      ],
+      "test13": [
+        "TS_FT_AVG_<short id>.Test13"
+      ]
+    },
+    "files": [
+      "Application.iecapp^/TS_FT_AVG_<short id>.fb.st",
+      "Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test0.meth.st",
+      "Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test1.meth.st",
+      "Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test10.meth.st",
+      "Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test11.meth.st",
+      "Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test12.meth.st",
+      "Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test13.meth.st",
+      "Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test2.meth.st",
+      "Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test3.meth.st",
+      "Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test4.meth.st",
+      "Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test5.meth.st",
+      "Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test6.meth.st",
+      "Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test7.meth.st",
+      "Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test8.meth.st",
+      "Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test9.meth.st"
+    ]
+  }
+  === Application.iecapp^/TS_FT_AVG_<short id>.fb.st
+  FUNCTION_BLOCK TS_FT_AVG_<short id> EXTENDS CoUnit.FB_TestSuite
+  VAR_INPUT
+  	sut: FT_AVG;
+  END_VAR
+  VAR_OUTPUT
+  END_VAR
+  VAR
+  END_VAR
+  
+  Test0();
+  Test1();
+  Test2();
+  Test3();
+  Test4();
+  Test5();
+  Test6();
+  Test7();
+  Test8();
+  Test9();
+  Test10();
+  Test11();
+  Test12();
+  Test13();
+  
+  END_FUNCTION_BLOCK
+  
+  === Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test0.meth.st
+  METHOD Test0
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test0');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN := 10.0;
+  sut.E := TRUE;
+  sut.N := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(10.0, sut.AVG, 0.0001, 'Test0 [state0] failed for AVG');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN := 20.0;
+  sut.E := TRUE;
+  sut.N := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(20.0, sut.AVG, 0.0001, 'Test0 [state1] failed for AVG');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN := -5.0;
+  sut.E := TRUE;
+  sut.N := 1;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(-5.0, sut.AVG, 0.0001, 'Test0 [state2] failed for AVG');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test1.meth.st
+  METHOD Test1
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test1');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN := 0.0;
+  sut.E := TRUE;
+  sut.N := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(0.0, sut.AVG, 0.0001, 'Test1 [state0] failed for AVG');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN := 2.0;
+  sut.E := TRUE;
+  sut.N := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(1.0, sut.AVG, 0.0001, 'Test1 [state1] failed for AVG');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN := 4.0;
+  sut.E := TRUE;
+  sut.N := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(3.0, sut.AVG, 0.0001, 'Test1 [state2] failed for AVG');
+  
+  // --- Cycle 3 (state3) ---
+  // Arrange: Inputs
+  sut.IN := 6.0;
+  sut.E := TRUE;
+  sut.N := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(5.0, sut.AVG, 0.0001, 'Test1 [state3] failed for AVG');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test10.meth.st
+  METHOD Test10
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test10');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN := -2.0;
+  sut.E := TRUE;
+  sut.N := 2;
+  sut.RST := TRUE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(-2.0, sut.AVG, 0.0001, 'Test10 [state0] failed for AVG');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN := 2.0;
+  sut.E := TRUE;
+  sut.N := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(0.0, sut.AVG, 0.0001, 'Test10 [state1] failed for AVG');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test11.meth.st
+  METHOD Test11
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test11');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN := -4.0;
+  sut.E := TRUE;
+  sut.N := 4;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(-4.0, sut.AVG, 0.0001, 'Test11 [state0] failed for AVG');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN := 0.0;
+  sut.E := TRUE;
+  sut.N := 4;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(-3.0, sut.AVG, 0.0001, 'Test11 [state1] failed for AVG');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN := 4.0;
+  sut.E := TRUE;
+  sut.N := 4;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(-1.0, sut.AVG, 0.0001, 'Test11 [state2] failed for AVG');
+  
+  // --- Cycle 3 (state3) ---
+  // Arrange: Inputs
+  sut.IN := 8.0;
+  sut.E := TRUE;
+  sut.N := 4;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(2.0, sut.AVG, 0.0001, 'Test11 [state3] failed for AVG');
+  
+  // --- Cycle 4 (state4) ---
+  // Arrange: Inputs
+  sut.IN := 12.0;
+  sut.E := TRUE;
+  sut.N := 4;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(6.0, sut.AVG, 0.0001, 'Test11 [state4] failed for AVG');
+  
+  // --- Cycle 5 (state5) ---
+  // Arrange: Inputs
+  sut.IN := 16.0;
+  sut.E := TRUE;
+  sut.N := 4;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(10.0, sut.AVG, 0.0001, 'Test11 [state5] failed for AVG');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test12.meth.st
+  METHOD Test12
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test12');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN := 31.0;
+  sut.E := TRUE;
+  sut.N := 31;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(31.0, sut.AVG, 0.0001, 'Test12 [state0] failed for AVG');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN := 0.0;
+  sut.E := TRUE;
+  sut.N := 31;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(30.0, sut.AVG, 0.0001, 'Test12 [state1] failed for AVG');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN := 62.0;
+  sut.E := TRUE;
+  sut.N := 31;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(31.0, sut.AVG, 0.0001, 'Test12 [state2] failed for AVG');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test13.meth.st
+  METHOD Test13
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test13');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN := 1.5;
+  sut.E := TRUE;
+  sut.N := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(1.5, sut.AVG, 0.0001, 'Test13 [state0] failed for AVG');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN := 2.5;
+  sut.E := TRUE;
+  sut.N := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(2.0, sut.AVG, 0.0001, 'Test13 [state1] failed for AVG');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN := 3.5;
+  sut.E := TRUE;
+  sut.N := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(3.0, sut.AVG, 0.0001, 'Test13 [state2] failed for AVG');
+  
+  // --- Cycle 3 (state3) ---
+  // Arrange: Inputs
+  sut.IN := 4.5;
+  sut.E := TRUE;
+  sut.N := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(4.0, sut.AVG, 0.0001, 'Test13 [state3] failed for AVG');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test2.meth.st
+  METHOD Test2
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test2');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN := 3.0;
+  sut.E := TRUE;
+  sut.N := 3;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(3.0, sut.AVG, 0.0001, 'Test2 [state0] failed for AVG');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN := 9.0;
+  sut.E := FALSE;
+  sut.N := 3;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(3.0, sut.AVG, 0.0001, 'Test2 [state1] failed for AVG');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN := 6.0;
+  sut.E := TRUE;
+  sut.N := 3;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(4.0, sut.AVG, 0.0001, 'Test2 [state2] failed for AVG');
+  
+  // --- Cycle 3 (state3) ---
+  // Arrange: Inputs
+  sut.IN := 12.0;
+  sut.E := TRUE;
+  sut.N := 3;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(7.0, sut.AVG, 0.0001, 'Test2 [state3] failed for AVG');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test3.meth.st
+  METHOD Test3
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test3');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN := 1.0;
+  sut.E := TRUE;
+  sut.N := 3;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(1.0, sut.AVG, 0.0001, 'Test3 [state0] failed for AVG');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN := 4.0;
+  sut.E := TRUE;
+  sut.N := 3;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(2.0, sut.AVG, 0.0001, 'Test3 [state1] failed for AVG');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN := 10.0;
+  sut.E := TRUE;
+  sut.N := 3;
+  sut.RST := TRUE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(10.0, sut.AVG, 0.0001, 'Test3 [state2] failed for AVG');
+  
+  // --- Cycle 3 (state3) ---
+  // Arrange: Inputs
+  sut.IN := 13.0;
+  sut.E := TRUE;
+  sut.N := 3;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(11.0, sut.AVG, 0.0001, 'Test3 [state3] failed for AVG');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test4.meth.st
+  METHOD Test4
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test4');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN := 5.0;
+  sut.E := TRUE;
+  sut.N := 0;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(5.0, sut.AVG, 0.0001, 'Test4 [state0] failed for AVG');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN := 10.0;
+  sut.E := FALSE;
+  sut.N := 0;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(5.0, sut.AVG, 0.0001, 'Test4 [state1] failed for AVG');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN := 7.0;
+  sut.E := TRUE;
+  sut.N := 0;
+  sut.RST := TRUE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(7.0, sut.AVG, 0.0001, 'Test4 [state2] failed for AVG');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test5.meth.st
+  METHOD Test5
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test5');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN := 8.0;
+  sut.E := TRUE;
+  sut.N := -32768;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(8.0, sut.AVG, 0.0001, 'Test5 [state0] failed for AVG');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN := 20.0;
+  sut.E := TRUE;
+  sut.N := -32768;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(8.0, sut.AVG, 0.0001, 'Test5 [state1] failed for AVG');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN := 30.0;
+  sut.E := TRUE;
+  sut.N := -32768;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(8.0, sut.AVG, 0.0001, 'Test5 [state2] failed for AVG');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test6.meth.st
+  METHOD Test6
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test6');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN := 32.0;
+  sut.E := TRUE;
+  sut.N := 32;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(32.0, sut.AVG, 0.0001, 'Test6 [state0] failed for AVG');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN := 64.0;
+  sut.E := TRUE;
+  sut.N := 32;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(33.0, sut.AVG, 0.0001, 'Test6 [state1] failed for AVG');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN := 0.0;
+  sut.E := TRUE;
+  sut.N := 32;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(32.0, sut.AVG, 0.0001, 'Test6 [state2] failed for AVG');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test7.meth.st
+  METHOD Test7
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test7');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN := 33.0;
+  sut.E := TRUE;
+  sut.N := 33;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(33.0, sut.AVG, 0.0001, 'Test7 [state0] failed for AVG');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN := 66.0;
+  sut.E := TRUE;
+  sut.N := 33;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(34.0, sut.AVG, 0.0001, 'Test7 [state1] failed for AVG');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN := 0.0;
+  sut.E := TRUE;
+  sut.N := 33;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(33.0, sut.AVG, 0.0001, 'Test7 [state2] failed for AVG');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test8.meth.st
+  METHOD Test8
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test8');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN := 0.0;
+  sut.E := TRUE;
+  sut.N := 4;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(0.0, sut.AVG, 0.0001, 'Test8 [state0] failed for AVG');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN := 4.0;
+  sut.E := TRUE;
+  sut.N := 4;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(1.0, sut.AVG, 0.0001, 'Test8 [state1] failed for AVG');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN := 6.0;
+  sut.E := TRUE;
+  sut.N := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(4.0, sut.AVG, 0.0001, 'Test8 [state2] failed for AVG');
+  
+  // --- Cycle 3 (state3) ---
+  // Arrange: Inputs
+  sut.IN := 8.0;
+  sut.E := TRUE;
+  sut.N := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(8.0, sut.AVG, 0.0001, 'Test8 [state3] failed for AVG');
+  
+  // --- Cycle 4 (state4) ---
+  // Arrange: Inputs
+  sut.IN := 10.0;
+  sut.E := TRUE;
+  sut.N := 2;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(10.0, sut.AVG, 0.0001, 'Test8 [state4] failed for AVG');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_FT_AVG_<short id>.fb.st^/Test9.meth.st
+  METHOD Test9
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test9');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  
+  // --- Cycle 0 (state0) ---
+  // Arrange: Inputs
+  sut.IN := 7.0;
+  sut.E := FALSE;
+  sut.N := 5;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(7.0, sut.AVG, 0.0001, 'Test9 [state0] failed for AVG');
+  
+  // --- Cycle 1 (state1) ---
+  // Arrange: Inputs
+  sut.IN := 9.0;
+  sut.E := FALSE;
+  sut.N := 5;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(7.0, sut.AVG, 0.0001, 'Test9 [state1] failed for AVG');
+  
+  // --- Cycle 2 (state2) ---
+  // Arrange: Inputs
+  sut.IN := 12.0;
+  sut.E := TRUE;
+  sut.N := 5;
+  sut.RST := FALSE;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_REAL(8.0, sut.AVG, 0.0001, 'Test9 [state2] failed for AVG');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  '''
+# ---
+# name: test_rendered_suite[R4]
+  '''
+  {
+    "schema": "mt4plc.manifest/1",
+    "plan_id": "<the plan's id>",
+    "renderer": "codesys/counit@1",
+    "test_fb": "TS_GEN_SIN_<short id>",
+    "semantics": {
+      "mapping": "one test method per plan case; the states of the case run in one method",
+      "init": "the FB under test is initialised (FB_Init) at the start of each test",
+      "cycle": "one call of the FB per state, in state order; inputs are set before the call",
+      "inputs": "VAR_IN_OUT and array inputs are passed through variables of the suite FB",
+      "outputs": "the expected outputs of a state are checked right after its call (AssertEquals)",
+      "real_comparison": "REAL and LREAL are equal within 0.0001",
+      "time": "no time passes between states"
+    },
+    "cases": {
+      "test0": [
+        "TS_GEN_SIN_<short id>.Test0"
+      ],
+      "test1": [
+        "TS_GEN_SIN_<short id>.Test1"
+      ],
+      "test2": [
+        "TS_GEN_SIN_<short id>.Test2"
+      ],
+      "test3": [
+        "TS_GEN_SIN_<short id>.Test3"
+      ],
+      "test4": [
+        "TS_GEN_SIN_<short id>.Test4"
+      ],
+      "test5": [
+        "TS_GEN_SIN_<short id>.Test5"
+      ]
+    },
+    "files": [
+      "Application.iecapp^/TS_GEN_SIN_<short id>.fb.st",
+      "Application.iecapp^/TS_GEN_SIN_<short id>.fb.st^/Test0.meth.st",
+      "Application.iecapp^/TS_GEN_SIN_<short id>.fb.st^/Test1.meth.st",
+      "Application.iecapp^/TS_GEN_SIN_<short id>.fb.st^/Test2.meth.st",
+      "Application.iecapp^/TS_GEN_SIN_<short id>.fb.st^/Test3.meth.st",
+      "Application.iecapp^/TS_GEN_SIN_<short id>.fb.st^/Test4.meth.st",
+      "Application.iecapp^/TS_GEN_SIN_<short id>.fb.st^/Test5.meth.st"
+    ]
+  }
+  === Application.iecapp^/TS_GEN_SIN_<short id>.fb.st
+  FUNCTION_BLOCK TS_GEN_SIN_<short id> EXTENDS CoUnit.FB_TestSuite
+  VAR_INPUT
+  	sut: GEN_SIN;
+  END_VAR
+  VAR_OUTPUT
+  END_VAR
+  VAR
+  END_VAR
+  
+  Test0();
+  Test1();
+  Test2();
+  Test3();
+  Test4();
+  Test5();
+  
+  END_FUNCTION_BLOCK
+  
+  === Application.iecapp^/TS_GEN_SIN_<short id>.fb.st^/Test0.meth.st
+  METHOD Test0
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test0');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.PT := T#0s;
+  sut.AM := 1.0;
+  sut.OS := 0.0;
+  sut.DL := 0.0;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q, 'Test0 failed for Q');
+  AssertEquals_REAL(0.0, sut.OUT, 0.0001, 'Test0 failed for OUT');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_SIN_<short id>.fb.st^/Test1.meth.st
+  METHOD Test1
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test1');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.PT := T#1s;
+  sut.AM := 2.0;
+  sut.OS := 1.0;
+  sut.DL := 0.0;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q, 'Test1 failed for Q');
+  AssertEquals_REAL(1.0, sut.OUT, 0.0001, 'Test1 failed for OUT');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_SIN_<short id>.fb.st^/Test2.meth.st
+  METHOD Test2
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test2');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.PT := T#1s;
+  sut.AM := 2.0;
+  sut.OS := 1.0;
+  sut.DL := 0.25;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q, 'Test2 failed for Q');
+  AssertEquals_REAL(2.0, sut.OUT, 0.0001, 'Test2 failed for OUT');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_SIN_<short id>.fb.st^/Test3.meth.st
+  METHOD Test3
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test3');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.PT := T#1s;
+  sut.AM := 4.0;
+  sut.OS := -1.0;
+  sut.DL := 0.75;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q, 'Test3 failed for Q');
+  AssertEquals_REAL(-3.0, sut.OUT, 0.0001, 'Test3 failed for OUT');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_SIN_<short id>.fb.st^/Test4.meth.st
+  METHOD Test4
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test4');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.PT := T#2s;
+  sut.AM := -2.0;
+  sut.OS := 3.0;
+  sut.DL := 0.25;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(TRUE, sut.Q, 'Test4 failed for Q');
+  AssertEquals_REAL(2.0, sut.OUT, 0.0001, 'Test4 failed for OUT');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_GEN_SIN_<short id>.fb.st^/Test5.meth.st
+  METHOD Test5
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test5');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.PT := T#2s;
+  sut.AM := 2.0;
+  sut.OS := -3.0;
+  sut.DL := 0.75;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_BOOL(FALSE, sut.Q, 'Test5 failed for Q');
+  AssertEquals_REAL(-4.0, sut.OUT, 0.0001, 'Test5 failed for OUT');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  '''
+# ---
+# name: test_rendered_suite[R5]
+  '''
+  {
+    "schema": "mt4plc.manifest/1",
+    "plan_id": "<the plan's id>",
+    "renderer": "codesys/counit@1",
+    "test_fb": "TS_DEC_TO_HEX_<short id>",
+    "semantics": {
+      "mapping": "one test method per plan case; the states of the case run in one method",
+      "init": "the FB under test is initialised (FB_Init) at the start of each test",
+      "cycle": "one call of the FB per state, in state order; inputs are set before the call",
+      "inputs": "VAR_IN_OUT and array inputs are passed through variables of the suite FB",
+      "outputs": "the expected outputs of a state are checked right after its call (AssertEquals)",
+      "real_comparison": "REAL and LREAL are equal within 0.0001",
+      "time": "no time passes between states"
+    },
+    "cases": {
+      "test0": [
+        "TS_DEC_TO_HEX_<short id>.Test0"
+      ],
+      "test1": [
+        "TS_DEC_TO_HEX_<short id>.Test1"
+      ],
+      "test2": [
+        "TS_DEC_TO_HEX_<short id>.Test2"
+      ],
+      "test3": [
+        "TS_DEC_TO_HEX_<short id>.Test3"
+      ],
+      "test4": [
+        "TS_DEC_TO_HEX_<short id>.Test4"
+      ],
+      "test5": [
+        "TS_DEC_TO_HEX_<short id>.Test5"
+      ],
+      "test6": [
+        "TS_DEC_TO_HEX_<short id>.Test6"
+      ],
+      "test7": [
+        "TS_DEC_TO_HEX_<short id>.Test7"
+      ],
+      "test8": [
+        "TS_DEC_TO_HEX_<short id>.Test8"
+      ],
+      "test9": [
+        "TS_DEC_TO_HEX_<short id>.Test9"
+      ],
+      "test10": [
+        "TS_DEC_TO_HEX_<short id>.Test10"
+      ],
+      "test11": [
+        "TS_DEC_TO_HEX_<short id>.Test11"
+      ],
+      "test12": [
+        "TS_DEC_TO_HEX_<short id>.Test12"
+      ],
+      "test13": [
+        "TS_DEC_TO_HEX_<short id>.Test13"
+      ],
+      "test14": [
+        "TS_DEC_TO_HEX_<short id>.Test14"
+      ],
+      "test15": [
+        "TS_DEC_TO_HEX_<short id>.Test15"
+      ],
+      "test16": [
+        "TS_DEC_TO_HEX_<short id>.Test16"
+      ]
+    },
+    "files": [
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test0.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test1.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test10.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test11.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test12.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test13.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test14.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test15.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test16.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test2.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test3.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test4.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test5.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test6.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test7.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test8.meth.st",
+      "Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test9.meth.st"
+    ]
+  }
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st
+  FUNCTION_BLOCK TS_DEC_TO_HEX_<short id> EXTENDS CoUnit.FB_TestSuite
+  VAR_INPUT
+  	sut: DEC_TO_HEX;
+  END_VAR
+  VAR_OUTPUT
+  END_VAR
+  VAR
+  END_VAR
+  
+  Test0();
+  Test1();
+  Test2();
+  Test3();
+  Test4();
+  Test5();
+  Test6();
+  Test7();
+  Test8();
+  Test9();
+  Test10();
+  Test11();
+  Test12();
+  Test13();
+  Test14();
+  Test15();
+  Test16();
+  
+  END_FUNCTION_BLOCK
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test0.meth.st
+  METHOD Test0
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test0');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 0;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('0', sut.HexString, 'Test0 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test1.meth.st
+  METHOD Test1
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test1');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 1;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('1', sut.HexString, 'Test1 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test10.meth.st
+  METHOD Test10
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test10');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 65536;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('10000', sut.HexString, 'Test10 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test11.meth.st
+  METHOD Test11
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test11');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 1048575;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('FFFFF', sut.HexString, 'Test11 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test12.meth.st
+  METHOD Test12
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test12');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 1048576;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('100000', sut.HexString, 'Test12 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test13.meth.st
+  METHOD Test13
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test13');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 123456789;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('75BCD15', sut.HexString, 'Test13 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test14.meth.st
+  METHOD Test14
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test14');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 268435455;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('FFFFFFF', sut.HexString, 'Test14 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test15.meth.st
+  METHOD Test15
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test15');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 1073741824;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('40000000', sut.HexString, 'Test15 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test16.meth.st
+  METHOD Test16
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test16');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 2147483647;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('7FFFFFFF', sut.HexString, 'Test16 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test2.meth.st
+  METHOD Test2
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test2');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 15;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('F', sut.HexString, 'Test2 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test3.meth.st
+  METHOD Test3
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test3');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 16;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('10', sut.HexString, 'Test3 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test4.meth.st
+  METHOD Test4
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test4');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 31;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('1F', sut.HexString, 'Test4 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test5.meth.st
+  METHOD Test5
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test5');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 255;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('FF', sut.HexString, 'Test5 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test6.meth.st
+  METHOD Test6
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test6');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 256;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('100', sut.HexString, 'Test6 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test7.meth.st
+  METHOD Test7
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test7');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 4095;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('FFF', sut.HexString, 'Test7 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test8.meth.st
+  METHOD Test8
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test8');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 4096;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('1000', sut.HexString, 'Test8 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  === Application.iecapp^/TS_DEC_TO_HEX_<short id>.fb.st^/Test9.meth.st
+  METHOD Test9
+  VAR_INPUT
+  END_VAR
+  
+  CoUnit.TEST('Test9');
+  
+  sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
+  // Arrange: Inputs
+  sut.DecimalValue := 65535;
+  
+  // Act
+  sut();
+  
+  // Assert: Outputs
+  AssertEquals_STRING('FFFF', sut.HexString, 'Test9 failed for HexString');
+  
+  CoUnit.TEST_FINISHED();
+  
+  END_METHOD
+  
+  '''
+# ---
