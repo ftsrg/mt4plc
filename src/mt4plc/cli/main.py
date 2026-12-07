@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import traceback
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
@@ -343,6 +344,12 @@ def main(
         return error.exit_code
     except NotImplementedError as error:
         out.error(f"not implemented yet: {error}", EXIT_TOOL)
+        return EXIT_TOOL
+    except Exception as error:
+        # Anything else is a bug or an unforeseen tool failure: still an exit code, and still one
+        # JSON document under --json (plan §3.6). The traceback goes to stderr for the bug report.
+        out.error(f"unexpected error: {type(error).__name__}: {error}", EXIT_TOOL)
+        traceback.print_exception(error, file=stderr)
         return EXIT_TOOL
     out.result(data, text)
     return EXIT_OK

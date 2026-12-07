@@ -14,6 +14,7 @@ from mt4plc.errors import ToolFailure, UsageError
 from mt4plc.model import Exclusion, Mutant, derive
 from mt4plc.model.source import line_at
 from mt4plc.mutation import IdCollision, check_unique, generate, mutated_line
+from mt4plc.platforms.base import ResolveError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -94,6 +95,7 @@ class MutantRow:
     owners: tuple[str, ...]
     source: str | None = None  # the original line, with --with-source
     mutated: str | None = None  # the mutated line, with --with-source
+    with_source: bool = False  # --with-source: the two keys are shown even when null
 
     def to_json(self) -> dict[str, object]:
         m, v = self.mutant, self.verdict
@@ -115,7 +117,7 @@ class MutantRow:
             if m.excluded is None
             else {"reason": m.excluded.reason, "by": m.excluded.by},
         }
-        if self.source is not None:
+        if self.with_source or self.source is not None:
             data["source"] = self.source
             data["mutated"] = self.mutated
         return data
@@ -133,17 +135,30 @@ def list_mutants(
         owners = owners_of(mutant.pou, ws.config.targets)
         if not selection.matches(mutant, current[mutant.id], owners):
             continue
-        source = mutated = None
-        if with_source:
-            text = ws.project.read(mutant.ref).text
-            try:
-                source, mutated = line_at(text, mutant.line), mutated_line(text, mutant)
-            except ValueError:  # the source changed since the mutant was generated
-                source, mutated = None, None
+        source, mutated = _source_lines(ws, mutant) if with_source else (None, None)
         rows.append(
-            MutantRow(mutant, current[mutant.id], tuple(t.fb for t in owners), source, mutated)
+            MutantRow(
+                mutant,
+                current[mutant.id],
+                tuple(t.fb for t in owners),
+                source,
+                mutated,
+                with_source=with_source,
+            )
         )
     return tuple(rows)
+
+
+def _source_lines(ws: Workspace, mutant: Mutant) -> tuple[str | None, str | None]:
+    """The original and the mutated line; ``None`` when the sources no longer have them."""
+    try:
+        text = ws.project.read(mutant.ref).text
+    except ResolveError:  # the POU is gone from the project
+        return None, None
+    try:
+        return line_at(text, mutant.line), mutated_line(text, mutant)
+    except ValueError:  # the source changed since the mutant was generated
+        return None, None
 
 
 def exclude(config_path: Path, services: Services, *, mutant_id: str, reason: str) -> Mutant:

@@ -22,7 +22,7 @@ from mt4plc.model.session import session_from_json
 from mt4plc.platforms.base import CheckRequired, PreparedRun, RunPlan, RunResult
 from mt4plc.report import ScoreMode
 from tests.platforms.fake import FAKE, FakeRunner
-from tests.support import PUMP_ST, exact
+from tests.support import CONVEYOR_ST, PUMP_ST, exact
 from tests.unit.app.conftest import (
     HOST,
     LINE10,
@@ -358,6 +358,20 @@ def test_list_with_source_after_the_source_changed(env: Env) -> None:
     )
     assert rows[0].source is None
     assert rows[0].mutated is None
+
+
+def test_list_with_source_after_the_pou_is_gone(env: Env) -> None:
+    # Review finding 9: Fn_Scale was removed from conveyor.st after its mutants were generated.
+    _ready(env)
+    without_scale = CONVEYOR_ST.split("\r\n\r\nFUNCTION Fn_Scale")[0] + "\r\n"
+    (env.root / "src" / "conveyor.st").write_bytes(without_scale.encode("utf-8"))
+    rows = app.list_mutants(
+        env.config, env.services, selection=Selection(pous=("Fn_Scale",)), with_source=True
+    )
+    assert [r.mutant.id for r in rows] == ids(SCALE18)
+    assert [(r.source, r.mutated) for r in rows] == [(None, None)] * 2
+    assert rows[0].to_json()["source"] is None
+    assert rows[0].to_json()["mutated"] is None
 
 
 def test_exclude(env: Env) -> None:

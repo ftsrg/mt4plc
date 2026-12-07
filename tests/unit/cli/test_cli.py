@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+import dataclasses
+import io
 import json
 from typing import TYPE_CHECKING
 
 import pytest
 
 from mt4plc.app.events import LOG, MUTANT_RESULT, STAGE_FINISHED, STAGE_STARTED, Event
-from mt4plc.cli.main import build_parser, event_text
-from tests.support import PUMP_ST, write_project
+from mt4plc.cli.main import build_parser, event_text, main
+from tests.conftest import CliResult
+from tests.platforms.fake import FAKE, FakeRunner
+from tests.support import CONVEYOR_ST, PUMP_ST, write_project
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
+    from mt4plc.config import Target
+    from mt4plc.model import CheckRecord
+    from mt4plc.platforms.base import Platform, Project, TestRef
     from tests.conftest import Cli
 
 MATIEC = "MatIEC projects are not supported yet (planned for release 2)."
@@ -226,6 +234,58 @@ def test_list_text_and_json(cli: Cli, config: str, tmp_path: Path) -> None:
     missing = cli("mutants", "list", "--mutants-from", str(tmp_path / "x"), "--config", config)
     assert missing.code == 2
     assert "cannot read" in missing.err
+
+
+def test_list_with_source_json_after_a_pou_is_gone(cli: Cli, config: str, tmp_path: Path) -> None:
+    # Review finding 9: no traceback; the rows of the removed POU have null source lines.
+    _ready(cli, config)
+    without_scale = CONVEYOR_ST.split("\r\n\r\nFUNCTION Fn_Scale")[0] + "\r\n"
+    (tmp_path / "src" / "conveyor.st").write_bytes(without_scale.encode("utf-8"))
+    result = cli("mutants", "list", "--pou", "Fn_Scale", "--with-source", "--json",
+                 "--config", config)  # fmt: skip
+    assert result.code == 0
+    rows = result.json()
+    assert [(row["pou"], row["source"], row["mutated"]) for row in rows] == [
+        ("Fn_Scale", None, None)
+    ] * 2
+
+
+class _Crash(FakeRunner):
+    def check(
+        self, target: Target, tests: TestRef, project: Project, *, baseline: bool = True
+    ) -> CheckRecord:
+        raise RuntimeError("boom")
+
+
+@pytest.fixture
+def crashing_cli(platforms: Mapping[str, Platform]) -> Cli:
+    crashing = {**platforms, "fake": dataclasses.replace(FAKE, runner=_Crash())}
+
+    def run(*argv: str) -> CliResult:
+        out, err = io.StringIO(), io.StringIO()
+        code = main(list(argv), platforms=crashing, stdout=out, stderr=err)
+        return CliResult(code, out.getvalue(), err.getvalue())
+
+    return run
+
+
+def test_an_unexpected_error_exits_4_without_breaking_json(crashing_cli: Cli, config: str) -> None:
+    # Review finding 9: an exception that is not an Mt4plcError (a bug, or a platform failing in
+    # an unforeseen way) is a tool failure (exit 4), and --json still prints one JSON document.
+    assert crashing_cli("init", "--config", config).code == 0
+    message = "unexpected error: RuntimeError: boom"
+    as_json = crashing_cli("check", "--json", "--config", config)
+    assert as_json.code == 4
+    assert as_json.json() == {"error": {"message": message, "exit_code": 4}}
+    assert f"mt4plc: error: {message}\n" in as_json.err
+    events = crashing_cli("check", "--json-events", "--config", config)
+    assert events.code == 4
+    assert events.json_lines()[-1] == {"event": "error", "message": message, "exit_code": 4}
+    text = crashing_cli("check", "--config", config)
+    assert text.code == 4
+    assert text.out == ""
+    assert f"mt4plc: error: {message}\n" in text.err
+    assert text.err.endswith("RuntimeError: boom\n")  # the traceback, for a bug report
 
 
 def test_status_choices_are_checked_by_the_parser(cli: Cli, config: str) -> None:
