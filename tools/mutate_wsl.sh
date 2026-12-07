@@ -53,4 +53,20 @@ prlimit --core=1:1 -- uv run --no-sync mutmut run --max-children "${MT4PLC_MUTAT
     exit 4
 }
 uv run --no-sync mutmut results --all true > build-mutmut-results.txt
+
+# `suspicious` mutants (timing-sensitive; phase 1 saw 6-14 per run, all killed on rerun) are rerun
+# once. mutmut 3.10 reruns a mutant that is named explicitly and replaces its stored result:
+# __main__._run skips decided mutants only `if not mutant_names and result is not None`, and
+# _register_mutant_result overwrites exit_code_by_key[name]; no need to clear mutants/*.meta.
+# Names go as arguments, so mutmut treats them as exact keys (fnmatch on the same names).
+mapfile -t SUSPICIOUS < <(uv run --no-sync python tools/gates.py suspicious build-mutmut-results.txt)
+if [ "${#SUSPICIOUS[@]}" -gt 0 ]; then
+    echo "mutate: rerunning ${#SUSPICIOUS[@]} suspicious mutants once"
+    prlimit --core=1:1 -- uv run --no-sync mutmut run --max-children "${MT4PLC_MUTATE_JOBS:-4}" "${SUSPICIOUS[@]}" > build-mutmut-rerun.log 2>&1 || {
+        tail -40 build-mutmut-rerun.log
+        echo "mutate: mutmut rerun of suspicious mutants failed" >&2
+        exit 4
+    }
+    uv run --no-sync mutmut results --all true > build-mutmut-results.txt
+fi
 uv run --no-sync python tools/gates.py mutation build-mutmut-results.txt --min "$MIN_SCORE" "${PACKAGES[@]}"

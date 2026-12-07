@@ -138,6 +138,16 @@ def parse_results(text: str) -> dict[str, Mutation]:
     return result
 
 
+def suspicious_mutants(text: str) -> list[str]:
+    """Names of the mutants a ``mutmut results`` listing reports as ``suspicious`` (to be rerun)."""
+    names = []
+    for line in text.splitlines():
+        match = RESULT_LINE.match(line)
+        if match is not None and match.group("status") == "suspicious":
+            names.append(match.group("name"))
+    return names
+
+
 def mutation_gate(text: str, packages: list[str], minimum: float) -> list[str]:
     found = parse_results(text)
     lines = []
@@ -162,13 +172,20 @@ def mutation_gate(text: str, packages: list[str], minimum: float) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="gates")
-    parser.add_argument("gate", choices=["coverage", "mutation"])
+    parser.add_argument("gate", choices=["coverage", "mutation", "suspicious"])
     parser.add_argument("report", type=Path)
-    parser.add_argument("--min", type=float, required=True, dest="minimum")
+    parser.add_argument("--min", type=float, dest="minimum")
     parser.add_argument("packages", nargs="*")
     # Intermixed: the packages may follow --min on every 3.12.x (3.12.3 in WSL needs it).
     args = parser.parse_intermixed_args(argv)
     text = args.report.read_text(encoding="utf-8")
+    if args.gate == "suspicious":
+        # Names only, one per line, for `mutmut run` (tools/mutate_wsl.sh).
+        for name in suspicious_mutants(text):
+            print(name)
+        return 0
+    if args.minimum is None:
+        parser.error(f"{args.gate}: --min is required")
     if args.gate == "coverage":
         if not args.packages:
             parser.error("coverage: name the packages to gate")
