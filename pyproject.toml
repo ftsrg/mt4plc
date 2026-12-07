@@ -169,6 +169,9 @@ forbidden_modules = [
 source_paths = ["src/mt4plc"]
 # tests/tools tests the gate scripts, not mt4plc (and tools/ is not copied into mutants/).
 pytest_add_cli_args_test_selection = ["tests/unit", "tests/contract", "tests/e2e"]
+# mutmut runs subsets and --collect-only, where syrupy would report every snapshot as unused and
+# fail; outside mutmut (nox -s tests) unused snapshots still fail the run.
+pytest_add_cli_args = ["--snapshot-warn-unused"]
 do_not_mutate = [
     # Not mutated (plan §6.3): the generated ANTLR parser and the CLI argument wiring.
     "src/mt4plc/analysis/generated/*",
