@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -289,6 +289,30 @@ def test_generate_refuses_an_id_collision(env: Env) -> None:
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ToolFailure, match="is shared by two different mutants"):
         app.generate_mutants(env.config, env.services)
+
+
+def test_generate_refuses_an_id_collision_between_two_pous(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review finding 3: two different mutants of different POUs with one id must be refused
+    # (mutation/ids.py), not silently merged. Force the collision: the first Fn_Scale mutant gets
+    # the id of the first FB_Pump mutant.
+    from mt4plc.mutation import mutant_id as real
+
+    scale, pump = ids(SCALE18)[0], ids(PUMP8)[0]
+
+    def colliding(*args: Any) -> str:
+        value = real(*args)
+        return pump if value == scale else value
+
+    app.init(env.config, env.services)
+    app.check(env.config, env.services)
+    monkeypatch.setattr("mt4plc.mutation.engine.mutant_id", colliding)
+    with pytest.raises(
+        ToolFailure, match=exact(f"mutant id {pump} is shared by two different mutants")
+    ):
+        app.generate_mutants(env.config, env.services)
+    assert _session(env)["mutants"] == []
 
 
 def test_generate_needs_a_check(env: Env) -> None:

@@ -59,7 +59,10 @@ def generate_mutants(
     ws = open_workspace(config_path, services)
     session = ws.load_session()
     require_valid_check(ws, session)
-    found: dict[str, Mutant] = {}
+    # Every generated mutant is kept until the uniqueness check: a POU shared by two targets gives
+    # the same mutants twice (equal identities, merged by ``with_mutants``), while two different
+    # mutants with one id are refused (mutation/ids.py).
+    found: list[Mutant] = []
     per_target: dict[str, int] = {}
     operators = ws.config.mutation.operators
     skip = ws.config.mutation.skip_division_mod
@@ -68,16 +71,16 @@ def generate_mutants(
             count = 0
             for name in target.mutated_pous:
                 source = ws.project.read(resolve_name(ws.project, name, "POU"))
-                for mutant in generate(source, operators, skip_division_mod=skip):
-                    found.setdefault(mutant.id, mutant)
-                    count += 1
+                generated = generate(source, operators, skip_division_mod=skip)
+                found.extend(generated)
+                count += len(generated)
             per_target[target.fb] = count
     try:
-        check_unique([*session.mutants, *found.values()])
+        check_unique([*session.mutants, *found])
     except IdCollision as error:
         raise ToolFailure(str(error)) from None
     before = len(session.mutants)
-    session = session.with_mutants(found.values())
+    session = session.with_mutants(found)
     ws.save_session(session)
     return GenerateResult(
         added=len(session.mutants) - before, total=len(session.mutants), per_target=per_target
