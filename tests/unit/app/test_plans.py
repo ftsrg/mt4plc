@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -26,7 +27,6 @@ from tests.unit.app.conftest import LINE10, LINE11, SCALE18, Env, ids, make_serv
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
     from mt4plc.app import Event
     from mt4plc.platforms.base import Platform
@@ -191,7 +191,23 @@ def test_import_from_outside_the_config_folder(
     outside = tmp_path_factory.mktemp("elsewhere") / "p.csv"
     outside.write_text(PLAN_CSV, encoding="utf-8", newline="\n")
     record = app.plan_import(env.config, env.services, path=outside, origin="human")
-    assert record.path == str(outside)
+    assert record.path == outside.resolve().as_posix()
+
+
+def test_a_plan_imported_from_outside_by_a_relative_path_can_be_rendered_later(
+    env: Env, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review finding 5: the path is given relative to the current folder, which is not the config
+    # folder. The session must record a path that still finds the file from the config folder.
+    app.init(env.config, env.services)
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    (elsewhere / "p.csv").write_text(PLAN_CSV, encoding="utf-8", newline="\n")
+    monkeypatch.chdir(elsewhere)
+    record = app.plan_import(env.config, env.services, path=Path("p.csv"), origin="human")
+    assert record.path == (elsewhere / "p.csv").resolve().as_posix()
+    rendered = app.plan_render(env.config, env.services, plan=PLAN.short_id)
+    assert rendered.path == record.path
+    assert rendered.rendered is not None
 
 
 def test_import_rejects_a_bad_origin(env: Env) -> None:

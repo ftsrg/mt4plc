@@ -19,11 +19,16 @@ MIN_ID_PREFIX = 8
 
 
 def _relative(ws: Workspace, path: Path) -> str:
-    """``path`` relative to the config folder when it is inside it, else as given."""
+    """``path`` relative to the config folder when it is inside it, else absolute.
+
+    The recorded path is read again later relative to the config folder (``plan render <id>``),
+    so a path outside it must not depend on the folder the command was started in.
+    """
+    resolved = path.resolve()
     try:
-        return path.resolve().relative_to(ws.config.root.resolve()).as_posix()
+        return resolved.relative_to(ws.config.root.resolve()).as_posix()
     except ValueError:
-        return str(path)
+        return resolved.as_posix()
 
 
 def plan_import(config_path: Path, services: Services, *, path: Path, origin: str) -> PlanRecord:
