@@ -193,6 +193,12 @@ Phase 4 (branch `phase-4-runner`, see `docs/phase-reports/phase-4.md`):
 - [ ] **`run --timeout`** is not passed to the PLC run yet: the copied run script waits a fixed 60 s
       (old-tool value) before it stops the PLC and uploads the report. Options: pass `timeout_s` as
       the wait; keep 60 s. Recommendation: pass it, default 60 s.
+      **Plan gap** (phase 4 review): the plan names `--timeout` only in the `run` synopsis (§5) and
+      never says what it bounds: the PLC run of all suites (one `MUT_RUNNER` job), each mutant (the
+      harness runs every suite in one PLC cycle loop, so a per-mutant bound cannot be enforced),
+      or the whole `run` including the builds. Today the option is accepted and ignored, without
+      a message. Recommendation: define it as the PLC run's wait (the job's 60 s), and until then
+      warn when it is given.
 - [ ] **Work folders** (provisional): builds run in `%LOCALAPPDATA%\mt4plc\w\<key>` (short paths
       for CODESYS 3.5; `c<source hash>` for checks, `r<run workdir>` for runs), emptied when reused
       and never deleted; the run's logs and xUnit report are copied into `.mt4plc/work/<run>`.
@@ -207,6 +213,52 @@ Phase 4 (branch `phase-4-runner`, see `docs/phase-reports/phase-4.md`):
       the original per source state. Option: one harness with every target's baseline suite (one
       PLC run per check), which needs `Runner.check` to see all targets (protocol change).
       Recommendation: keep per target for release 1.
+
+Phase 4 code review (open; see "Review fixes" in `docs/phase-reports/phase-4.md`):
+- [ ] **A denied virtual-PLC restart without `MT4PLC_PLC_SYSTRAY`** (review L3): without the
+      systray path, the copied restart uses only the service control manager. When Windows denies
+      the stop to a non-admin user (rc 5, seen in phase 0), the service stays `RUNNING`, the start
+      then finds it running, and `restart_codesys_control_service` returns `True`: the run goes
+      on against a PLC that was never restarted, as if the restart had worked. Options: (a) require
+      `MT4PLC_PLC_SYSTRAY` (the non-admin path AGENTS.md names) and fail without it; (b) check that
+      the service went through `STOPPED` and is `RUNNING` again, else `ToolFailure`; (c) keep as
+      is. Recommendation: (b), with the systray tried first as now; (a) as the message when (b)
+      fails for a non-admin user.
+- [ ] **`check` with a baseline runtime fault** (review): a PLC exception while the unmutated
+      tests run makes the runner raise `ToolFailure` (exit 4), and no check record is written.
+      The plan (§5) has exit 3 for an invalid baseline. Options: (a) record the check with
+      `baseline_ok = false` and the fault message, exit 3; (b) keep exit 4 (the tool could not
+      tell whether the tests pass). Recommendation: (a): the fault comes from the user's FB or
+      tests without any mutant, so it is the baseline that is invalid.
+- [ ] **A mutant that compiles in c4-cli but fails the CODESYS 3.5 build** (review; the plan is
+      silent): only the c4-cli gate turns a mutant into `compile_error`. If the 3.5 build of the
+      gated harness fails, the whole run fails (`ToolFailure`, exit 4). Not seen on R1-R6.
+      Options: (a) as now; (b) map the 3.5 build messages to mutants like the gate, and retry
+      without them; (c) bisect the mutants. Recommendation: (a) until a case is seen, then (b).
+- [ ] **Warnings in the c4-cli gate** (provisional, review H2): c4-cli's messages carry no
+      severity word, and implicit narrowing conversions are errors in c4-cli (recorded probe,
+      `c4cli_r6_conversion_errors.log`), so no warning output has been recorded. The gate drops
+      the "will be reported in future versions" messages and compares the number of messages
+      with a location to `Build complete -- N errors`; a mismatch (a warning with a location)
+      fails the run (`ToolFailure`) instead of marking mutants. Options: keep; or record a real
+      warning (the author knows one c4-cli emits) and tell warnings apart by their text.
+      Recommendation: record one when the author has an example.
+- [ ] **Clean-room cases pending realignment** (provisional, review M2):
+      `tests/unit/platforms/codesys/conftest.py` marks the 4 `TestFbHelperDeclarations::
+      test_the_declaration_forms_that_keep_the_original` cases as strict `xfail`: they encode the
+      quirk the review removed (`:= init` and `ARRAY OF` now redirected; pointer/reference only is
+      now an error). The builder may not edit the tester's file, and the pre-commit unit hook
+      would block every commit. Delete the conftest entries when the tester realigns the cases.
+- [ ] **Gate scope questions** (review; also under "Gate changes for the author" in the phase 4
+      report): (1) `platforms/codesys/plcservice.py` is in `do_not_mutate`, but plan §6.3 exempts
+      only the subprocess wrapper (`backend.py`); plcservice also decides (status polling, the
+      systray fallback). (2) The 8 copied CODESYS modules are excluded from `ruff format` (kept in
+      the pinned layout for the §9.2 diff) and carry lint exemptions. (3) `ToolBackend` /
+      `_tool_backend` and the OS lock primitives (`_try_lock`, `_unlock`) are `# pragma: no
+      cover`. Options per item: keep, or narrow. Recommendation: (1) mutate plcservice's
+      decisions with the commands faked (its tests already fake them); (2) keep until the phase 4
+      review is closed, then reformat once in a commit of its own; (3) keep: they only call the
+      tools and are exercised by `pytest -m codesys` and the real lock test.
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE
