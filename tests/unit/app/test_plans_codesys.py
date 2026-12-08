@@ -135,7 +135,12 @@ def test_render_below_a_folder_that_pushes_the_store_past_260_characters(tmp_pat
     # a folder of 130 the longest stored file is over 260 characters, the old limit.
     root = tmp_path / ("d" * max(1, 130 - len(str(tmp_path)) - 1))
     root.mkdir()
-    shutil.copytree(R6 / "R6_handmade.fbsdev", root / "R6_handmade.fbsdev")
+    # Only the committed fixture: a checkout where R6 was opened in CODESYS also holds git-ignored
+    # caches (.library-cache, .compileContexts) whose own paths pass 260 characters down here.
+    caches = shutil.ignore_patterns(
+        ".library-cache", ".compileContexts", "*.compileinfo", "*.precompilecache", "*.opt"
+    )
+    shutil.copytree(R6 / "R6_handmade.fbsdev", root / "R6_handmade.fbsdev", ignore=caches)
     (root / "plans").mkdir()
     plan_file = root / "plans" / "valve.csv"
     plan_file.write_text(VALVE_PLAN, encoding="utf-8", newline="\n")
