@@ -273,13 +273,14 @@ class TestCopyNativeProject:
                 "robocopy"
                 in str(command[0] if isinstance(command, (list, tuple)) else command).lower()
             ):
-                return subprocess.CompletedProcess(command, code, "", "")
+                return subprocess.CompletedProcess(command, code, "ROBO-OUTPUT", "")
             return real_run(command, *args, **kwargs)
 
         monkeypatch.setattr(subprocess, "run", fake_run)
         if fails:
-            with pytest.raises(RuntimeError):
+            with pytest.raises(RuntimeError) as caught:
                 copy_native_project(r6, tmp_path / "out")
+            assert "ROBO-OUTPUT" in str(caught.value)  # "RuntimeError with robocopy's output"
         else:
             copy_native_project(r6, tmp_path / "out")
 
@@ -287,16 +288,32 @@ class TestCopyNativeProject:
     def test_robocopy_that_cannot_be_started_is_a_runtime_error(
         self, r6: Codesys4ProjectLayout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # not in the contract: the failure of the copy tool is reported like its exit code >= 8
         (r6.project_root / ".library-cache").mkdir()
         (r6.project_root / ".library-cache" / "a.library").write_bytes(b"A")
+        cause = OSError("robocopy cannot be started")
 
         def missing(*args: Any, **kwargs: Any) -> Any:
-            raise FileNotFoundError("robocopy")
+            raise cause
 
         monkeypatch.setattr(subprocess, "run", missing)
-        with pytest.raises(RuntimeError):
+        with pytest.raises(RuntimeError, match=r"Unable to copy the CODESYS library cache") as e:
             copy_native_project(r6, tmp_path / "out")
+        assert e.value.__cause__ is cause
+
+    def test_without_a_library_cache_no_copy_tool_runs(
+        self, r6: Codesys4ProjectLayout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert not (r6.project_root / ".library-cache").exists()
+        real_run = subprocess.run
+
+        def only_other_tools(command: Any, *args: Any, **kwargs: Any) -> Any:
+            first = str(command[0] if isinstance(command, (list, tuple)) else command)
+            assert "robocopy" not in first.lower()
+            return real_run(command, *args, **kwargs)
+
+        monkeypatch.setattr(subprocess, "run", only_other_tools)
+        target = copy_native_project(r6, tmp_path / "out")
+        assert not (target / ".library-cache").exists()
 
 
 # ----------------------------------------------------------------------------- the interface and wr
@@ -1448,21 +1465,32 @@ def test_module_exports() -> None:
 
 class TestUnknownNames:
     @pytest.mark.parametrize(
-        ("target", "suite"), [("FB_Nope", "TS_Valve"), ("FB_Valve", "TS_Nope")]
+        ("target", "suite", "missing"),
+        [("FB_Nope", "TS_Valve", "FB_Nope"), ("FB_Valve", "TS_Nope", "TS_Nope")],
     )
     def test_an_unknown_target_or_suite_is_an_error(
-        self, r6: Codesys4ProjectLayout, target: str, suite: str
+        self, r6: Codesys4ProjectLayout, target: str, suite: str, missing: str
     ) -> None:
-        # The contract does not name this case; `Codesys4MutationError` is its `ValueError`.
-        with pytest.raises(ValueError, match=r"."):
+        with pytest.raises(
+            Codesys4MutationError,
+            match=rf"Expected exactly one top-level native source for {missing}, found 0",
+        ):
             generate_native_artifacts(r6, r6.project_root, target, suite, [])
 
     def test_an_unknown_helper_is_an_error(self, r6: Codesys4ProjectLayout) -> None:
-        with pytest.raises(ValueError, match=r"."):
+        with pytest.raises(
+            Codesys4MutationError,
+            match=r"Expected exactly one top-level native source for Fn_Nope, found 0",
+        ):
             generate_native_artifacts(
                 r6, r6.project_root, "FB_Valve", "TS_Valve", [],
                 [("Fn_Nope", [mutant("m_0000000f", "Fn_Nope", "Fn_Nope.fn.st", 1, 1, "+", "-")])],
             )  # fmt: skip
+
+    def test_a_method_of_that_name_does_not_count(self, r6: Codesys4ProjectLayout) -> None:
+        # contract: "a METHOD with that name does not count": FB_Valve has the METHOD `Open`
+        with pytest.raises(Codesys4MutationError, match=r"for Open, found 0"):
+            generate_native_artifacts(r6, r6.project_root, "Open", "TS_Valve", [])
 
     def test_a_mutant_whose_position_is_not_in_the_target_is_an_error(
         self, r6: Codesys4ProjectLayout
@@ -1565,3 +1593,334 @@ def test_every_mutant_of_the_reference_projects_changes_exactly_one_line(
         ]
         assert len(copies) == len(built.mutant_ids)
     assert total > 0
+
+
+# ----------------------------------------------------------------------------- line endings (LF)
+
+
+class TestLineEndings:
+    """Contract: "All files are UTF-8, `\\n` line endings (also on Windows)"."""
+
+    def test_the_runner(self, tmp_path: Path) -> None:
+        root = tmp_path / "x" / "R.fbsdev"
+        (root / APP).mkdir(parents=True)
+        write_runner(root, [RunnerTarget("FB_V", "FB_V_Wrapper", "TS_V_Shadow", ("m_00000001",))])
+        data = (root / APP / "MUT_RUNNER.prg.st").read_bytes()
+        assert b"\r" not in data
+        data.decode("utf-8")
+
+    def test_the_task_configuration(self, r6: Codesys4ProjectLayout) -> None:
+        # "JSON rewritten with indent 2 and a final newline"
+        schedule_runner(r6.project_root)
+        data = (r6.application_root / "TaskConfiguration.json").read_bytes()
+        assert b"\r" not in data
+        assert data.endswith(b"}\n")
+        json.loads(data)
+
+    def test_every_generated_file_of_a_two_target_run(self, r6: Codesys4ProjectLayout) -> None:
+        targets = [
+            generate_native_artifacts(
+                r6, r6.project_root, fb, suite, own, [("Fn_Clamp", [M_CLAMP])]
+            )
+            for fb, suite, own in (("FB_Valve", "TS_Valve", [M_B9]), ("FB_Pump", "TS_Pump", []))
+        ]
+        write_runner(r6.project_root, targets)
+        schedule_runner(r6.project_root)
+        root = r6.application_root
+        generated = [
+            p
+            for p in root.rglob("*")
+            if p.is_file()
+            and (
+                p.relative_to(root).parts[0] == "Mutants"
+                or p.relative_to(root).parts[0].startswith(("ITF_", "MUT_RUNNER", "TaskConfig"))
+                or p.relative_to(root).parts[0].split(".")[0].endswith(("_Wrapper", "_Shadow"))
+            )
+        ]
+        assert len(generated) > 50
+        with_cr = sorted(str(p.relative_to(root)) for p in generated if b"\r" in p.read_bytes())
+        assert with_cr == []
+
+
+# ----------------------------------------------------------------------------- terminators
+
+
+NO_END_FB = "FUNCTION_BLOCK FB_Bare\nVAR_INPUT\n    a : INT;\nEND_VAR\nVAR_OUTPUT\n    q : INT;\nEND_VAR\n\nq := a + 1;\n\n\n   "  # noqa: E501
+NO_END_SUITE = "FUNCTION_BLOCK TS_Bare EXTENDS CoUnit.FB_TestSuite\nVAR_INPUT\n    sut : FB_Bare;\nEND_VAR\n\t\n"  # noqa: E501
+
+
+def bare_project(
+    tmp_path: Path, fb: str = NO_END_FB, suite: str = NO_END_SUITE
+) -> Codesys4ProjectLayout:
+    return make_project(tmp_path, {"FB_Bare.fb.st": fb, "TS_Bare.fb.st": suite})
+
+
+def ends_once(text: str, terminator: str) -> bool:
+    """Ends with ``terminator`` and a newline (nothing else after it), and has it only once."""
+    return text.endswith(terminator + "\n") and text.upper().count(terminator) == 1
+
+
+class TestTerminators:
+    def test_generated_fb_texts_get_a_terminator_and_no_trailing_white_space(
+        self, tmp_path: Path
+    ) -> None:
+        layout = bare_project(tmp_path)
+        m = mutant("m_000000c1", "FB_Bare", "FB_Bare.fb.st", 9, 8, "+", "-")
+        generate_native_artifacts(layout, layout.project_root, "FB_Bare", "TS_Bare", [m])
+        for rel in (
+            "FB_Bare_Wrapper.fb.st",
+            "Mutants/FB_Bare_Mut_m_000000c1.fb.st",
+            "TS_Bare_Shadow.fb.st",
+        ):
+            text = read(layout, rel)
+            assert ends_once(text, "END_FUNCTION_BLOCK"), rel
+            assert not text.endswith("\n\n"), rel
+
+    @pytest.mark.parametrize(
+        "terminator", ["END_FUNCTION_BLOCK", "end_function_block", "End_Function_Block"]
+    )
+    def test_an_existing_terminator_is_not_doubled_whatever_its_case(
+        self, tmp_path: Path, terminator: str
+    ) -> None:
+        layout = bare_project(
+            tmp_path,
+            NO_END_FB.rstrip() + f"\n{terminator}\n\n",
+            NO_END_SUITE.rstrip() + f"\n{terminator}\n  \n",
+        )
+        m = mutant("m_000000c1", "FB_Bare", "FB_Bare.fb.st", 9, 8, "+", "-")
+        generate_native_artifacts(layout, layout.project_root, "FB_Bare", "TS_Bare", [m])
+        for rel in ("Mutants/FB_Bare_Mut_m_000000c1.fb.st", "TS_Bare_Shadow.fb.st"):
+            text = read(layout, rel)
+            assert text.upper().count("END_FUNCTION_BLOCK") == 1, rel
+            assert text.rstrip().lower().endswith("end_function_block"), rel
+            assert text.endswith("\n"), rel
+
+    def test_the_interface_method_signatures_end_with_end_method(self, tmp_path: Path) -> None:
+        bare_method = "METHOD Reset : INT\nVAR_INPUT\n    k : INT;\nEND_VAR\n\nReset := k;\n\n"
+        layout = calc_project(
+            tmp_path,
+            {
+                "FB_Calc.fb.st^/Reset.meth.st": bare_method,
+                "FB_Calc.fb.st^/Calc.meth.st": CUSTOM_CALC_METHOD.replace(
+                    "END_METHOD", "end_method"
+                ),
+            },
+        )
+        generate_native_artifacts(layout, layout.project_root, "FB_Calc", "TS_Calc", [])
+        for name in ("Reset", "Calc"):
+            text = read(layout, f"ITF_Calc.itf^/{name}.meth")
+            assert ends_once(text, "END_METHOD"), name
+            assert text.startswith(f"METHOD {name}"), name
+
+    def test_helper_copies_and_copied_methods_are_written_as_they_are(self, tmp_path: Path) -> None:
+        helper = "FUNCTION_BLOCK FB_Help\nVAR_INPUT\n    x : INT;\nEND_VAR\nVAR_OUTPUT\n    y : INT;\nEND_VAR\n\ny := x + 1;"  # noqa: E501
+        helper_method = "METHOD Twice : INT\n\nTwice := y * 2;"
+        main = "FUNCTION_BLOCK FB_Main\nVAR_INPUT\n    x : INT;\nEND_VAR\nVAR\n    h : FB_Help;\nEND_VAR\n\nh(x := x);\nEND_FUNCTION_BLOCK\n"  # noqa: E501
+        suite = "FUNCTION_BLOCK TS_Main EXTENDS CoUnit.FB_TestSuite\nVAR_INPUT\n    sut : FB_Main;\nEND_VAR\n\nEND_FUNCTION_BLOCK\n"  # noqa: E501
+        user_method = "METHOD Go : INT\n\nGo := x;"
+        layout = make_project(
+            tmp_path,
+            {
+                "FB_Main.fb.st": main,
+                "FB_Main.fb.st^/Go.meth.st": user_method,
+                "TS_Main.fb.st": suite,
+                "FB_Help.fb.st": helper,
+                "FB_Help.fb.st^/Twice.meth.st": helper_method,
+            },
+        )
+        m = mutant("m_000000c2", "FB_Help", "FB_Help.fb.st", 9, 8, "+", "-")
+        generate_native_artifacts(
+            layout, layout.project_root, "FB_Main", "TS_Main", [], [("FB_Help", [m])]
+        )
+        copy = read(layout, "Mutants/FB_Help_HMut_m_000000c2.fb.st")
+        assert "END_FUNCTION_BLOCK" not in copy.upper()  # the user's own text, mutated only
+        assert flat(copy) == flat(
+            helper.replace("FB_Help", "FB_Help_HMut_m_000000c2").replace("x + 1", "x - 1")
+        )
+        assert (
+            "END_METHOD"
+            not in read(layout, "Mutants/FB_Help_HMut_m_000000c2.fb.st^/Twice.meth.st").upper()
+        )
+        # a copied user METHOD of the target's copy: as it is (renamed variables only)
+        assert (
+            "END_METHOD"
+            not in read(layout, "Mutants/FB_Main_Mut_m_000000c2.fb.st^/Go.meth.st").upper()
+        )
+        # the forwarding METHOD of the wrapper is generated, with its terminator
+        assert ends_once(read(layout, "FB_Main_Wrapper.fb.st^/Go.meth.st"), "END_METHOD")
+
+    def test_a_function_helper_copy_is_written_as_it_is(self, tmp_path: Path) -> None:
+        function = "FUNCTION Fn_Inc : INT\nVAR_INPUT\n    x : INT;\nEND_VAR\n\nFn_Inc := x + 1;"
+        main = "FUNCTION_BLOCK FB_Main\nVAR_INPUT\n    x : INT;\nEND_VAR\nVAR_OUTPUT\n    y : INT;\nEND_VAR\n\ny := Fn_Inc(x);\nEND_FUNCTION_BLOCK\n"  # noqa: E501
+        suite = "FUNCTION_BLOCK TS_Main EXTENDS CoUnit.FB_TestSuite\nVAR_INPUT\n    sut : FB_Main;\nEND_VAR\n\nEND_FUNCTION_BLOCK\n"  # noqa: E501
+        layout = make_project(
+            tmp_path, {"FB_Main.fb.st": main, "TS_Main.fb.st": suite, "Fn_Inc.fn.st": function}
+        )
+        m = mutant("m_000000c3", "Fn_Inc", "Fn_Inc.fn.st", 6, 13, "+", "-")
+        generate_native_artifacts(
+            layout, layout.project_root, "FB_Main", "TS_Main", [], [("Fn_Inc", [m])]
+        )
+        copy = read(layout, "Mutants/Fn_Inc_HMut_m_000000c3.fn.st")
+        assert "END_FUNCTION" not in copy.upper()
+        assert flat(copy) == flat(
+            function.replace("Fn_Inc", "Fn_Inc_HMut_m_000000c3").replace("x + 1", "x - 1")
+        )
+
+    def test_the_other_generated_files_end_with_their_own_terminators(
+        self, r6: Codesys4ProjectLayout
+    ) -> None:
+        generate_native_artifacts(
+            r6, r6.project_root, "FB_Valve", "TS_Valve", [M_B9], [("Fn_Clamp", [M_CLAMP])]
+        )
+        root = r6.application_root
+        checked = 0
+        folders = ("ITF_Valve.itf^", "FB_Valve_Wrapper.fb.st^", f"Mutants/FB_Valve_Mut_{B9}.fb.st^")
+        for folder in folders:
+            for path in to_extended_path(root / folder).iterdir():
+                text = path.read_bytes().decode("utf-8")
+                terminator = "END_PROPERTY" if ".prop" in path.name else "END_METHOD"
+                assert text.rstrip().upper().endswith(terminator), path.name
+                assert text.endswith("\n"), path.name
+                checked += 1
+        assert checked == 3 * len(VALVE_CHILD_FILES)
+        assert read(r6, "ITF_Valve.itf").rstrip().endswith("END_INTERFACE")
+
+    def test_an_output_has_a_set_accessor_with_one_empty_line(
+        self, r6: Codesys4ProjectLayout
+    ) -> None:
+        generate_native_artifacts(r6, r6.project_root, "FB_Valve", "TS_Valve", [])
+        for variable, (type_name, direction) in VALVE_VARS.items():
+            text = read(r6, f"FB_Valve_Wrapper.fb.st^/{variable}.prop.st")
+            set_part = text[text.index("PROPERTY_SET") :]
+            if direction == "out":
+                # `PROPERTY_SET v : type`, an empty line, `END_PROPERTY`
+                assert re.fullmatch(
+                    rf"PROPERTY_SET {variable} : {type_name}[ \t]*\n[ \t]*\n[ \t]*END_PROPERTY\s*",
+                    set_part,
+                ), variable
+            else:
+                assert f"fbReal.{variable} := {variable};" in set_part
+
+
+# ----------------------------------------------------------------------------- FB helper decls
+
+
+class TestFbHelperDeclarations:
+    """Contract: T's copy has declarations `: H;` (FB; any spacing around `:` and before `;`,
+    case-insensitive) of `H_HMut_<id>`; `:= init`, `ARRAY OF H` and pointers keep `H`."""
+
+    def test_a_target_fb_listed_as_another_targets_helper(self, r6: Codesys4ProjectLayout) -> None:
+        # R6: FB_Pump declares `Valve : FB_Valve;`; FB_Valve is its helper here (plan 3.3a)
+        generate_native_artifacts(
+            r6, r6.project_root, "FB_Pump", "TS_Pump", [], [("FB_Valve", [M_B9])]
+        )
+        copy = flat(read(r6, f"Mutants/FB_Valve_HMut_{B9}.fb.st"))
+        assert copy.startswith(f"FUNCTION_BLOCK FB_Valve_HMut_{B9}")  # the helper's copy is made
+        assert "Settle := Ramp * T#50MS;" in copy
+        pump = flat(read(r6, f"Mutants/FB_Pump_Mut_{B9}.fb.st"))
+        assert f"Valve : FB_Valve_HMut_{B9};" in pump
+        assert "Valve : FB_Valve;" not in pump
+
+    @staticmethod
+    def _main_with(tmp_path: Path, declaration: str) -> tuple[Codesys4ProjectLayout, str]:
+        main = (
+            "FUNCTION_BLOCK FB_Main\nVAR_INPUT\n    x : INT;\nEND_VAR\nVAR_OUTPUT\n    y : INT;\n"
+            f"END_VAR\nVAR\n    {declaration}\nEND_VAR\n\ny := x;\nEND_FUNCTION_BLOCK\n"
+        )
+        layout = make_project(
+            tmp_path,
+            {
+                "FB_Main.fb.st": main,
+                "TS_Main.fb.st": TestHelperMutants.FILES["TS_Main.fb.st"],
+                "FB_Help.fb.st": TestHelperMutants.FB_HELP,
+            },
+        )
+        m = mutant("m_000000bb", "FB_Help", "FB_Help.fb.st", 9, 8, "+", "-")
+        generate_native_artifacts(
+            layout, layout.project_root, "FB_Main", "TS_Main", [], [("FB_Help", [m])]
+        )
+        return layout, flat(read(layout, "Mutants/FB_Main_Mut_m_000000bb.fb.st"))
+
+    @pytest.mark.parametrize(
+        "declaration",
+        [
+            "h : FB_Help;",
+            "h:FB_Help;",
+            "h :\tFB_Help;",
+            "buff :\tFB_Help;",
+            "h : FB_Help ;",
+            "h  :  FB_Help  ;",
+            "h : fb_help;",
+            "h : FB_HELP;",
+        ],
+    )
+    def test_the_declaration_forms_that_are_replaced(
+        self, tmp_path: Path, declaration: str
+    ) -> None:
+        _, copy = self._main_with(tmp_path, declaration)
+        assert re.search(r"\bFB_Help\b", copy, re.I) is None
+        assert re.search(r":\s*FB_Help_HMut_m_000000bb\s*;", copy, re.I) is not None
+
+    @pytest.mark.parametrize(
+        "declaration",
+        [
+            "h : FB_Help := (n := 1);",
+            "arr : ARRAY [0..1] OF FB_Help;",
+            "p : POINTER TO FB_Help;",
+            "r : REFERENCE TO FB_Help;",
+        ],
+    )
+    def test_the_declaration_forms_that_keep_the_original(
+        self, tmp_path: Path, declaration: str
+    ) -> None:
+        # contract quirk (kept): such a helper's mutants are never evaluated by that copy
+        _, copy = self._main_with(tmp_path, declaration)
+        assert flat(declaration) in copy
+        assert "_HMut_" not in copy
+
+    def test_a_function_helper_replaces_calls_but_not_member_calls(self, tmp_path: Path) -> None:
+        main = "FUNCTION_BLOCK FB_Main\nVAR_INPUT\n    x : INT;\nEND_VAR\nVAR_OUTPUT\n    y : INT;\nEND_VAR\nVAR\n    g : FB_Other;\nEND_VAR\n\ny := Fn_Inc(x) + g.Fn_Inc(x);\nEND_FUNCTION_BLOCK\n"  # noqa: E501
+        function = "FUNCTION Fn_Inc : INT\nVAR_INPUT\n    x : INT;\nEND_VAR\n\nFn_Inc := x + 1;\nEND_FUNCTION\n"  # noqa: E501
+        layout = make_project(
+            tmp_path,
+            {
+                "FB_Main.fb.st": main,
+                "TS_Main.fb.st": TestHelperMutants.FILES["TS_Main.fb.st"],
+                "Fn_Inc.fn.st": function,
+            },
+        )
+        m = mutant("m_000000c4", "Fn_Inc", "Fn_Inc.fn.st", 6, 13, "+", "-")
+        generate_native_artifacts(
+            layout, layout.project_root, "FB_Main", "TS_Main", [], [("Fn_Inc", [m])]
+        )
+        call = body_lines(read(layout, "Mutants/FB_Main_Mut_m_000000c4.fb.st^/Call.meth.st"))
+        assert "_mut_y := Fn_Inc_HMut_m_000000c4(_mut_x) + g.Fn_Inc(_mut_x);" in call
+
+    def test_a_helper_fb_in_a_small_project(self, tmp_path: Path) -> None:
+        layout, copy = self._main_with(tmp_path, "h : FB_Help;")
+        assert "h : FB_Help_HMut_m_000000bb;" in copy
+        assert "FB_Help;" not in copy
+        assert layout.application_root.is_dir()
+
+    def test_the_originals_of_a_helper_run_are_unchanged(self, tmp_path: Path) -> None:
+        layout, _ = self._main_with(tmp_path, "h : FB_Help;")
+        assert "h : FB_Help;" in flat(read(layout, "FB_Main.fb.st"))
+        assert read(layout, "FB_Help.fb.st") == TestHelperMutants.FB_HELP
+
+
+# ----------------------------------------------------------------------------- runner quirk
+
+
+class TestRunnerStateTwelve:
+    def test_suites_are_matched_by_a_find_on_the_instance_name(self, tmp_path: Path) -> None:
+        # contract: state 12 matches a suite by `FIND(<suite name>, '<instance name>') > 0`
+        targets = [
+            RunnerTarget(f"FB_N{n}", f"FB_N{n}_Wrapper", f"TS_N{n}_Shadow", (f"m_{n:08x}",))
+            for n in range(1, 12)
+        ]
+        branch = states(runner_text(tmp_path, targets))[12]
+        for k in (1, 10, 11):
+            pattern = rf"FIND\([^;]*?, '(fbTestSuiteReal_T{k})'\) > 0"
+            assert re.search(pattern, branch), k
+        # the quirk: `fbTestSuiteReal_T1` is a substring of `fbTestSuiteReal_T10`/`_T11`; the
+        # runner does not tell them apart (the verdicts come from the xUnit report instead)

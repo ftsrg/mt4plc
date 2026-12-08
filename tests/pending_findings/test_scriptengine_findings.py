@@ -6,39 +6,29 @@ clean-room suite is in tests/unit/platforms/codesys/test_scriptengine.py.
 
 from __future__ import annotations
 
-import os
-import sys
+import re
 from pathlib import Path
 
 import pytest
 
-from mt4plc.platforms.codesys.scriptengine import Codesys35Adapter, ScriptBuilder
+from tests.unit.platforms.codesys.test_scriptengine import _record, _run_job, windows_only
 
 
-def test_the_campaign_script_needs_a_project_path() -> None:
-    # "Each method ... raises ValueError when a required path is empty": the project path of
-    # build_run_campaign_script is empty here (result_path and remote_result_path do raise).
-    with pytest.raises(ValueError, match=r"."):
-        ScriptBuilder().build_run_campaign_script("", ["TS_Shadow"], "Gateway-1", "0001")
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="the stand-in is a .cmd file")
-def test_a_script_run_that_prints_a_lot_still_ends(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@windows_only
+@pytest.mark.parametrize(
+    "job",
+    [
+        "# -*- coding: utf-8 -*-\nx = 1\n",  # declared on line 1
+        "#!/usr/bin/env python\n# coding: utf-8\nx = 1\n",  # declared on line 2
+    ],
+)
+def test_no_coding_line_is_added_when_one_of_the_first_two_lines_declares_it(
+    tmp_path: Path, job: str
 ) -> None:
-    # Contract: _run_script "waits for the marker or the process end" and returns the process's
-    # result. A process that ends after writing 200 KB to stdout (more than a pipe holds) must
-    # not make the adapter wait for the whole timeout (here 8 s instead of 900 s).
-    monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 8)
-    root = tmp_path / "install"
-    (root / "Common").mkdir(parents=True)
-    (root / "Profiles").mkdir()
-    (root / "Profiles" / "P.profile.xml").write_text("<profile/>", encoding="utf-8")
-    program = root / "standin.py"
-    program.write_text("print('x' * 200000)\n", encoding="utf-8")
-    command = root / "Common" / "CODESYS.cmd"
-    command.write_text(f'@"{sys.executable}" "{program}" %*\r\n', encoding="utf-8")
-    adapter = Codesys35Adapter(str(command), env=dict(os.environ))
-    result = adapter._run_script(str(tmp_path / "p.project"), "pass\n")
-    assert result.returncode == 0
-    assert len(result.stdout) >= 200000
+    # Contract: _run_script "prepends ... a `# -*- coding: utf-8 -*-` line unless one of the first
+    # two lines already declares it". The given script declares it itself; the file holds the
+    # declaration twice.
+    _run_job(tmp_path, job)
+    text = bytes.fromhex(_record(tmp_path)["script_hex"]).decode("utf-8")
+    found = [line for line in text.splitlines() if re.search(r"coding[:=]\s*utf-8", line)]
+    assert len(found) == 1, found

@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -647,3 +648,181 @@ def test_cwd_does_not_matter_for_relative_output_paths(
     assert result.project_path == tmp_path / "rel" / "p.project"
     _, run = adapter.calls[0]
     assert Path(run["project_path"]) == tmp_path / "rel" / "p.project"
+
+
+# ----------------------------------------------------------------------------- the manifest
+
+
+class TestDamagedManifest:
+    """Contract: a damaged manifest means rebuild, never an error."""
+
+    def _damage_and_run(
+        self, layout: Codesys4ProjectLayout, tmp_path: Path, content: bytes
+    ) -> tuple[FakeAdapter, MaterializationResult]:
+        adapter = FakeAdapter()
+        _materialize(layout, adapter, tmp_path)
+        (tmp_path / "p.manifest.json").write_bytes(content)
+        adapter.calls.clear()
+        return adapter, _materialize(layout, adapter, tmp_path)
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            b"{ not json",
+            b"",
+            b"[]",
+            b"[1, 2]",
+            b'[{"manifest_version": 2}]',
+            b'"a string"',
+            b"5",
+            b"null",
+            b"true",
+            b"{}",
+            b'{"manifest_version": 2}',
+            b'{"manifest_version": 2, "source_hash": 5}',
+            b'{"source_hash": "abc"}',
+        ],
+    )
+    def test_it_is_rebuilt(
+        self, layout: Codesys4ProjectLayout, tmp_path: Path, content: bytes
+    ) -> None:
+        adapter, result = self._damage_and_run(layout, tmp_path, content)
+        assert result.reused is False
+        assert adapter.kinds == ["run", "validate"]
+        assert _manifest(tmp_path)["manifest_version"] == 2  # and a good manifest is written
+        assert _materialize(layout, adapter, tmp_path).reused is True  # ... which is then reused
+
+    def test_a_manifest_that_is_a_json_list_is_not_an_attribute_error(
+        self, layout: Codesys4ProjectLayout, tmp_path: Path
+    ) -> None:
+        # fixed after the clean-room review: a list raised AttributeError
+        _, result = self._damage_and_run(layout, tmp_path, b'["manifest_version", 2]')
+        assert result.reused is False
+
+
+class TestObjectCountOfAReuse:
+    """Contract: `int(manifest["object_count"])`, or the number of records when the key is
+    missing; it is not checked against the records."""
+
+    def _reuse(
+        self, layout: Codesys4ProjectLayout, tmp_path: Path, value: Any, *, drop: bool
+    ) -> Any:
+        adapter = FakeAdapter()
+        _materialize(layout, adapter, tmp_path)
+        manifest = _manifest(tmp_path)
+        if drop:
+            del manifest["object_count"]
+        else:
+            manifest["object_count"] = value
+        (tmp_path / "p.manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        adapter.calls.clear()
+        result = _materialize(layout, adapter, tmp_path)
+        assert adapter.calls == []  # reused
+        return result
+
+    @pytest.mark.parametrize(
+        ("value", "expected"), [(5, 5), ("5", 5), (5.9, 5), (0, 0), (True, 1), ("007", 7)]
+    )
+    def test_the_value_is_converted_with_int(
+        self, layout: Codesys4ProjectLayout, tmp_path: Path, value: Any, expected: int
+    ) -> None:
+        result = self._reuse(layout, tmp_path, value, drop=False)
+        assert result.reused is True
+        assert result.object_count == expected
+        assert type(result.object_count) is int
+
+    def test_a_missing_key_is_the_number_of_records(
+        self, layout: Codesys4ProjectLayout, tmp_path: Path
+    ) -> None:
+        result = self._reuse(layout, tmp_path, None, drop=True)
+        assert result.reused is True
+        assert result.object_count == N_SOURCES
+
+    @pytest.mark.parametrize(
+        ("value", "error"), [("abc", ValueError), (None, TypeError), ([1], TypeError)]
+    )
+    def test_a_value_int_rejects_is_an_error_of_materialize(
+        self, layout: Codesys4ProjectLayout, tmp_path: Path, value: Any, error: type[Exception]
+    ) -> None:
+        # the quirk is documented (copy-first): not "a damaged manifest", so no rebuild
+        adapter = FakeAdapter()
+        _materialize(layout, adapter, tmp_path)
+        manifest = _manifest(tmp_path)
+        manifest["object_count"] = value
+        (tmp_path / "p.manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        adapter.calls.clear()
+        with pytest.raises(error):
+            _materialize(layout, adapter, tmp_path)
+        assert adapter.calls == []
+
+    def test_a_written_manifest_counts_the_records(
+        self, layout: Codesys4ProjectLayout, tmp_path: Path
+    ) -> None:
+        _materialize(layout, FakeAdapter(), tmp_path)
+        assert _manifest(tmp_path)["object_count"] == N_SOURCES
+
+
+class TestManifestFile:
+    def test_json_with_indent_two_in_utf8_with_lf_and_no_final_newline(
+        self, layout: Codesys4ProjectLayout, tmp_path: Path
+    ) -> None:
+        _materialize(layout, FakeAdapter(), tmp_path)
+        raw = (tmp_path / "p.manifest.json").read_bytes()
+        data = json.loads(raw.decode("utf-8"))
+        assert raw == json.dumps(data, indent=2).encode("utf-8")  # hand-built: indent 2, no \n
+        assert b"\r" not in raw
+        assert not raw.endswith(b"\n")
+        assert raw.startswith(b'{\n  "')
+
+    def test_the_six_keys_and_their_values(
+        self, layout: Codesys4ProjectLayout, tmp_path: Path
+    ) -> None:
+        out = tmp_path / "out"
+        _materialize(layout, FakeAdapter(), out)
+        manifest = _manifest(out)
+        assert set(manifest) == {
+            "manifest_version",
+            "project_path",
+            "source_hash",
+            "object_count",
+            "conversion_log_path",
+            "build_log_path",
+        }
+
+    def test_after_a_failed_rebuild_there_is_no_manifest_and_the_next_call_rebuilds(
+        self, layout: Codesys4ProjectLayout, tmp_path: Path
+    ) -> None:
+        adapter = FakeAdapter()
+        _materialize(layout, adapter, tmp_path)
+        target = next(s for s in layout.source_files if s.object_name == "Fn_Clamp")
+        original = target.path.read_bytes()
+        target.path.write_bytes(original + b"\n// changed\n")
+        adapter.validate_error = RuntimeError("build has 1 error")
+        with pytest.raises(RuntimeError, match="build has 1 error"):
+            _materialize(layout, adapter, tmp_path)
+        assert not (tmp_path / "p.manifest.json").exists()  # the old one is gone as well
+        adapter.validate_error = None
+        target.path.write_bytes(original)  # back to the first sources: still a rebuild
+        adapter.calls.clear()
+        assert _materialize(layout, adapter, tmp_path).reused is False
+        assert adapter.kinds == ["run", "validate"]
+
+
+class TestSourceHashFormat:
+    def test_it_is_a_sha256_hex_digest(self, layout: Codesys4ProjectLayout, tmp_path: Path) -> None:
+        _materialize(layout, FakeAdapter(), tmp_path)
+        assert re.fullmatch(r"[0-9a-f]{64}", _manifest(tmp_path)["source_hash"])
+
+    def test_files_that_are_not_records_do_not_change_it(
+        self, layout: Codesys4ProjectLayout, project: Path, tmp_path: Path
+    ) -> None:
+        # contract: "Nothing else is covered: other files of the project ... do not change the hash"
+        adapter = FakeAdapter()
+        _materialize(layout, adapter, tmp_path)
+        (project / "README.txt").write_text("not a source", encoding="utf-8")
+        (project / "Application.iecapp^" / "notes.txt").write_text("x", encoding="utf-8")
+        (project / "ProjectInfo.json.bak").write_text("{}", encoding="utf-8")
+        again = discover_codesys4_project(project)
+        assert len(again.source_files) == len(layout.source_files)
+        adapter.calls.clear()
+        assert _materialize(again, adapter, tmp_path).reused is True

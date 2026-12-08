@@ -11,6 +11,7 @@ CPython against stub objects for the CODESYS globals).
 from __future__ import annotations
 
 import ast
+import json
 import os
 import re
 import shutil
@@ -483,10 +484,14 @@ class TestCampaignScript:
         with pytest.raises(ValueError, match=r"."):
             self._render(harnesses=["TS_Fine", bad])
 
-    @pytest.mark.parametrize("field", ["result_path", "remote_result_path"])
-    def test_an_empty_result_path_is_a_value_error(self, field: str) -> None:
+    @pytest.mark.parametrize("field", ["proj_path", "result_path", "remote_result_path"])
+    def test_an_empty_path_is_a_value_error(self, field: str) -> None:
         with pytest.raises(ValueError, match=r"."):
             self._render(**{field: ""})
+
+    def test_an_empty_project_path_says_so(self) -> None:
+        with pytest.raises(ValueError, match=r"A project path is required"):
+            ScriptBuilder().build_run_campaign_script("", ["TS_Shadow"], "Gateway-1", "0001")
 
     def test_phase_and_messages_files_default_next_to_the_result(self, tmp_path: Path) -> None:
         result = tmp_path / "res.xml"
@@ -837,6 +842,10 @@ class TestValidateProjectBuild:
         assert repr(messages) in call["script_content"]
         assert repr(inventory) in call["script_content"]
         assert "BUILD RESULT" in call["script_content"]
+        # contract: no profile_name, script_args or extra_args are passed
+        assert call["profile_name"] is None
+        assert not call["script_args"]
+        assert not call["extra_args"]
 
     def test_a_missing_messages_file_is_a_file_not_found_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1063,3 +1072,436 @@ class TestRunCampaignInProject:
 
 def test_the_missing_result_error_is_a_runtime_error() -> None:
     assert issubclass(scriptengine.CodesysCampaignResultMissing, RuntimeError)
+
+
+# ------------------------------------------------------------------------- one-pass substitution
+
+
+class TestPlaceholdersAreSubstitutedOnce:
+    """Contract: a value that contains a placeholder name (e.g. a library id `__OBJECTS__`) is
+    inserted literally, never substituted again."""
+
+    def test_a_library_id_that_is_a_placeholder_name(self) -> None:
+        script = _materialize(
+            ScriptBuilder(),
+            [_object("A", "prg", "PROGRAM A\n// __OBJECTS__ stays\n", "x := 1;")],
+            library_ids=["__OBJECTS__"],
+        )
+        constants = _string_constants(script)
+        assert "__OBJECTS__" in constants  # the library id, as given
+        assert "PROGRAM A\n// __OBJECTS__ stays\n" in constants
+        assert "x := 1;" in constants
+        # the object payload is not a second time inside the library id: a script with the id
+        # "__OBJECTS__" is the same size as one with another id of that length, plus nothing
+        other = _materialize(
+            ScriptBuilder(),
+            [_object("A", "prg", "PROGRAM A\n// __OBJECTS__ stays\n", "x := 1;")],
+            library_ids=["_OTHERNAME_"],
+        )
+        assert len(script) == len(other)
+
+    @settings(max_examples=40, deadline=None)
+    @given(
+        name=st.sampled_from(["__OBJECTS__", "__LIBRARY_IDS__", "__DEVICE_NAME__", "__TASKS__"]),
+        around=st.text(max_size=10),
+    )
+    def test_placeholder_like_values_survive_everywhere(self, name: str, around: str) -> None:
+        text = f"{around}{name}{around}"
+        script = _materialize(
+            ScriptBuilder(),
+            [_object("A", "prg", text, text)],
+            device_name=text,
+            library_ids=[text],
+        )
+        constants = _string_constants(script)
+        assert text in constants
+
+
+# ----------------------------------------------------------------------------- the job's own files
+
+
+# A stand-in CODESYS that records the raw bytes of the script it was given, then "runs" the job
+# the way the Script Engine would: the script is executed in CPython with a `system` object whose
+# `exit` ends the run, or (AFTER_EXIT=hang) hangs after the call, as a CODESYS that does not quit.
+JOB_RUNNER = """
+    import json, os, re, sys, time
+    script = [a.split("=", 1)[1] for a in sys.argv if a.startswith("--runscript=")][0]
+    raw = open(script, "rb").read()
+    text = raw.decode("utf-8")
+    found = re.search(r"'([^'\\n]*mt4plc_codesys_done_[^'\\n]*\\.marker)'", text)
+    marker = None
+    if found is not None:
+        import ast
+        marker = ast.literal_eval("'" + found.group(1) + "'")
+    record = {
+        "argv": sys.argv[1:],
+        "script_path": script,
+        "script_hex": raw.hex(),
+        "marker": marker,
+        "marker_at_start": os.path.exists(marker) if marker else None,
+        "pid": os.getpid(),
+    }
+    json.dump(record, open(os.environ["REC"], "w", encoding="utf-8"))
+    sys.stdout.write(os.environ.get("SAY", ""))
+    sys.stdout.flush()
+    if os.environ.get("MARKER_WRITE") and marker:
+        written = os.environ["MARKER_WRITE"]
+        open(marker, "w").write("" if written == "EMPTY" else written)
+        time.sleep(120)
+
+
+    class System:
+        def exit(self, code=0):
+            if os.environ.get("AFTER_EXIT") == "hang":
+                time.sleep(120)
+            raise SystemExit(code)
+
+
+    namespace = {"system": System(), "__name__": "__main__"}
+    try:
+        exec(compile(text, script, "exec"), namespace)
+    except SystemExit as stop:
+        sys.exit(stop.code or 0)
+    sys.exit(int(namespace.get("exit_code", 0)))
+"""
+
+
+def _job(tmp_path: Path, **env: str) -> Codesys35Adapter:
+    return Codesys35Adapter(_stand_in(tmp_path, JOB_RUNNER), env=_env(tmp_path, **env))
+
+
+def _marker_of(tmp_path: Path) -> Path:
+    marker = _record(tmp_path)["marker"]
+    assert marker is not None, "the script names no completion marker"
+    return Path(marker)
+
+
+def _run_job(tmp_path: Path, job: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return _job(tmp_path, **env)._run_script(str(tmp_path / "p.project"), job)
+
+
+@windows_only
+class TestStepNameAndScriptFile:
+    @pytest.mark.parametrize(
+        ("step", "expected"),
+        [
+            ("materialize", "materialize"),
+            ("my step!", "my_step"),
+            ("a/b\\c", "a_b_c"),
+            ("--x--", "--x--"),
+            ("__a__", "a"),
+            ("_a b_", "a_b"),
+            ("a.b", "a_b"),
+            ("!!!", "script"),
+            ("", "script"),
+            ("run_1-2", "run_1-2"),
+        ],
+    )
+    def test_the_step_name_is_sanitized(self, tmp_path: Path, step: str, expected: str) -> None:
+        adapter = Codesys35Adapter(_stand_in(tmp_path, RECORDING), env=_env(tmp_path))
+        adapter._run_script(str(tmp_path / "p.project"), "pass\n", step_name=step)
+        name = Path(_record(tmp_path)["script_path"]).name
+        assert re.fullmatch(rf"mt4plc_codesys_{re.escape(expected)}__.*\.py", name), name
+
+    def test_the_default_step_name_is_script(self, tmp_path: Path) -> None:
+        adapter = Codesys35Adapter(_stand_in(tmp_path, RECORDING), env=_env(tmp_path))
+        adapter._run_script(str(tmp_path / "p.project"), "pass\n")
+        assert Path(_record(tmp_path)["script_path"]).name.startswith("mt4plc_codesys_script__")
+
+    def test_the_script_file_is_utf8_with_lf_and_an_import_and_a_coding_line(
+        self, tmp_path: Path
+    ) -> None:
+        _run_job(tmp_path, "text = 'héllo €'\nsystem.exit(0)\n")
+        raw = bytes.fromhex(_record(tmp_path)["script_hex"])
+        text = raw.decode("utf-8")
+        assert b"\r" not in raw
+        assert "text = 'héllo €'" in text  # the given script, as UTF-8
+        assert "import traceback" in text
+        head = text.splitlines()[:2]
+        assert any(re.search(r"coding[:=]\s*utf-8", line) for line in head), head
+
+    @pytest.mark.parametrize(
+        ("job", "declarations"),
+        [
+            ("x = 1\ny = 2\n# coding: utf-8\n", 2),  # on line 3: not "one of the first two"
+            ("x = 1\n", 1),
+        ],
+    )
+    def test_a_coding_line_is_added_when_the_first_two_lines_do_not_declare_it(
+        self, tmp_path: Path, job: str, declarations: int
+    ) -> None:
+        _run_job(tmp_path, job)
+        text = bytes.fromhex(_record(tmp_path)["script_hex"]).decode("utf-8")
+        found = [line for line in text.splitlines() if re.search(r"coding[:=]\s*utf-8", line)]
+        assert len(found) == declarations, found
+
+    def test_the_marker_does_not_exist_at_the_start_and_all_temp_files_are_removed(
+        self, tmp_path: Path
+    ) -> None:
+        _run_job(tmp_path, "system.exit(0)\n")
+        record = _record(tmp_path)
+        assert record["marker_at_start"] is False
+        assert re.fullmatch(r"mt4plc_codesys_done_.*\.marker", Path(record["marker"]).name)
+        assert not Path(record["marker"]).exists()
+        assert not Path(record["script_path"]).exists()
+
+
+@windows_only
+class TestCompletionMarker:
+    """The job writes the marker just before it ends; the adapter ends the process and takes the
+    marker's integer as the result (empty -> 0)."""
+
+    def _quick(self, tmp_path: Path, job: str) -> tuple[float, int]:
+        started = time.monotonic()
+        text = ""
+        try:
+            text = f"exit code {_run_job(tmp_path, job, AFTER_EXIT='hang').returncode}"
+        except RuntimeError as error:
+            text = str(error)
+        elapsed = time.monotonic() - started
+        match = re.search(r"exit code (\d+)", text)
+        assert match is not None, text
+        return elapsed, int(match.group(1))
+
+    def test_a_job_that_ends_with_exit_zero_is_a_success_although_the_process_hangs(
+        self, tmp_path: Path
+    ) -> None:
+        elapsed, code = self._quick(tmp_path, "system.exit(0)\n")
+        assert code == 0
+        assert elapsed < 40  # not the 900 s of the timeout
+        assert not _marker_of(tmp_path).exists()
+        pid = _record(tmp_path)["pid"]
+        assert _wait_dead(pid)  # the process the adapter started is ended
+
+    def test_exit_with_a_variable_writes_that_code(self, tmp_path: Path) -> None:
+        job = "def finish(code):\n    system.exit(code)\n\nfinish(3)\n"
+        elapsed, code = self._quick(tmp_path, job)
+        assert code == 3
+        assert elapsed < 40
+        assert _wait_dead(_record(tmp_path)["pid"])
+
+    def test_exit_one(self, tmp_path: Path) -> None:
+        job = "if True:\n    system.exit(1)\n"
+        _, code = self._quick(tmp_path, job)
+        assert code == 1
+        assert not _marker_of(tmp_path).exists()
+
+    @pytest.mark.parametrize(("written", "code"), [("EMPTY", 0), ("0", 0), ("7", 7)])
+    def test_the_marker_holds_the_result_code(
+        self, tmp_path: Path, written: str, code: int
+    ) -> None:
+        # the stand-in writes the marker the job's `system.exit` would write and then hangs
+        job = "system.exit(0)\n"
+        if code == 0:
+            assert _run_job(tmp_path, job, MARKER_WRITE=written).returncode == 0
+        else:
+            with pytest.raises(RuntimeError, match=rf"exit code {code}\."):
+                _run_job(tmp_path, job, MARKER_WRITE=written)
+        assert _wait_dead(_record(tmp_path)["pid"])  # the hanging process was ended
+        assert not _marker_of(tmp_path).exists()
+
+    def test_a_job_without_system_exit_ends_with_its_process(self, tmp_path: Path) -> None:
+        # a job without a `system.exit` call writes no marker; the process ends by itself
+        assert _run_job(tmp_path, "x = 1\n").returncode == 0
+
+    def test_without_a_marker_the_process_exit_code_is_the_result(self, tmp_path: Path) -> None:
+        with pytest.raises(RuntimeError, match=r"exit code 5\."):
+            _run_job(tmp_path, "exit_code = 5\n")
+
+
+@windows_only
+class TestTheJobsErrorHook:
+    def test_except_exception_with_exit_code_one_writes_the_traceback(self, tmp_path: Path) -> None:
+        job = (
+            "exit_code = 0\n"
+            "try:\n"
+            "    raise ValueError('job-boom-5')\n"
+            "except Exception:\n"
+            "    exit_code = 1\n"
+        )
+        with pytest.raises(RuntimeError) as caught:
+            _run_job(tmp_path, job)
+        text = str(caught.value)
+        assert re.search(r"CODESYS script failed with exit code 1\.", text)
+        assert "Traceback (most recent call last)" in text
+        assert "ValueError: job-boom-5" in text
+        assert not Path(_record(tmp_path)["script_path"]).exists()
+
+
+# ----------------------------------------------------------------------------- the command line
+
+
+@windows_only
+class TestCommandLine:
+    def _argv(self, tmp_path: Path, **kwargs: Any) -> list[str]:
+        adapter = Codesys35Adapter(_stand_in(tmp_path, RECORDING), env=_env(tmp_path))
+        adapter._run_script(str(tmp_path / "p.project"), "pass\n", **kwargs)
+        argv: list[str] = _record(tmp_path)["argv"]
+        return argv
+
+    def test_the_order_of_the_options(self, tmp_path: Path) -> None:
+        argv = self._argv(tmp_path, script_args=["a", "b c"], extra_args=["--extra-flag", "--z"])
+        project = str(tmp_path / "p.project")
+        assert argv[:2] == ["--profile=Test Profile", f"--project={project}"]
+        assert argv[2].startswith("--runscript=")
+        assert argv[3:] == [
+            "--scriptargs",
+            json.dumps(["a", "b c"]),
+            "--extra-flag",
+            "--z",
+            "--noUI",
+        ]
+
+    def test_without_script_and_extra_arguments(self, tmp_path: Path) -> None:
+        argv = self._argv(tmp_path)
+        assert [a.split("=")[0] for a in argv] == [
+            "--profile",
+            "--project",
+            "--runscript",
+            "--noUI",
+        ]
+
+    @pytest.mark.parametrize("empty", [None, []])
+    def test_no_script_arguments_no_scriptargs_option(self, tmp_path: Path, empty: Any) -> None:
+        assert "--scriptargs" not in self._argv(tmp_path, script_args=empty)
+
+    def test_no_ui_is_not_added_twice(self, tmp_path: Path) -> None:
+        argv = self._argv(tmp_path, extra_args=["--noUI", "--other"])
+        assert argv.count("--noUI") == 1
+        assert argv[-2:] == ["--noUI", "--other"]
+
+    def test_an_empty_profile_name_leaves_out_the_profile(self, tmp_path: Path) -> None:
+        argv = self._argv(tmp_path, profile_name="")
+        assert not [a for a in argv if a.startswith("--profile")]
+        assert argv[0].startswith("--project=")
+
+    def test_a_given_profile_name_needs_no_profiles_folder(self, tmp_path: Path) -> None:
+        binary = _stand_in(tmp_path, RECORDING)
+        (tmp_path / "install" / "Profiles" / "Test Profile.profile.xml").unlink()
+        adapter = Codesys35Adapter(binary, env=_env(tmp_path))
+        adapter._run_script(str(tmp_path / "p.project"), "pass\n", profile_name="Given")
+        assert _record(tmp_path)["argv"][0] == "--profile=Given"
+
+    def test_the_profile_is_the_file_name_without_the_suffix(self, tmp_path: Path) -> None:
+        # `Path(binary).resolve().parent.parent / "Profiles"`: a path with `..` resolves too
+        binary = _stand_in(tmp_path, RECORDING)
+        indirect = str(Path(binary).parent / ".." / "Common" / "CODESYS.cmd")
+        Codesys35Adapter(indirect, env=_env(tmp_path))._run_script(
+            str(tmp_path / "p.project"), "pass\n"
+        )
+        assert _record(tmp_path)["argv"][0] == "--profile=Test Profile"
+
+    @pytest.mark.parametrize("profiles", ["none", "several", "no folder"])
+    def test_without_exactly_one_profile_nothing_is_started(
+        self, tmp_path: Path, profiles: str
+    ) -> None:
+        binary = _stand_in(tmp_path, RECORDING)
+        folder = tmp_path / "install" / "Profiles"
+        if profiles == "none":
+            (folder / "Test Profile.profile.xml").unlink()
+        elif profiles == "several":
+            (folder / "Other.profile.xml").write_text("<p/>", encoding="utf-8")
+        else:
+            shutil.rmtree(folder)
+        adapter = Codesys35Adapter(binary, env=_env(tmp_path))
+        with pytest.raises(RuntimeError, match=r"Headless CODESYS execution requires an explicit"):
+            adapter._run_script(str(tmp_path / "p.project"), "pass\n")
+        assert not (tmp_path / "rec.json").exists()  # the stand-in was not run
+
+    def test_other_files_in_the_profiles_folder_do_not_count(self, tmp_path: Path) -> None:
+        binary = _stand_in(tmp_path, RECORDING)
+        (tmp_path / "install" / "Profiles" / "notes.txt").write_text("x", encoding="utf-8")
+        Codesys35Adapter(binary, env=_env(tmp_path))._run_script(str(tmp_path / "p"), "pass\n")
+        assert _record(tmp_path)["argv"][0] == "--profile=Test Profile"
+
+    def test_paths_are_given_without_the_extended_prefix(self, tmp_path: Path) -> None:
+        extended = "\\\\?\\" + str(tmp_path / "p.project")
+        adapter = Codesys35Adapter(_stand_in(tmp_path, RECORDING), env=_env(tmp_path))
+        adapter._run_script(extended, "pass\n")
+        argv = _record(tmp_path)["argv"]
+        assert argv[1] == f"--project={tmp_path / 'p.project'}"
+        assert "\\\\?\\" not in " ".join(argv)
+
+    def test_the_result_is_a_completed_process_with_the_command_and_the_output(
+        self, tmp_path: Path
+    ) -> None:
+        body = """
+            import sys
+            sys.stdout.write("to-stdout")
+            sys.stderr.write("to-stderr")
+        """
+        adapter = Codesys35Adapter(_stand_in(tmp_path, body), env=_env(tmp_path))
+        result = adapter._run_script(str(tmp_path / "p.project"), "pass\n")
+        assert isinstance(result, subprocess.CompletedProcess)
+        assert result.returncode == 0
+        assert result.stdout == "to-stdout"
+        assert result.stderr == "to-stderr"
+        command = result.args if isinstance(result.args, str) else " ".join(result.args)
+        assert "--runscript=" in command
+        assert command.rstrip().endswith("--noUI")
+        assert '--profile="Test Profile"' in command  # run through the shell as one string
+
+    def test_a_failure_without_output_has_no_output_section(self, tmp_path: Path) -> None:
+        adapter = Codesys35Adapter(
+            _stand_in(tmp_path, "import sys\nsys.exit(4)\n"), env=_env(tmp_path)
+        )
+        with pytest.raises(RuntimeError) as caught:
+            adapter._run_script(str(tmp_path / "p.project"), "pass\n")
+        assert str(caught.value).startswith("CODESYS script failed with exit code 4.")
+        assert "CODESYS output:" not in str(caught.value)
+
+    def test_stderr_is_part_of_a_failures_output(self, tmp_path: Path) -> None:
+        body = """
+            import sys
+            sys.stderr.write("only-on-stderr-77")
+            sys.exit(2)
+        """
+        adapter = Codesys35Adapter(_stand_in(tmp_path, body), env=_env(tmp_path))
+        with pytest.raises(RuntimeError, match=r"CODESYS output:[\s\S]*only-on-stderr-77"):
+            adapter._run_script(str(tmp_path / "p.project"), "pass\n")
+
+
+# ----------------------------------------------------------------------------- waiting
+
+
+@windows_only
+class TestWaiting:
+    def test_a_job_that_prints_a_lot_on_both_streams_still_ends(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 20)
+        body = """
+            import sys
+            sys.stdout.write("o" * 300000)
+            sys.stderr.write("e" * 300000)
+        """
+        adapter = Codesys35Adapter(_stand_in(tmp_path, body), env=_env(tmp_path))
+        started = time.monotonic()
+        result = adapter._run_script(str(tmp_path / "p.project"), "pass\n")
+        assert time.monotonic() - started < 15
+        assert result.stdout == "o" * 300000
+        assert result.stderr == "e" * 300000
+
+    def test_a_timeout_reports_the_output_without_secrets_and_removes_the_files(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 3)
+        body = """
+            import json, os, sys, time
+            script = [a.split("=", 1)[1] for a in sys.argv if a.startswith("--runscript=")][0]
+            json.dump({"script": script, "pid": os.getpid()}, open(os.environ["REC"], "w"))
+            print("still working with pw-timeout-secret", flush=True)
+            time.sleep(120)
+        """
+        adapter = Codesys35Adapter(
+            _stand_in(tmp_path, body), env=_env(tmp_path), secrets=("pw-timeout-secret",)
+        )
+        with pytest.raises(RuntimeError) as caught:
+            adapter._run_script(str(tmp_path / "p.project"), "pass\n")
+        text = str(caught.value)
+        assert re.search(r"CODESYS script did not signal completion within \d+ seconds", text)
+        assert "still working with ***" in text
+        assert "pw-timeout-secret" not in text
+        record = json.loads((tmp_path / "rec.json").read_text(encoding="utf-8"))
+        assert _wait_dead(record["pid"])
+        assert not Path(record["script"]).exists()
