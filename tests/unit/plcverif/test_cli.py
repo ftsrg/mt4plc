@@ -736,3 +736,120 @@ def test_run_really_starts_a_process_without_a_shell(tmp_path: Path) -> None:
     not_executable.write_bytes(b"")
     with pytest.raises(PlcverifCliError, match=r"^Unable to start PLCverif CLI: "):
         cli(not_executable).run(**{**KWARGS, "output_dir": tmp_path / "o"})
+
+
+# ---------------------------------------------------------- clauses from the mutation triage
+
+
+def test_cli_t1_run_passes_pattern_id_and_params_to_the_process(
+    binary: Path, tmp_path: Path, fake: Callable[..., FakeRun]
+) -> None:
+    run = fake()
+    result = cli(binary).run(
+        **{**KWARGS, "output_dir": tmp_path / "o"},
+        pattern_id="pattern-x",
+        pattern_params="instance.y",
+    )
+    [(argv, _)] = run.calls
+    assert "-job.req.pattern_id=pattern-x" in argv
+    assert "-job.req.pattern_params.1=instance.y" in argv
+    assert "-job.req.pattern_id=pattern-invariant" not in argv
+    assert result.command == tuple(argv)
+
+
+def test_cli_t1_every_keyword_but_log_path_reaches_build_command(
+    binary: Path, tmp_path: Path, fake: Callable[..., FakeRun]
+) -> None:
+    run = fake()
+    out = tmp_path / "o"
+    result = cli(binary).run(
+        job_id="jj",
+        source_files=["s1.scl", Path("s2.scl")],
+        output_dir=out,
+        backend="spin",
+        requirement="pattern",
+        nusmv_binary="tools/NuSMV.exe",
+        pattern_id="p-id",
+        pattern_params="p.params",
+        entry_pou="entry",
+        nusmv_timeout=11,
+        extra_args=["--extra"],
+        log_path=tmp_path / "x.log",
+    )
+    expected = cli(binary).build_command(
+        job_id="jj",
+        source_files=["s1.scl", Path("s2.scl")],
+        output_dir=out.resolve(),
+        backend="spin",
+        requirement="pattern",
+        nusmv_binary="tools/NuSMV.exe",
+        pattern_id="p-id",
+        pattern_params="p.params",
+        entry_pou="entry",
+        nusmv_timeout=11,
+        extra_args=["--extra"],
+    )
+    assert tuple(run.calls[0][0]) == expected == result.command
+
+
+def test_cli_t1_a_non_pattern_requirement_passes_through_run(
+    binary: Path, tmp_path: Path, fake: Callable[..., FakeRun]
+) -> None:
+    run = fake()
+    cli(binary).run(**{**KWARGS, "output_dir": tmp_path / "o"}, requirement="assertion")
+    argv = tuple(run.calls[0][0])
+    assert "-job.req=assertion" in argv
+    assert not any(a.startswith("-job.req.pattern") for a in argv)
+
+
+@pytest.mark.parametrize("partial", ["xé\n", "xé\n".encode()])
+def test_cli_t2_timeout_log_creates_parents_and_is_utf8_with_lf(
+    binary: Path,
+    tmp_path: Path,
+    fake: Callable[..., FakeRun],
+    windows_text_defaults: None,
+    partial: str | bytes,
+) -> None:
+    fake(raises=subprocess.TimeoutExpired(cmd=["x"], timeout=3, output=partial, stderr=None))
+    log = tmp_path / "a" / "b" / "job.cli.log"
+    with pytest.raises(PlcverifCliError, match="timed out after 3 seconds"):
+        cli(binary, timeout_seconds=3).run(**{**KWARGS, "output_dir": tmp_path / "o"}, log_path=log)
+    raw = log.read_bytes()
+    assert b"x\xc3\xa9\n" in raw
+    assert b"\r" not in raw
+    assert raw.endswith(b"STDERR\n")  # empty stderr, no trailing newline added after it
+    assert raw.split(b"\n")[1] == b"Timed out after 3 seconds"
+
+
+def test_cli_t2_timeout_log_into_an_existing_parent_folder_is_fine(
+    binary: Path, tmp_path: Path, fake: Callable[..., FakeRun]
+) -> None:
+    fake(raises=subprocess.TimeoutExpired(cmd=["x"], timeout=1))
+    (tmp_path / "logs").mkdir()
+    log = tmp_path / "logs" / "t.log"
+    with pytest.raises(PlcverifCliError, match="timed out"):
+        cli(binary, timeout_seconds=1).run(
+            **{**KWARGS, "output_dir": tmp_path / "o"}, log_path=str(log)
+        )
+    assert log.read_text(encoding="utf-8").splitlines()[1] == "Timed out after 1 seconds"
+
+
+@pytest.mark.parametrize(("stdout", "stderr"), [(None, None), (None, "err"), ("out", None)])
+def test_cli_t3_none_stdout_or_stderr_counts_as_empty(
+    binary: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stdout: str | None,
+    stderr: str | None,
+) -> None:
+    def run(args: Any, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        return subprocess.CompletedProcess(args, 0, stdout, stderr)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    log = tmp_path / "x.log"
+    result = cli(binary).run(**{**KWARGS, "output_dir": tmp_path / "o"}, log_path=log)
+    assert result.stdout == (stdout or "")
+    assert result.stderr == (stderr or "")
+    assert log.read_text(encoding="utf-8") == expected_log(
+        result.command, 0, stdout or "", stderr or ""
+    )

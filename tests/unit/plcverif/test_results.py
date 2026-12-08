@@ -914,3 +914,76 @@ def test_merge_invariants(traces: dict[str, list[tuple[int, str, str, str]]]) ->
     assert [m.test_name for m in merged] == sorted(
         (m.test_name for m in merged), key=out_names.index
     )
+
+
+# ---------------------------------------------------------- clauses from the mutation triage
+
+
+def test_res_t1_th_cells_are_read_like_td_cells() -> None:
+    html = (
+        "<table><tr><th></th><th>Variable</th><th>Beginning of Cycle 1</th>"
+        "<th>End of Cycle 1</th></tr>"
+        "<tr><td>INPUT BOOL</td><td>instance.x0</td><td>TRUE</td></tr></table>"
+    )
+    assert tuples(parse(html)) == [("t", "state0", "i", "sut.x0", "TRUE")]
+
+
+def test_res_t1_th_cells_in_a_body_row_too() -> None:
+    html = (
+        "<table><tr><td></td><td>Variable</td><td>Beginning of Cycle 1</td>"
+        "<td>End of Cycle 1</td></tr>"
+        "<tr><th>INPUT BOOL</th><th>instance.x0</th><th>FALSE</th></tr></table>"
+    )
+    assert tuples(parse(html)) == [("t", "state0", "i", "sut.x0", "FALSE")]
+
+
+def test_res_t2_a_three_cell_header_counts_and_has_no_states() -> None:
+    html = "<table><tr><td></td><td>Variable</td><td>Beginning of Cycle 1</td></tr></table>"
+    with pytest.raises(PlcverifResultError) as err:
+        parse(html)
+    assert str(err.value) == "PLCverif counterexample table has no states"
+
+
+def test_res_t3_a_three_cell_row_is_read() -> None:
+    html = table(row("INPUT BOOL", "instance.x0", "TRUE"), head=header(1))
+    assert tuples(parse(html)) == [("t", "state0", "i", "sut.x0", "TRUE")]
+
+
+def test_res_t4_a_repeated_header_is_skipped_whatever_its_first_cell() -> None:
+    html = table(
+        "<tr><td>INPUT</td><td>variable</td><td>1</td><td>2</td></tr>",
+        "<tr><td>OUTPUT</td><td>VARIABLE</td><td>1</td><td>2</td></tr>",
+        "<tr><td>INPUT BOOL</td><td>instance.x0</td><td>1</td><td>2</td></tr>",
+        head=header(1),
+    )
+    assert tuples(parse(html)) == [("t", "state0", "i", "sut.x0", "1")]
+
+
+def test_res_t5_cells_outside_a_row_are_ignored() -> None:
+    html = (
+        "<td>stray</td><table>"
+        + header(1)
+        + row("INPUT BOOL", "instance.a", "1", "2")
+        + "<td>x</td>"
+        + row("INPUT BOOL", "instance.b", "3", "4")
+        + "</tr><td>INPUT BOOL</td><td>instance.c</td><td>5</td>"
+        + "</table>"
+    )
+    assert tuples(parse(html)) == [
+        ("t", "state0", "i", "sut.a", "1"),
+        ("t", "state0", "i", "sut.b", "3"),
+    ]
+
+
+def test_res_t5_a_stray_cell_before_the_header_is_no_header() -> None:
+    html = "<td></td><td>Variable</td><td>Beginning of Cycle 1</td><td>End of Cycle 1</td>"
+    with pytest.raises(PlcverifResultError, match="missing its header"):
+        parse(html)
+
+
+def test_res_t6_default_sut_name_of_the_file_parser_is_sut() -> None:
+    job = next(R1.glob("0189c018-*"))
+    [report] = job.glob("*.report.html")
+    rows = parse_counterexample_file(report, test_name="mutant-0189c018")
+    assert [r.variable for r in rows][:4] == ["sut.x0", "sut.x1", "sut.x2", "sut.x3"]
+    assert [r.as_csv_row() for r in rows] == recorded_plan_rows(job)

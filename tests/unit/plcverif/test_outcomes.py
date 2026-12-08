@@ -822,3 +822,85 @@ def test_recorded_summary_of_all_fixtures() -> None:
     assert got["source_generation_error"] == 10
     assert got["other_error"] == 0
     assert got["inconclusive"] == 1 + 3 + 10
+
+
+# ---------------------------------------------------------- clauses from the mutation triage
+
+
+def test_out_t1_kept_messages_are_joined_by_a_space_before_line_is_searched() -> None:
+    """Quirk (kept, copy-first): the number is not part of the first message."""
+    log = "Error: parsing the source failed, Line:\nError: 2 more\n"
+    assert classify(item(), log, {"a.scl": "l1\nl2\n"}) == (
+        "parse_error",
+        "parsing the source failed, Line: || 2 more",
+        "a.scl:2: l2",
+    )
+
+
+def test_out_t1_a_line_marker_split_over_a_dropped_message_is_not_joined() -> None:
+    log = (
+        "Error: parsing the source failed, Line:\n"
+        "Error: Error executing EValidator 2\n"
+        "Error: 2 more\n"
+    )
+    # the dropped message is not among the kept ones, so the joined text is "... Line: 2 more"
+    assert classify(item(), log, {"a.scl": "l1\nl2\n"})[2] == "a.scl:2: l2"
+
+
+def test_out_t2_log_and_error_are_joined_by_a_space_for_the_timeout_rule() -> None:
+    """Quirk (kept, copy-first): the message can be split between the log and the error."""
+    got = classify({"error": "60 seconds"}, "x PLCverif job timed out after")
+    assert got == ("nusmv_timeout", "", "")
+
+
+def test_out_t2_the_joined_text_still_needs_a_number() -> None:
+    assert classify({"error": "seconds"}, "x PLCverif job timed out after")[0] == "other_error"
+    assert classify({"error": "5 seconds"}, "x PLCverif job timed out after")[0] == "nusmv_timeout"
+
+
+def test_out_t2_a_split_message_needs_the_error_to_start_with_the_number() -> None:
+    got = classify({"error": "x seconds"}, "PLCverif job timed out after")
+    assert got[0] == "other_error"
+
+
+class _Cp1252Open:
+    """Replaces the module's ``open``: text files without an explicit encoding get cp1252."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[Any, ...]] = []
+
+    def __call__(self, file: Any, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        import builtins
+
+        self.calls.append((file, mode, kwargs.get("encoding"), kwargs.get("errors")))
+        if "b" not in mode and kwargs.get("encoding") is None:
+            kwargs["encoding"] = "cp1252"
+        return builtins.open(file, mode, *args, **kwargs)
+
+
+def test_out_t3_log_and_scl_are_read_as_utf8_whatever_the_default_encoding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "m.cli.log").write_bytes("log é".encode())
+    (tmp_path / "a.scl").write_bytes("scl é".encode())
+    import mt4plc.plcverif.outcomes as module
+
+    opener = _Cp1252Open()
+    monkeypatch.setattr(module, "open", opener, raising=False)
+    log, scl = read_mutant_dir(str(tmp_path))
+    assert log == "log é"
+    assert scl == {"a.scl": "scl é"}
+    assert len(opener.calls) == 2  # the module used its (replaced) built-in open
+
+
+def test_out_t3_invalid_bytes_become_the_replacement_character(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "m.cli.log").write_bytes(b"log \xff end")
+    (tmp_path / "a.scl").write_bytes(b"x\xff y")
+    import mt4plc.plcverif.outcomes as module
+
+    monkeypatch.setattr(module, "open", _Cp1252Open(), raising=False)
+    log, scl = read_mutant_dir(str(tmp_path))
+    assert log == "log � end"
+    assert scl == {"a.scl": "x� y"}

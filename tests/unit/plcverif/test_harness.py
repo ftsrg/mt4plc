@@ -560,3 +560,67 @@ def test_text_without_the_patterns_is_returned_unchanged(text: str) -> None:
 def test_surrounding_text_is_kept_around_a_rewrite(prefix: str, ident: str) -> None:
     out = norm(f"{prefix} BIT_OF_DWORD({ident}, 0) {prefix}")
     assert out == f"{prefix} (({ident} AND DWORD#1) <> DWORD#0) {prefix}"
+
+
+# ---------------------------------------------------------- clauses from the mutation triage
+
+
+def test_har_t1_a_name_with_an_upper_case_first_letter_is_rewritten_by_rule_3() -> None:
+    assert norm("Speed : INT := 5;") == "Speed : INT;"
+    assert norm("  Z : BOOL := TRUE; (* c *)") == "  Z : BOOL; (* c *)"
+
+
+def test_har_t2_the_interface_type_ends_at_the_first_assignment(tmp_path: Path) -> None:
+    src = "VAR_INPUT\n  s : STRING := 'a:=b';\nEND_VAR\nVAR_OUTPUT\n  y : BOOL;\nEND_VAR\n"
+    out = export(tmp_path, original=src)[2].read_text(encoding="utf-8")
+    assert "VAR_INPUT\n  s : STRING;\nEND_VAR\n" in out
+    assert "original(s := s);" in out
+
+
+# Rule 3 quirks (kept, copy-first), documented in the contract: each test pins the documented
+# behaviour of the old tool, not what would be correct ST.
+
+
+def test_quirk_rule3_a_value_containing_a_semicolon_is_cut_at_the_first_one() -> None:
+    assert norm("s : STRING := 'a;b';") == "s : STRING;b';"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("x :  := 5;", "x :  ;"),
+        ("x : := 5;", "x : ;"),
+        ("x : INT := ;", "x : INT;"),
+        ("x : INT :=  ;", "x : INT;"),
+    ],
+)
+def test_quirk_rule3_a_whitespace_only_type_or_value_counts_as_not_empty(
+    source: str, expected: str
+) -> None:
+    assert norm(source) == expected
+
+
+@pytest.mark.parametrize("source", ["x : INT :=;", "x ::= 5;"])
+def test_quirk_rule3_a_truly_empty_type_or_value_is_refused(source: str) -> None:
+    assert norm(source) == source
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("x : INT :=\n5;", "x : INT;"),
+        ("x : INT :=\n\n5; // c", "x : INT; // c"),
+        ("x : INT\n:= 5;", "x : INT;"),
+        ("a : INT := 1;\r\nb : INT :=\r\n2;\r\n", "a : INT;\r\nb : INT;\r\n"),
+        ("x\n: INT := 5;", "x\n: INT;"),
+    ],
+)
+def test_quirk_rule3_whitespace_around_the_assignment_may_span_line_breaks(
+    source: str, expected: str
+) -> None:
+    assert norm(source) == expected
+
+
+@pytest.mark.parametrize("source", ["x : INT :=\n;", "x :\n:= 5;"])
+def test_quirk_rule3_multiline_shapes_that_stay_unchanged(source: str) -> None:
+    assert norm(source) == source
