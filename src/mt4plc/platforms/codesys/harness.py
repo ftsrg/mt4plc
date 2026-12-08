@@ -33,6 +33,10 @@ Changes (listed in the phase 4 report):
   whatever the spacing (``h : H;``). The old pattern ``\\b:\\s*H\\s*;`` needed a word character
   right before the colon, so ``h : H;`` kept the original FB and its mutants could never be
   killed (R3's 7 ``DELAY`` mutants in the campaign and in the old tool).
+* fix (phase 4 review, M1): the helper redirection (FUNCTION calls, FB declarations) is applied
+  to the target's METHOD/PROPERTY files in the copy as well, not only to its main text; a helper
+  reached only through a METHOD stayed the original, and its mutants were wrongly live.
+  ``_replace_pou_calls`` became ``_redirect_helper``.
 """
 
 from __future__ import annotations
@@ -238,16 +242,13 @@ def generate_native_artifacts(
                     / child.path.name
                 ).write_text(text, encoding="utf-8", newline="\n")
 
-            target_variant = (
-                _replace_pou_calls(original, auxiliary_name, auxiliary_mutant_name)
-                if is_function
-                else re.sub(
-                    rf"(:\s*){re.escape(auxiliary_name)}(\s*;)",
-                    rf"\1{auxiliary_mutant_name}\2",
-                    original,
-                    flags=re.IGNORECASE,
-                )
+            target_variant, _ = _redirect_helper(
+                original, auxiliary_name, auxiliary_mutant_name, is_function
             )
+            variant_children = [
+                (child, _redirect_helper(text, auxiliary_name, auxiliary_mutant_name, is_function)[0])
+                for child, text in children
+            ]
             target_variant_name = f"{target_name}_Mut_{safe}"
             _write_pou_copy(
                 mutants_directory,
@@ -256,7 +257,7 @@ def generate_native_artifacts(
                 target_name,
                 interface_name,
                 call_body=_implementation_body(target_variant),
-                children=children,
+                children=variant_children,
             )
 
     suite_source = to_extended_path(_find_source(layout, suite_name).path).read_text(encoding="utf-8-sig")
@@ -718,13 +719,20 @@ def _rename_pou_declaration(
     return renamed
 
 
-def _replace_pou_calls(source: str, original_name: str, new_name: str) -> str:
-    """Replace unqualified IEC calls while leaving member calls unchanged."""
-    pattern = re.compile(
-        rf"(?<![\w.]){re.escape(original_name)}(?=\s*\()",
-        flags=re.IGNORECASE,
-    )
-    return pattern.sub(new_name, source)
+def _redirect_helper(
+    source: str, helper: str, replacement: str, is_function: bool
+) -> tuple[str, int]:
+    """``source`` using ``replacement`` for ``helper``, and how many places were changed.
+
+    A FUNCTION helper: its unqualified calls ``helper(`` (member calls are left alone). A
+    FUNCTION_BLOCK helper: its instance declarations ``name : helper;`` (any spacing,
+    case-insensitive; also in METHOD-local VAR sections).
+    """
+    if is_function:
+        pattern = re.compile(rf"(?<![\w.]){re.escape(helper)}(?=\s*\()", flags=re.IGNORECASE)
+        return pattern.subn(replacement, source)
+    declaration = re.compile(rf"(:\s*){re.escape(helper)}(?=\s*;)", flags=re.IGNORECASE)
+    return declaration.subn(lambda match: match.group(1) + replacement, source)
 
 
 def _replace_function_result_references(
