@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from mt4plc.config.env import NUSMV, PLCVERIF, env_files, lookup, parse_dotenv, repo_root
+from mt4plc.config.env import ENV_FILE, NUSMV, PLCVERIF, env_files, lookup, parse_dotenv, repo_root
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -35,6 +35,11 @@ def test_the_tool_keys_are_the_ones_in_env_example() -> None:
         ("L=1\r\nM=2\r\n", {"L": "1", "M": "2"}),
         ("N=1\nN=2\n", {"N": "2"}),  # the last one wins
         ('O=""\n', {"O": ""}),
+        ("#A=1\n  #B=2\n", {}),  # a comment that looks like a setting
+        ("not a line\nQ=1\n", {"Q": "1"}),  # a line that is no setting is skipped, not the end
+        ("R=XyX\n", {"R": "XyX"}),  # only quotes are removed, not other equal end characters
+        ("S=value   # c\n", {"S": "value"}),  # the spaces before the comment go
+        ("T=a # b # c\n", {"T": "a"}),  # the first " #" starts the comment
     ],
 )
 def test_parse_dotenv(text: str, expected: dict[str, str]) -> None:
@@ -79,6 +84,21 @@ def test_lookup_order(tmp_path: Path) -> None:
     assert lookup("Y", project, environ) == "root"
     assert lookup("Z", project, environ) == "root"
     assert lookup("W", project, environ) is None
+
+
+def test_lookup_reads_the_repo_root_when_the_project_has_no_env_file(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    project = root / "proj"
+    project.mkdir(parents=True)
+    (root / ".git").mkdir()
+    (root / ENV_FILE).write_text("X=root\n", encoding="utf-8")
+    assert lookup("X", project, {}) == "root"
+
+
+@pytest.mark.usefixtures("windows_text_defaults")
+def test_lookup_reads_env_files_as_utf8(tmp_path: Path) -> None:
+    (tmp_path / ENV_FILE).write_bytes("X=C:\\Programme\\Prüfung\n".encode())
+    assert lookup("X", tmp_path, {}) == "C:\\Programme\\Prüfung"
 
 
 def test_lookup_without_env_files(tmp_path: Path) -> None:

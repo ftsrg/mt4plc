@@ -34,16 +34,14 @@ def parse_dotenv(text: str) -> dict[str, str]:
     """The ``KEY=VALUE`` pairs of a ``.env`` text (see the module docstring)."""
     values: dict[str, str] = {}
     for line in text.splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        match = _LINE.match(line)
+        match = _LINE.match(line)  # a blank or comment line does not match: no key first
         if match is None:
             continue
         key, raw = match.groups()
         if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
             values[key] = raw[1:-1]
         else:
-            values[key] = raw.split(" #", 1)[0].rstrip()
+            values[key] = raw.partition(" #")[0].rstrip()
     return values
 
 
@@ -68,7 +66,7 @@ def env_files(project_dir: Path) -> tuple[Path, ...]:
 def lookup(name: str, project_dir: Path, environ: Mapping[str, str] | None = None) -> str | None:
     """The value of the setting ``name``, or ``None`` when it is set nowhere."""
     environ = os.environ if environ is None else environ
-    value = environ.get(name, "")
+    value = environ.get(name)
     if value:
         return value
     for path in env_files(project_dir):
@@ -76,7 +74,7 @@ def lookup(name: str, project_dir: Path, environ: Mapping[str, str] | None = Non
             text = path.read_text(encoding=ENCODING)
         except FileNotFoundError:
             continue
-        value = parse_dotenv(text).get(name, "")
+        value = parse_dotenv(text).get(name)
         if value:
             return value
     return None
