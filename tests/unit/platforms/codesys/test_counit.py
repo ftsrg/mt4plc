@@ -864,3 +864,320 @@ def test_recorded_fixtures_cover_every_outcome_class() -> None:
     assert any(len(s) > 2 for s in r3.values())  # many states
     r5 = _plan("R5_dec_to_hex")
     assert any(v.startswith("'") for s in r5.values() for st_ in s.values() for _, v in st_["o"])
+
+
+# ------------------------------------------------------------------------------------------------
+# Contract section "Edge cases" E1-E16 (answers of the triage). Tests with "quirk" in the name pin
+# behaviour the contract marks "quirk (kept, copy-first)": it looks like a campaign accident and is
+# listed for review, so a change of these tests is a decision, not a fix.
+# ------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "target", "expected"),
+    [
+        # E1: every target-type comparison is on the upper-cased text
+        ('"5"', "string", "'5'"),  # contract example: no unwrapping, then rule 4 re-wraps
+        ('"5"', "String", "'5'"),
+        ('"5"', "wstring", '"5"'),  # rule 1 skipped, rule 4 does not apply to WSTRING
+        ("'1,2'", "array [0..1] of int", "1,2"),  # ARRAY prefix, rule 1
+        ("5", "time", "T#5"),  # rule 3
+        ("5", "Time", "T#5"),
+        ("abc", "string", "'abc'"),  # rule 4
+    ],
+)
+def test_e1_target_type_is_compared_upper_cased(value: str, target: str, expected: str) -> None:
+    assert format_iec_literal(value, target) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("true", "BOOL"),
+        ("False", "BOOL"),
+        ("t#1s", "TIME"),
+        ("time#1s", "TIME"),
+        ("Time#2ms", "TIME"),
+        ("0x1F", "DWORD"),
+        ("16#ff", "DWORD"),
+        ("string_to_dword(x)", "DWORD"),
+        ("string_to_word(x)", "WORD"),
+        ("string_to_byte(x)", "BYTE"),
+    ],
+)
+def test_e2_infer_type_is_case_insensitive(value: str, expected: str) -> None:
+    assert infer_type(value) == expected
+
+
+@pytest.mark.parametrize("value", ["DWORD#16#00000001", "WORD#16#0001", "INT#5", "LREAL#1"])
+def test_e3_quirk_typed_literals_are_not_recognized_by_infer_type(value: str) -> None:
+    # E3: starts with none of the listed prefixes, no '.', '[' or quote, not all digits -> INT
+    assert infer_type(value) == "INT"
+
+
+def test_e3_quirk_undeclared_typed_hex_output_is_asserted_as_int() -> None:
+    states: Test = {"----": {"i": [], "o": [("v", "DWORD#16#00000001")]}}
+    got = generate_test_method_st("T", states, {}, set())
+    assert "AssertEquals_INT(DWORD#16#00000001, sut.v, 'T failed for v');\n" in got
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        # E4: STRING(80) is neither STRING nor WSTRING: rule 1 applies, rule 4 does not
+        ("'abc'", "'abc'"),
+        ('"abc"', '"abc"'),  # double quotes are not turned into single ones
+        ("abc", "abc"),  # not wrapped
+        ("'5'", "5"),  # an integer inside quotes is unwrapped
+    ],
+)
+def test_e4_quirk_input_with_a_declared_string_length(value: str, expected: str) -> None:
+    assert format_iec_literal(value, "STRING(80)") == expected
+
+
+def test_e4_quirk_input_path_keeps_the_length_output_path_cuts_it() -> None:
+    types = {"V": "STRING(80)"}
+    in_states: Test = {"----": {"i": [("v", "'5'"), ("w", "abc")], "o": []}}
+    got_in = generate_test_method_st("T", in_states, {"V": "STRING(80)", "W": "STRING(80)"}, set())
+    assert "sut.v := 5;\n" in got_in  # input: the raw type text, so not a string literal
+    assert "sut.w := abc;\n" in got_in
+    out_states: Test = {"----": {"i": [], "o": [("v", "abc")]}}
+    got_out = generate_test_method_st("T", out_states, types, set())
+    assert "AssertEquals_STRING('abc', sut.v, 'T failed for v');\n" in got_out  # cut at '('
+
+
+@pytest.mark.parametrize(
+    ("value", "target", "expected"),
+    [
+        ("'0x10'", "STRING", "'16#10'"),
+        ("'0x10'", None, "'16#10'"),
+        ("100x1F", None, "1016#1F"),  # no word boundary in the pattern
+    ],
+)
+def test_e5_quirk_hex_is_rewritten_inside_strings(
+    value: str, target: str | None, expected: str
+) -> None:
+    assert format_iec_literal(value, target) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "target", "expected"),
+    [
+        ('"0x1F"', "DWORD", '"16#1F"'),  # quotes first: no '#' and not an integer, so they stay
+        ("'0x1F'", "DWORD", "'16#1F'"),
+        ("'0x1F'", None, "'16#1F'"),
+    ],
+)
+def test_e6_quirk_quotes_are_decided_before_hex(
+    value: str, target: str | None, expected: str
+) -> None:
+    assert format_iec_literal(value, target) == expected
+
+
+def test_e7_method_without_states() -> None:
+    got = generate_test_method_st("X", {}, {}, set())
+    assert got == (
+        "METHOD X\nVAR_INPUT\nEND_VAR\n\nCoUnit.TEST('X');\n\n"
+        "sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);\n\n"
+        "CoUnit.TEST_FINISHED();\n\nEND_METHOD\n"
+    )
+
+
+def test_e7_single_state_without_inputs_or_outputs() -> None:
+    got = generate_test_method_st("X", {"----": {"i": [], "o": []}}, {}, set())
+    assert got == (
+        HEADER.format(n="X")
+        + "// Arrange: Inputs\n\n// Act\nsut();\n\n// Assert: Outputs\n"
+        + "\nCoUnit.TEST_FINISHED();\n\nEND_METHOD\n"
+    )
+
+
+def test_e7_multi_state_block_without_inputs_or_outputs() -> None:
+    got = generate_test_method_st("X", {"state1": {"i": [], "o": []}}, {}, set())
+    assert got == (
+        "METHOD X\nVAR_INPUT\nEND_VAR\n\nCoUnit.TEST('X');\n\n"
+        "sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);\n"
+        "\n// --- Cycle 0 (state1) ---\n"
+        "// Arrange: Inputs\n\n// Act\nsut();\n\n// Assert: Outputs\n"
+        "\nCoUnit.TEST_FINISHED();\n\nEND_METHOD\n"
+    )
+
+
+def test_e7_suite_without_tests() -> None:
+    assert suite_fb_st("S", "T", {}, {}, set()) == (
+        "FUNCTION_BLOCK S EXTENDS CoUnit.FB_TestSuite\nVAR_INPUT\n\tsut: T;\nEND_VAR\n"
+        "VAR_OUTPUT\nEND_VAR\nVAR\nEND_VAR\n\n\nEND_FUNCTION_BLOCK\n"
+    )
+
+
+def test_e8_quirk_declaration_order_interleaves_inputs_then_unset_in_out() -> None:
+    # contract example: inputs b=[1], A=5, c=[2]; in-out {A, Z, M}; T1 / state1
+    tests: Tests = {
+        "T1": {"state1": {"i": [("b", "[1]"), ("A", "5"), ("c", "[2]")], "o": []}},
+    }
+    got = suite_fb_st("S", "X", tests, {"A": "INT", "Z": "BOOL"}, {"A", "Z", "M"})
+    assert got == _suite(
+        "S",
+        "X",
+        [
+            "b_T1_state1 : ARRAY [0..99] OF INT := [1];",
+            "A_T1_state1 : INT := 5;",
+            "c_T1_state1 : ARRAY [0..99] OF INT := [2];",
+            "M_T1_state1 : INT;",
+            "Z_T1_state1 : BOOL;",
+        ],
+        ["T1"],
+    )
+
+
+def test_e8_quirk_same_in_out_set_twice_with_different_values_declares_the_name_twice() -> None:
+    tests: Tests = {"T1": {"state1": {"i": [("A", "5"), ("A", "6")], "o": []}}}
+    got = suite_fb_st("S", "X", tests, {"A": "INT"}, {"A"})
+    assert got == _suite("S", "X", ["A_T1_state1 : INT := 5;", "A_T1_state1 : INT := 6;"], ["T1"])
+
+
+def test_e8_identical_declaration_lines_are_removed() -> None:
+    tests: Tests = {"T1": {"state1": {"i": [("A", "5"), ("A", "5")], "o": []}}}
+    got = suite_fb_st("S", "X", tests, {"A": "INT"}, {"A"})
+    assert got == _suite("S", "X", ["A_T1_state1 : INT := 5;"], ["T1"])
+
+
+def test_e9_quirk_in_out_wins_over_array_without_a_declared_type() -> None:
+    states: Test = {"s1": {"i": [("a", "[1,2]")], "o": []}}
+    method = generate_test_method_st("T1", states, {}, {"A"})
+    assert "\nsut(a := a_T1_s1);\n" in method  # passed, nothing assigned
+    assert "sut.a :=" not in method
+    # the default is INT, not ARRAY [0..99] OF INT: an array literal in an INT variable
+    assert suite_fb_st("S", "X", {"T1": states}, {}, {"A"}) == _suite(
+        "S", "X", ["a_T1_s1 : INT := [1,2];"], ["T1"]
+    )
+
+
+def test_e9_in_out_array_with_declared_type_uses_it() -> None:
+    states: Test = {"s1": {"i": [("a", "[1,2]")], "o": []}}
+    got = suite_fb_st("S", "X", {"T1": states}, {"A": "ARRAY [0..1] OF INT"}, {"A"})
+    assert got == _suite("S", "X", ["a_T1_s1 : ARRAY [0..1] OF INT := [1,2];"], ["T1"])
+
+
+def test_e10_array_test_looks_at_the_formatted_literal() -> None:
+    # "' [1,2]'" (quoted, no type) is unwrapped to "[1,2]": an array input from a suite variable
+    states: Test = {"----": {"i": [("a", "' [1,2]'")], "o": []}}
+    method = generate_test_method_st("T", states, {}, set())
+    assert "sut.a := a_T;\n" in method
+    suite = suite_fb_st("S", "X", {"T": states}, {}, set())
+    assert suite == _suite("S", "X", ["a_T : ARRAY [0..99] OF INT := [1,2];"], ["T"])
+
+
+def test_e10_string_target_is_not_unwrapped_so_not_an_array() -> None:
+    states: Test = {"----": {"i": [("a", "'[1,2]'")], "o": []}}
+    method = generate_test_method_st("T", states, {"A": "STRING"}, set())
+    assert "sut.a := '[1,2]';\n" in method
+    assert suite_fb_st("S", "X", {"T": states}, {"A": "STRING"}, set()) == _suite(
+        "S", "X", [], ["T"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "target", "expected"),
+    [
+        ("'", None, "'"),
+        ('"', None, '"'),
+        ("'", "INT", "'"),
+        ("'", "ARRAY [0..1] OF INT", ""),  # the one exception: empty text
+        ("'", "STRING", "'"),
+        ('"', "STRING", "''"),  # re-wrapped: empty inside
+    ],
+)
+def test_e11_quirk_a_lone_quote_counts_as_wrapped(
+    value: str, target: str | None, expected: str
+) -> None:
+    assert format_iec_literal(value, target) == expected
+
+
+def test_e11_quirk_infer_type_of_a_lone_quote_is_string() -> None:
+    assert infer_type("'") == "STRING"
+
+
+@pytest.mark.parametrize("target", ["STRING", "string", "String", "WSTRING", "wstring"])
+@pytest.mark.parametrize("value", ["' 5 '", "'5'", '"5"', "'TRUE'", "'T#1s'", "'[1,2]'"])
+def test_e12_string_targets_are_never_unwrapped(value: str, target: str) -> None:
+    got = format_iec_literal(value, target)
+    if target.upper() == "WSTRING":
+        assert got == value  # rule 4 does not apply either
+    else:
+        # rule 4: a value wrapped in "..." is re-wrapped in '...'; the inside is untouched
+        assert got == "'" + value[1:-1] + "'"
+        assert got[1:-1] == value[1:-1]
+
+
+def test_e12_contract_examples() -> None:
+    assert format_iec_literal("' 5 '", "STRING") == "' 5 '"
+    assert format_iec_literal("' 5 '", "string") == "' 5 '"
+    assert format_iec_literal("' 5 '", None) == "5"  # for comparison
+
+
+@pytest.mark.parametrize(("value"), ['"12', "'12", '12"', "12'", '"abc', "'TRUE", 'TRUE"'])
+@pytest.mark.parametrize("target", [None, "INT", "BOOL"])
+def test_e13_rule_1_needs_the_same_quote_at_both_ends(value: str, target: str | None) -> None:
+    assert format_iec_literal(value, target) == value
+
+
+def test_e13_mixed_quotes_are_not_wrapped() -> None:
+    assert format_iec_literal("'12\"", None) == "'12\""
+    assert format_iec_literal("\"12'", None) == "\"12'"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("'--5'", "--5"),
+        ('"---7"', "---7"),
+        ("'-5'", "-5"),
+        ("'X12'", "'X12'"),
+        ("'-'", "'-'"),
+        ("'--'", "'--'"),
+        ("'1-2'", "'1-2'"),  # lstrip only removes leading '-'
+        ("'5-'", "'5-'"),
+        ("'1.5'", "'1.5'"),
+        ("''", "''"),  # empty inside is not an integer
+    ],
+)
+def test_e14_integer_test_is_lstrip_minus_then_digits(value: str, expected: str) -> None:
+    assert format_iec_literal(value, None) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("'abc", "''abc'"),
+        ("abc'", "'abc''"),
+        ('"abc', "'\"abc'"),
+        ('abc"', "'abc\"'"),
+        ("'a'b", "''a'b'"),
+        ("a\"b'", "'a\"b''"),
+    ],
+)
+def test_e15_quirk_rule_4_wraps_without_escaping(value: str, expected: str) -> None:
+    assert format_iec_literal(value, "STRING") == expected
+
+
+def _cycle_order(names: list[str]) -> list[str]:
+    states: Test = {n: {"i": [], "o": []} for n in names}
+    got = generate_test_method_st("T", states, {}, set())
+    cycles = re.findall(r"// --- Cycle (\d+) \((.*?)\) ---", got)
+    assert [int(i) for i, _ in cycles] == list(range(len(names)))
+    return [n for _, n in cycles]
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (["init", "state0"], ["init", "state0"]),  # contract: tie at 0, input order
+        (["state0", "init"], ["state0", "init"]),  # the tie keeps the input order the other way
+        (["state1", "init"], ["init", "state1"]),  # no digits sorts as 0, not after the others
+        (["state2", "state1", "init"], ["init", "state1", "state2"]),
+        (["b", "a", "state3", "c"], ["b", "a", "c", "state3"]),
+    ],
+)
+def test_e16_state_names_without_digits_sort_as_zero(names: list[str], expected: list[str]) -> None:
+    assert _cycle_order(names) == expected
