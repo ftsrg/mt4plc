@@ -36,8 +36,12 @@ non-empty and its first kind differs from the header kind: error.
   then fails on it).
 - **`FUNCTION`:** `return_type` = the text after `:` on the header line, stripped; no `:` is an
   error. Then as for other POUs.
-- **POUs, METHODs, INTERFACEs:** the body is the text between the header line and the matching
-  `END_<kind>` line (or the end). `declaration` = header line + the body up to the end of the last
+- **POUs, METHODs, INTERFACEs:** the body is the text between the header line and the first
+  `END_<kind>` line of the header's own kind after it (or the end). `END_<other kind>` lines
+  before it (e.g. an `END_METHOD` line inside a FUNCTION_BLOCK file) do not end the body and stay
+  in it; text after the matching terminator is dropped. Example: `FUNCTION_BLOCK F` / `VAR` /
+  `END_VAR` / `x := 1;` / `END_METHOD` / `y := 2;` / `END_FUNCTION_BLOCK` / `z;` gives
+  implementation `"x := 1;\nEND_METHOD\ny := 2;"`. `declaration` = header line + the body up to the end of the last
   `VAR` section (a line starting with `VAR` or `VAR_<X>[_<Y>...]`, e.g. `VAR_INPUT`,
   `VAR_IN_OUT`, `VAR_TEMP`, `VAR_CONFIG`, up to its `END_VAR` line), stripped; `implementation`
   = the rest of the body, stripped. Without any VAR section the declaration is the header line
@@ -48,10 +52,16 @@ non-empty and its first kind differs from the header kind: error.
   decision 2026-12-07: both accessors in one `.prop.st` file, each closed by `END_PROPERTY`),
   each such line starts one accessor, in order. An accessor's text runs from the end of its header
   line to the next `PROPERTY_GET`/`PROPERTY_SET` line, or to the end of the file. Its
-  `implementation` is that text with the content of **every** `END_PROPERTY` line removed (the
-  line break stays, so an empty line remains), stripped; so text between one accessor's
-  `END_PROPERTY` and the next accessor header belongs to the first accessor's implementation
-  (`P := 1;` / `END_PROPERTY` / `// c` gives `"P := 1;\n\n// c"`). `name` = `GET`/`SET`, `declaration` = `PROPERTY <name> : <T>` where
+  `implementation` is that text with every `END_PROPERTY` line removed, stripped. Quirk (kept,
+  copy-first; corrected after the second clean-room review): each `END_PROPERTY` line (with its
+  own leading and trailing spaces) **together with the whitespace-only lines directly before and
+  after it** becomes one empty line, i.e. the text before and the text after it are joined by
+  exactly `\n\n`; the indentation of the next non-blank line is kept. So text between one
+  accessor's `END_PROPERTY` and the next accessor header belongs to the first accessor's
+  implementation: `P := 1;` / `END_PROPERTY` / `// c` gives `"P := 1;\n\n// c"`, and so do
+  `P := 1;` / `END_PROPERTY` / `` / `// c` and `P := 1;` / `` / `END_PROPERTY` / `` / `` / `// c`;
+  `P := 1;` / `  END_PROPERTY  ` / `    // c` gives `"P := 1;\n\n    // c"`. `name` = `GET`/`SET`,
+  `declaration` = `PROPERTY <name> : <T>` where
   `<T>` is the text after the first `:` of the file's header line, stripped (the first accessor's
   type, for every accessor). The object's `declaration` is the first accessor's declaration;
   `implementation` is `""`. Quirk (kept, copy-first): if the file's header line has no `:` (e.g.
@@ -62,11 +72,15 @@ non-empty and its first kind differs from the header kind: error.
   that starts (after spaces, case-insensitive) with the word `GET` or `SET` starts a block, which
   runs to the next such line or the end of the body; text before the first `GET`/`SET` line is
   ignored. Each block gives one accessor: `name` = `GET`/`SET`, `declaration` = the block's first
-  line, stripped, `implementation` = the rest, stripped.
+  line, stripped, `implementation` = the rest, stripped. The object's `declaration` is the header
+  line, stripped (`"PROPERTY P : INT"`), and its `implementation` is `""`.
 - **Properties, other `PROPERTY_GET`/`PROPERTY_SET` headers** ("without that layout": the header
   has no `:` after the name, e.g. `PROPERTY_GET P`): one accessor named after the header kind,
-  `declaration` = the header line, `implementation` = the text from the header line to the first
-  `END_PROPERTY` line (or the end), stripped.
+  `declaration` = the header line, stripped; `implementation` = the text **after** the header line
+  (the header line is not part of it) up to the first `END_PROPERTY` line (or the end),
+  stripped. The object's `declaration` is the header line too, its `implementation` `""`.
+  Example: `PROPERTY_GET P` / ` P := 1;` / `END_PROPERTY` gives one accessor
+  `("GET", "PROPERTY_GET P", "P := 1;")`.
 - No accessor at all: `Codesys4ConversionError`.
 
 ## Fixtures

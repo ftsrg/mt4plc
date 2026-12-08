@@ -69,8 +69,13 @@ never substituted again (fixed after the clean-room review).
   - **Script file.** Writes the script to a temp file `mt4plc_codesys_<step>__*.py` (`<step>` =
     `step_name` with every character other than a letter, digit, `_` or `-` replaced by `_`,
     `_` stripped from both ends; empty -> `script`), UTF-8 with LF line endings. It prepends
-    `import traceback` and an error hook, and a `# -*- coding: utf-8 -*-` line unless one of the
-    first two lines already declares it. In the script, `except Exception:` followed by
+    `import traceback` and an error hook, and then, in front of everything, a
+    `# -*- coding: utf-8 -*-` line. Corrected after the second clean-room review: the copied
+    check "unless one of the first two lines declares it" runs on the text after the error hook
+    was prepended, whose first lines are `import traceback` and the hook, so the line is **always**
+    added, also when the given script declares the coding itself on line 1 or 2 (that declaration
+    then follows on a later line, where it has no effect (PEP 263: only lines 1-2 count); only
+    the added first line takes effect, so the behaviour is kept). In the script, `except Exception:` followed by
     `exit_code = 1` additionally writes the traceback to a temp error file.
   - **Completion marker.** The temp path `mt4plc_codesys_done_*.marker` does not exist at the
     start. The generated job itself writes it, just before ending: before each
@@ -96,13 +101,22 @@ never substituted again (fixed after the clean-room review).
     -> it kills the process tree it started (`taskkill /F /T /PID <pid>`) and raises
     `RuntimeError("CODESYS script did not signal completion within 900 seconds. ...")` with the
     output.
+  - **Killing the tree.** On Windows: `taskkill /F /T /PID <pid>` (output captured, its exit code
+    ignored: a process that is already gone makes `taskkill` fail, which is not an error); then,
+    on every system, `process.kill()` if the process is still running. Quirk (kept, copy-first):
+    `taskkill` that cannot be started (`OSError`) is not caught; it leaves `_run_script` as that
+    `OSError` (temp files still removed). `taskkill` is part of Windows.
   - **Result.** Code 0: `CompletedProcess(command, 0, stdout, stderr)`. Non-zero:
     `RuntimeError("CODESYS script failed with exit code <n>.")`, followed by `CODESYS output:` and
     stdout/stderr plus the script's traceback (from the error file) when there is any output.
     Every message has each value in `secrets` replaced by `***`. The script, marker and error
     temp files are removed in every case.
-  - `validate_project_build` passes no `profile_name`, `script_args` or `extra_args`;
-    `run_campaign_in_project` passes its own `profile_name` and `extra_args`.
+  - `validate_project_build` passes no `profile_name`, `script_args` or `extra_args`
+    (`step_name="validate_build"`);
+    `run_campaign_in_project` passes its own `profile_name` (default `None`), no `script_args`,
+    `extra_args = list(its extra_args or []) + ["--noUI"]` (so `["--noUI"]` by default; `--noUI`
+    may then appear twice if the caller gave it) and `step_name="campaign"`. The runner's backend
+    calls `run_campaign_in_project` without `profile_name` or `extra_args`.
 - `validate_project_build(project_path, messages_path, inventory_path)`: runs the build script;
   the "no completion messages" error is accepted when the CODESYS output says
   `Build complete -- 0 errors` (or `Compile complete -- 0 errors`) and has no `Build: Error:` /

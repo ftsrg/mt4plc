@@ -74,7 +74,8 @@ resolution is `Standard` -> `"Standard, * (System)"`; any other placeholder is a
 reference with any other or no `$type` is ignored. `references` that is not an object (`null`
 included), or a reference that is not an object, is an error.
 
-**Tasks** (`TaskConfiguration.json`): `taskGroups` (missing: no groups, `task_groups == ()`) is a
+**Tasks** (`TaskConfiguration.json`): `taskGroups` (missing: no groups, `task_groups == ()`;
+present but not a list, `null` included: `Codesys4ProjectError`, "taskGroups must be an array") is a
 list of objects with a non-empty string `groupName`; `tasks` is an object of tasks (missing:
 the group has no tasks, quirk kept, copy-first); each task has `type` in `Cyclic`,
 `Freewheeling`, `Event`, `ExternalEvent`, `Status`, `ParentSynchron`, integer `interval`
@@ -92,6 +93,14 @@ clean-room review; it raised `AttributeError`). Each group becomes
 **Exactly one application folder:** any folder named `*.iecapp^` anywhere under the project root
 counts; zero or several is an error. `folder_path` leaves out the `^` folders (a METHOD of a
 top-level FB has `folder_path == ()`).
+
+**Coverage note** (answer to the clean-room question on line 253 / branch `245->253`): the parent
+lookup walks up from the file and stops at the first folder ending in `.iecapp^` (top level,
+`None`) or `^` (that object). The final `return None` after the walk runs only for a file with
+no such ancestor; discovery takes source files only from inside the application folder, so this
+line cannot be reached through `discover_codesys4_project` (dead through the public interface,
+kept as copied). The nearest `^` folder wins, so in `FB.fb.st^/M.meth.st^/X.st` the parent is
+`M`.
 
 ## Fixtures
 

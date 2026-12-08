@@ -31,6 +31,9 @@ a word character right before `:`, so such helpers' mutants were never evaluated
   `suite_name` and every helper name must be the object name of exactly one **top-level** source
   file of the layout (a METHOD with that name does not count); otherwise
   `Codesys4MutationError("Expected exactly one top-level native source for <name>, found <n>")`.
+  With a layout from `discover_codesys4_project`, `<n>` is always 0: two top-level files with
+  the same object name are already a discovery error (layout contract), so `<n> >= 2` arises only
+  with a hand-built layout.
 - `write_runner(project_root, targets: Sequence[RunnerTarget])`: writes `MUT_RUNNER.prg.st`.
 - `schedule_runner(project_root)`: in `Application.iecapp^/TaskConfiguration.json`, the first task
   of the first group calls only `MUT_RUNNER`, every other task calls nothing (JSON rewritten
@@ -44,6 +47,11 @@ a word character right before `:`, so such helpers' mutants were never evaluated
 ## Generated objects for target `T` with test suite `S`
 
 All files are UTF-8, `\n` line endings (also on Windows). `I = interface_name_for(T)`.
+This includes text derived from the user's sources: the harness reads sources as UTF-8 (optional
+BOM) with universal newlines, so a CRLF (or CR) source gives LF in everything written from it (the
+shadow suite and its METHODs, mutant copies, copied METHOD/PROPERTY files, helper copies); no
+`\r` is written. Mutant `line` numbers count the same lines either way. Files the harness does
+not rewrite keep their bytes as `copy_native_project` copied them (CRLF stays CRLF).
 
 **Terminators.** The generated FB texts (wrapper, mutant copies `T_Mut_<id>`, shadow suite) and
 the interface's user METHOD signatures end with `END_FUNCTION_BLOCK` / `END_METHOD` and a newline:

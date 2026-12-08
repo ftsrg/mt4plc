@@ -6,7 +6,7 @@ pass, then builds it. The 3.5 project is created from scratch (no base project i
 Source: the old tool, `adapters/codesys4_materializer.py` at the pinned commit. Changes: imports;
 `materialize` takes `inventory_path` (passed to the build, which writes the object inventory of
 the check record, plan §3.3); fixes after the clean-room review: the manifest is written with LF,
-and a manifest that is JSON but not an object means rebuild.
+and a manifest that is JSON but not an object, or not UTF-8, means rebuild.
 
 ## Interface
 
@@ -29,8 +29,9 @@ and a manifest that is JSON but not an object means rebuild.
      missing. Quirk (kept, copy-first): `object_count` is not checked against the records; a
      string such as `"5"` gives 5, and a value `int()` rejects (`"abc"`, `null`) raises
      `ValueError` / `TypeError` from `materialize`.
-     **A damaged manifest means rebuild**, never an error: unreadable, not valid JSON, or valid
-     JSON that is not an object (fixed after the clean-room review: a list raised
+     **A damaged manifest means rebuild**, never an error: unreadable (`OSError`), not UTF-8
+     (fixed after the second clean-room review: it raised `UnicodeDecodeError`), not valid JSON,
+     or valid JSON that is not an object (fixed after the first review: a list raised
      `AttributeError`), a missing or different `manifest_version` or `source_hash`.
   3. Else removes the tool-owned files of a previous project (`<stem>.project`, `<stem>-*.opt`,
      `<stem>.~u`, `<stem>.manifest.json` in that folder; nothing else), runs the script with
@@ -46,7 +47,16 @@ and a manifest that is JSON but not an object means rebuild.
 
 `source_hash` is the SHA-256 hex digest of: the device fields, library ids, placeholders and
 task groups (as JSON with sorted keys), then, per record in order, the source's relative path
-(UTF-8) and the file's bytes. Any change to those makes a new materialization. Nothing else is
+(UTF-8) and the file's bytes. Any change to those makes a new materialization. The exact input,
+fed in this order with no separators:
+1. `json.dumps({"device": (layout.device_name, layout.device_type, layout.device_id,
+   layout.device_version), "libraries": layout.library_ids, "placeholders":
+   layout.library_placeholders, "tasks": layout.task_groups}, sort_keys=True,
+   default=list).encode("utf-8")` (Python's default separators `", "` / `": "`, ASCII escapes;
+   tuples become arrays);
+2. per record of `layout.source_files` order: `str(record.source.relative_path).encode("utf-8")`
+   (the platform's separator, `\` on Windows), then the raw bytes of `record.source.path` (BOM
+   and line endings included). Nothing else is
 covered: other files of the project (e.g. other keys of the JSON files), the mt4plc version and
 the script templates do not change the hash (`MANIFEST_VERSION` is raised by hand for that).
 
