@@ -297,6 +297,9 @@ recorded suites are unchanged); each would need an approved change to the copy (
 
 ## Final gates
 
+**Superseded** by "Final gates after the review fixes" at the end of this report (d3f81b8).
+The run below is the one before the clean-room counit tests and the review fixes.
+
 `MT4PLC_MUTATE_JOBS=2 WSLENV=MT4PLC_MUTATE_JOBS uv run nox -s gates` on 1b496f4, exit 0 (23 minutes;
 mutmut with 2 workers because phases 4 and 5 were building in parallel).
 
@@ -382,3 +385,76 @@ is in use by phase 5); `nox -s tests` and pre-commit pass.
 4. **Merge into a missing folder** now raises `UsageError("cannot write <path>: <reason>")`, exit 2.
    Tests: `test_plans.py::test_merge_into_a_missing_folder_is_a_usage_error`,
    `test_cli.py::test_plan_merge_into_a_missing_folder_exits_2`.
+
+## Final gates after the review fixes
+
+`MT4PLC_MUTATE_JOBS=2 WSLENV=MT4PLC_MUTATE_JOBS uv run nox -s gates` on **d3f81b8**, exit 0
+(25 minutes). This run covers the clean-room counit tests (4bd4619) and the review fixes (bb9cd2d,
+c5d2823, a039761).
+
+```
+1282 passed, 1 skipped, 1 xfailed in 68.58s
+XFAIL tests/contract/test_platform_contract.py::test_prepare_requires_a_check[codesys] - phase 4: the codesys runner
+Required test coverage of 90% reached. Total coverage: 99.36%
+import-linter: Contracts: 3 kept, 0 broken.
+
+branch coverage per package (gate 95 %)
+ok    config     100.00 %
+ok    model      100.00 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.90 %
+ok    report     100.00 %
+ok    plcverif   no code
+gate passed
+ANTLR sync check OK (8 files, ANTLR 4.13.2)
+
+mutation score per package (gate 85 %)           (rerun of 1 suspicious mutant once, as designed)
+ok    config     100.00 % (killed 375)
+ok    model      100.00 % (killed 1221)
+ok    analysis   100.00 % (killed 68, timeout 1)
+ok    mutation   100.00 % (killed 135)
+ok    plans      100.00 % (killed 497, timeout 5)
+ok    app        100.00 % (killed 1545)
+ok    report     100.00 % (killed 185)
+ok    plcverif   no mutants
+ok    platforms   99.16 % (killed 1406, survived 12, timeout 19)
+      survivors: the 12 equivalent mutants of the copied counit.py, proposals P1-P6 (Triage):
+      sanitize_test_method_name 5; infer_type 57, 58, 59; format_iec_literal 5, 61, 62, 95;
+      generate_test_method_st 32, 33; suite_fb_st 7, 8
+gate passed
+```
+
+### Triage of this round
+
+The run on a039761, before the fixes below, passed too. It had 5 new survivors, all in
+`app/workspace.py`, in the rendered store of review fix 2:
+
+| Mutant | Why it survived | Test (`tests/unit/app/test_workspace.py`) |
+|---|---|---|
+| `load_rendered` 1: `shown = None` | the message was only searched for "is not a valid rendered plan" | `test_an_invalid_store_is_reported_with_its_plain_path`: a broken manifest gives `<rendered_dir>/manifest.json is not a valid rendered plan: ...`, the plain path without `\?\` (docstring of `long_path`: "keep the plain path for anything shown to the user") |
+| `save_rendered` 8: `rmtree(None, ignore_errors=True)` before writing | the stale staging folder of the existing test held only a manifest, which the save overwrites anyway. Under Linux `rmtree(None, ignore_errors=True)` does nothing; under Windows it raises `TypeError` | `test_a_leftover_staging_folder_is_not_a_rendered_plan` also leaves `files/stale.st` in the staging folder; after the save the store holds only `a.st` |
+| `save_rendered` 53, 55, 56: the clean-up `rmtree(staging, ignore_errors=...)` -> `None`, dropped, `False` | no test failed before the staging folder existed. Without `ignore_errors` the clean-up raises `FileNotFoundError`, which replaces the real error | `test_a_save_that_fails_before_any_folder_exists_raises_its_own_error`: `Path.mkdir` raises `ENOSPC`; the save raises that `OSError` (`errno.ENOSPC`, "no space left") and leaves no store |
+
+Each test was checked by hand against its mutant (applied locally, the test fails), then by the
+gate run above. The clean-room tests (4bd4619) killed the 8 counit survivors of the first triage
+(E12–E16); no counit survivor is new. No new contract clause was needed.
+
+**Outside the gate: `textfile.py`.** `long_path` / `extended_path` are in `src/mt4plc/textfile.py`,
+a top-level module. `nox -s mutate` mutates only `mt4plc.<package>.*` for the §6.3 packages, so the
+gate never mutates it. I ran `mutmut run "mt4plc.textfile.*"` by hand in the WSL clone (a039761,
+2 workers): **14 of 14 killed** (`extended_path` 8, `long_path` 6). The scope gap is a new `TODO.md`
+item ("Mutation gate scope: top-level modules", recommendation: add them to the gate). It waits for
+the author, since it is a gate change.
+
+Stale incremental stats did not mark any changed code as untested in this round: every new mutant
+was decided (killed or survived), so the stats file was not moved aside.
+
+- Gate changes: none. No threshold, pragma, exclusion or snapshot was added or changed. The
+  `encoding=ENCODING  # pragma: no mutate` line in `save_rendered` moved with review fix 2 (into the
+  staging write). It keeps its reason and is still exclusion row 8.
+- Test count: 1134 -> 1280 (clean-room counit tests and review-fix tests) -> 1282 (2 new triage
+  tests, one test extended).
+- CODESYS runs in this round: none.
+- Commits: 3f66e15 (workspace tests), d3f81b8 (TODO item), and this report update.
