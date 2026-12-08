@@ -288,6 +288,13 @@ def test_merge_renames_a_case_whose_name_is_taken_by_a_different_case() -> None:
     assert merge(merged, third).cases[-1] == "login0"
 
 
+def test_a_renamed_case_keeps_its_name_when_it_does_not_end_in_digits() -> None:
+    # Only a trailing number is swapped: caseX has none, so it becomes caseX0.
+    first = _plan("caseX,s,i,FB_A.x,1\n")
+    second = _plan("caseX,s,i,FB_A.x,2\n")
+    assert merge(first, second).cases == ("caseX", "caseX0")
+
+
 def test_merge_of_three_plans_and_the_origin_names_them() -> None:
     a, b, c = (_plan(f"t,s,i,FB_A.x,{n}\n") for n in (1, 2, 3))
     merged = merge(a, b, c)
