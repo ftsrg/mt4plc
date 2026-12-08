@@ -115,7 +115,12 @@ Phase 4 (branch `phase-4-runner`, see `docs/phase-reports/phase-4.md`):
 - [ ] **Runtime faults** (provisional): a PLC exception during a run makes the run script write an
       empty report and `RUNTIME ERROR: ...`; the runner then fails the run (`ToolFailure`, exit 4)
       with that message, and no mutant gets a verdict. Bisection / excluding the faulting mutant is
-      the "Large selections and hangs" item below.
+      the "Large selections and hangs" item below. R3 (2026-12-08, after the FB-helper fix of the
+      clean-room review): DELAY's mutants now reach the PLC, and `m_ed43670a` / `m_d37809b2`
+      (DELAY line 22, `-` -> `+` / `*`, indexing `buf : ARRAY [0..31]` out of range) each fault, so
+      `run` on all of R3 fails with exit 4; without them: 14 dead, 7 live (campaign: 10 dead,
+      13 live, because DELAY's copies never ran). INC1's 6 mutants stay live (helper mutants
+      reach only direct calls, Decided 2026-12-07).
 - [ ] **`run --timeout`** is not passed to the PLC run yet: the copied run script waits a fixed 60 s
       (old-tool value) before it stops the PLC and uploads the report. Options: pass `timeout_s` as
       the wait; keep 60 s. Recommendation: pass it, default 60 s.

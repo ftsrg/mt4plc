@@ -92,6 +92,33 @@ their templates), `create_mutant_project` and the other dead parts of `codesys4_
 7. **Long paths**: every CODESYS work folder is under `%LOCALAPPDATA%\mt4plc\w\<11 characters>`,
    and file operations on the project copies use the copied `to_extended_path` (`\\?\`).
 
+Bug fixes in copied code after the clean-room review (section "Clean-room findings" below); each
+is a fix beyond §9.0, listed in the module's docstring and contract:
+
+8. **harness, FB helper declaration** (6bd5ffa): the copied pattern `(\b:\s*)H(\s*;)` needed a
+   word character right before the colon, so `buff : delay;` (a space before `:`) kept the
+   original FB and the helper's mutants were never exercised (always live). Now `(:\s*)H(\s*;)`.
+   The old tool has the same bug (R3 verdicts change, below).
+9. **LF line endings** (7656070, 69e8041): the harness files, the c4-cli log, the materializer
+   manifest and the Script Engine job script were written in text mode, so CRLF on Windows
+   (mt4plc writes no CR, phase 1 rule). Now `newline="\n"`.
+10. **scriptengine, one-pass template substitution** (44536b1): placeholders were replaced one
+    after the other, so a value containing a later placeholder name (a library id `__OBJECTS__`)
+    was substituted again. Found by a Hypothesis test of the unit hook.
+11. **scriptengine, output drained while waiting** (65a2b14): the copied loop waited for the
+    marker file and read stdout/stderr only at the end (`communicate()`); a job writing more than
+    the pipe buffer blocked until the 900 s timeout. Reader threads now drain both pipes. Also:
+    `build_run_campaign_script` refuses an empty project path like the other two builders.
+12. **layout** (72d6a91): a `TaskConfiguration.json` whose top level is `[]` or `null` raised
+    `AttributeError`; now a `Codesys4ProjectError` like the two other JSON files.
+13. **conversion** (faccde9): `VAR_IN_OUT` (two `_` parts) was not recognised as a VAR section,
+    so a trailing `VAR_IN_OUT` section went into the implementation. No reference project is
+    affected (R2/R4's `INTEGRATE` has a VAR section after it).
+14. **plcservice** (1f5d1ac): a stop/start command that cannot be started (`OSError`) raised; it is
+    now logged and treated as a failed command (the systray fallback still runs).
+15. **materializer** (3f0ac7d): a manifest that is valid JSON but not an object raised
+    `AttributeError`; it now means rebuild, like other damaged manifests.
+
 ## Interfaces changed
 
 - `mt4plc.platforms.codesys.CodesysRunner` is now `runner.CodesysRunner(backend=None, *,
@@ -126,6 +153,11 @@ All single runs, one at a time, under `tools/codesys_lock.py`. Dates are 2026-12
 | 11 | R6 | `mt4plc run`, all 29 mutants | 454.2 s (prepare 305.9 s, execute 147.6 s) | exit 0: 22 dead, 6 live, 1 compile_error, equal to `expected.toml` |
 | 12 | R5 | `mt4plc check` | 479.8 s | exit 0: baseline passed, 28 objects |
 | 13 | R5 | `mt4plc run --mutant m_f8e678e9` (an excluded "hang" mutant) | 294.1 s (prepare 176.8 s, execute 116.6 s) | exit 4: runtime fault (PLC exception state) |
+| 14 | R3 | `mt4plc check` after the FB-helper fix (8.) | 531.2 s | exit 0: baseline passed, 28 objects |
+| 15 | R3 | `mt4plc run`, all 23 mutants | 398.1 s (prepare 239.8 s, execute 157.5 s) | exit 4: runtime fault |
+| 16 | R3 | `mt4plc run`, 21 mutants (without `m_ed43670a`, `m_d37809b2`) | 491.8 s (prepare 327.3 s, execute 158.1 s) | exit 0: 14 dead, 7 live |
+| 17 | R3 | `mt4plc run --mutant m_ed43670a` | 363.5 s (prepare 206.3 s, execute 154.0 s) | exit 4: runtime fault |
+| 18 | R3 | `mt4plc run --mutant m_d37809b2` (first run with the drained output, 11.) | 413.8 s (prepare 222.2 s, execute 185.5 s) | exit 4: runtime fault |
 
 **R6 baseline** (TODO item): `TS_Valve` 4/4 and `TS_Pump` 3/3 pass on the virtual PLC.
 
@@ -183,6 +215,63 @@ scratch script (`build/compare_acceptance.py`, not committed).
 - The sessions of the batch were moved to `build/acceptance-sessions/` afterwards, so the fixture
   folders hold no `.mt4plc/` again.
 
+## Clean-room findings (resolved after the review)
+
+The clean-room testers left 21 failing tests in `tests/pending_findings/` (coverage 98.35 %).
+Decisions: (a) the contract was wrong and is corrected, (b) a real bug in copied code, fixed
+(items 8-15 above; tests for copied code stay with the testers), (c) copied behaviour kept and
+described in the contract as `quirk (kept, copy-first)`.
+
+| Finding | Decision | Evidence |
+|---|---|---|
+| harness: an FB helper's mutants are never exercised | (b) 8. | R3 `FT_AVG` declares `buff :	delay;`; the pattern needed `\w` before `:`. The campaign's R3 verdicts: all 7 DELAY mutants live. Re-run below. |
+| harness: generated files CRLF | (b) 9. | `write_text` without `newline` on Windows. |
+| c4cli: log written with `\r\n` | (b) 9. | Same; the manifest and the job script had it too. |
+| layout: device values coerced (`deviceName` int/null, `type` from str/float, `id`/`version` from int) | (c) | Copied `int()` / `str()` conversion; CODESYS 4 writes the right types, and a `None` name is refused by the materializer. |
+| layout: `watchdogEnable: "yes"` accepted | (c) | `bool(value)` in the copied code; harmless for files CODESYS writes. |
+| layout: a group without `tasks` accepted | (c) | `group.get("tasks", {})`; the group then has no tasks. |
+| layout: `[]` / `null` raises `AttributeError` | (b) 12. | The two other JSON readers already caught it. |
+| conversion: `VAR_IN_OUT` not recognised | (b) 13. | `VAR(_X)?\b` stops at `VAR_IN`. Helpers and suites: the harness ends a declaration at the last `END_VAR` line and reads `VAR_IN_OUT` sections itself, so it was not affected; only the 3.5 declaration/implementation split (materialization) was wrong, and no reference project has a trailing `VAR_IN_OUT`. |
+| plcservice: an `OSError` raises | (b) 14. + (a)/(c) | The fix stops the raise. The tester's test still fails: its world keeps the service `RUNNING`, and the result is the final status only, so `True`. The contract now says so (quirk kept). |
+| scriptengine: `build_run_campaign_script("")` does not raise | (b) 11. | The other two builders check their project path. |
+| scriptengine: `_run_script` pipe deadlock | (b) 11. | `communicate()` only after the marker; a job writing more than the pipe buffer blocks. |
+| (extra) scriptengine: placeholder substituted twice | (b) 10. | Hypothesis test `test_any_text_survives_the_quoting` in the unit hook. |
+| (extra) materializer: manifest `[]` raises | (b) 15. | Found answering the damaged-manifest gap. |
+| (observation) `MUT_RUNNER` state 12 `FIND(name, '..._T1') > 0` also matches `_T10`-`_T19` | (c) | The flags are diagnostics only; verdicts come from the xUnit report with exact suite names (`outcomes.evaluate`). Documented in the harness contract. |
+
+**R3 re-run** (rows 14-18). With the helper fix, DELAY's mutants reach the PLC. Against the
+campaign (all 23 R3 mutants): FT_AVG 10 dead (unchanged); INC1 6 live (unchanged: INC1 is called
+inside DELAY, and helper mutants reach only direct calls, Decided 2026-12-07); DELAY changes from
+7 live to 4 dead (`m_3e93ff81` OR->AND, `m_2c6eb00c` NOT removed, `m_b9121a00` `<`->`>=`,
+`m_d2090034` `<`->`<=`), 1 live (`m_4cc3814b` OR->XOR) and 2 runtime faults (`m_ed43670a`
+`-`->`+` and `m_d37809b2` `-`->`*` on DELAY line 22, which index `buf : ARRAY [0..31] OF REAL`
+out of range). Consequence: `run` on all of R3 now ends with a runtime fault (exit 4) unless the
+user leaves those two out (TODO "Runtime faults"); before the fix the run passed only because
+DELAY's copies never ran.
+
+**Contract gaps answered** (`docs/contracts/codesys-*.md`, commit 846dd3e): c4cli (whole-word
+rule, plurals, exit code always counts, the "future versions" line is a diagnostic but no error,
+`log_path` keeps `\\?\`, ids followed by a hex digit, `Build complete` ends a block and starts
+none); layout (BOM is an error, unknown `$type` ignored, missing files and `taskGroups`, first
+`TYPE` line wins, duplicates of any kind clash, `Globals.gvl.st`); conversion (the three property
+layouts, text between accessors, `TYPE T : ;`, keyword and name on separate lines, an
+`IndexError` quirk); plcservice (final status only, a `timeout` per polling phase, no settle
+sleep on failure); scriptengine (marker form and writer, `profile_name` / `script_args` /
+`extra_args`, the `Profiles` folder, required paths); harness (terminators, empty SET accessor of
+an output, unknown target/suite/helper, robocopy failing to start, non-Windows copy, accepted
+helper declaration forms); materializer (`source_hash` scope, damaged manifest, `object_count`).
+
+**Process notes.**
+- One tester printed rendered Script Engine scripts through the public API (`ScriptBuilder`),
+  which shows template body text: a partial exposure of copied code to the clean room. The
+  scripts are the module's output, so the exposure is of output, not of the implementation.
+- The testers put their intentionally failing tests in `tests/pending_findings/` so that they
+  would not block each other's commits through the pre-commit unit hook. That hook runs
+  `pytest tests/unit` only, so it never collects `pending_findings`; `nox -s tests` does
+  (`testpaths = ["tests"]`). Two of the files are tracked (committed by the testers in 8a58494
+  and e4dbdbb: `test_harness_findings.py`, `test_scriptengine_findings.py`), four are untracked.
+  The builder did not edit or move them; the testers align them with the contracts.
+
 ## Tests written (§6.0)
 
 Only for the new code: `test_runner.py` (19, fake backend), `test_outcomes.py` (18, of which 5 on
@@ -207,6 +296,8 @@ test. Expected values come from the contracts, the recorded outputs (`SOURCE.md`
 - `check` runs one baseline PLC run per target (about 5 min each on R6).
 - R5's "hang" mutant gave a PLC exception, not an endless loop; one faulting mutant loses the
   verdicts of its whole run; the fault message names the upload error.
+- After the FB-helper fix, R3 has two runtime-fault mutants (DELAY line 22), so a full R3 `run`
+  fails like R5's (added to the "Runtime faults" item).
 
 ## Gates
 
