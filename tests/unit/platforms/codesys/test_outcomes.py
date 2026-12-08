@@ -242,3 +242,19 @@ def test_inventory_reads_names_once_in_order(tmp_path: Path) -> None:
         "Device\nPlc Logic\n\nApplication\n  FB_Valve \nOpen\nFB_Valve\n", encoding="utf-8"
     )
     assert inventory(path) == ("Device", "Plc Logic", "Application", "FB_Valve", "Open")
+
+
+@pytest.mark.parametrize(
+    ("report", "test_fb"),
+    [("counit_r6_baseline_valve.xml", "TS_Valve"), ("counit_r6_baseline_pump.xml", "TS_Pump")],
+)
+def test_recorded_r6_baselines_pass_with_and_without_the_suite_prefix(
+    report: str, test_fb: str
+) -> None:
+    # Recorded on the virtual PLC (SOURCE.md): every test case has status="PASS"; the valve report
+    # names its suite with the device/application prefix, the pump report without it.
+    result = evaluate(OUTPUTS / report, [RunTarget(test_fb, ())])
+    assert result.baseline == {test_fb: True}
+    assert result.failures == {test_fb: ()}
+    assert result.results == {}
+    assert result.missing == ()
