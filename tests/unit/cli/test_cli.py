@@ -122,7 +122,7 @@ def test_codesys_check_without_the_tools_configured_exit_2(
     for key in ("MT4PLC_C4CLI", "MT4PLC_CODESYS35", "MT4PLC_PLC_SERVICE"):
         monkeypatch.delenv(key, raising=False)
     r6 = Path(__file__).parents[2] / "fixtures" / "reference" / "R6_handmade"
-    root = Path(shutil.copytree(r6, tmp_path / "R6"))
+    root = Path(shutil.copytree(r6, tmp_path / "R6", ignore=shutil.ignore_patterns(".mt4plc")))
     config = str(root / "mt4plc.toml")
     assert cli("init", "--config", config).code == 0
     result = cli("check", "--config", config)
