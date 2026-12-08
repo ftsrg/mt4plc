@@ -29,7 +29,12 @@ Changes beyond imports and names (listed in the phase 4 report):
 * fix (phase 4 clean-room finding): the placeholders of a template are substituted in one pass,
   so a value containing a placeholder name (for example ``__OBJECTS__`` in a POU comment) is
   not substituted again (the old code replaced them one after another, which broke the script);
-* the temporary job script is written with LF line endings (phase 4 clean-room review).
+* the temporary job script is written with LF line endings (phase 4 clean-room review);
+* fix (phase 4 clean-room finding): ``_run_script`` reads the process's stdout and stderr while
+  it waits for the marker (``_Drain``). The old code read them only at the end, so a process
+  that wrote more than a pipe holds blocked and the run waited for the whole timeout;
+* fix (phase 4 clean-room finding): ``build_run_campaign_script`` refuses an empty project path
+  like the other required paths.
 """
 
 import json
@@ -37,9 +42,11 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import IO
 
 from mt4plc.config.env import redact
 from mt4plc.platforms.codesys.layout import to_normal_path
@@ -104,6 +111,8 @@ class ScriptBuilder:
         Returns:
             Python script as string
         """
+        if not proj_path:
+            raise ValueError("A project path is required")
         if not result_path:
             raise ValueError("A result path is required")
         if not remote_result_path:
@@ -223,6 +232,39 @@ class ScriptBuilder:
                 ),
             },
         )
+
+
+class _Drain:
+    """Read a process's stdout and stderr while it runs, so that a full pipe never blocks it."""
+
+    JOIN_SECONDS = 30.0
+
+    def __init__(self, process: "subprocess.Popen[str]") -> None:
+        self.process = process
+        self.out: list[str] = []
+        self.err: list[str] = []
+        self.readers = [
+            threading.Thread(target=self._read, args=(stream, sink), daemon=True)
+            for stream, sink in ((process.stdout, self.out), (process.stderr, self.err))
+            if stream is not None
+        ]
+        for reader in self.readers:
+            reader.start()
+
+    @staticmethod
+    def _read(stream: IO[str], sink: list[str]) -> None:
+        for chunk in iter(lambda: stream.read(8192), ""):
+            sink.append(chunk)
+
+    def collect(self) -> tuple[str, str]:
+        """Wait for the process and the readers; the output read so far."""
+        self.process.wait()
+        for reader in self.readers:
+            reader.join(self.JOIN_SECONDS)
+        for stream in (self.process.stdout, self.process.stderr):
+            if stream is not None:
+                stream.close()
+        return "".join(self.out), "".join(self.err)
 
 
 def _kill_tree(process: "subprocess.Popen[str]") -> None:
@@ -397,11 +439,12 @@ class Codesys35Adapter:
                     shell=headless,
                     env=self.env,
                 )
+                drain = _Drain(process)
                 deadline = time.monotonic() + self.SCRIPT_TIMEOUT_SECONDS
                 while not os.path.isfile(marker_file):
                     return_code = process.poll()
                     if return_code is not None:
-                        stdout, stderr = process.communicate()
+                        stdout, stderr = drain.collect()
                         if return_code != 0:
                             if os.path.isfile(error_file):
                                 stderr += (
@@ -421,7 +464,7 @@ class Codesys35Adapter:
                         )
                     if time.monotonic() >= deadline:
                         _kill_tree(process)
-                        stdout, stderr = process.communicate()
+                        stdout, stderr = drain.collect()
                         if os.path.isfile(error_file):
                             stderr += (
                                 "\nCODESYS script traceback:\n"
@@ -440,7 +483,7 @@ class Codesys35Adapter:
                 # host alive. Terminate only the process started for this run.
                 if process.poll() is None:
                     _kill_tree(process)
-                stdout, stderr = process.communicate()
+                stdout, stderr = drain.collect()
                 marker_code = Path(marker_file).read_text(encoding="utf-8").strip()
                 return_code = int(marker_code or "0")
                 if return_code != 0:
