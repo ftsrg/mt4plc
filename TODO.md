@@ -77,10 +77,20 @@ Phase 5 (open; see `docs/phase-reports/phase-5.md`):
       report a counterexample that no CoUnit test can observe. Options: keep the transitive rule,
       or limit it to direct calls, like the harness. Recommendation: keep the transitive rule
       (that is the FB's real behaviour), and note the difference in the report.
-- [ ] **POUs shared by several targets** (provisional): a helper mutant is analysed against the
-      first configured target that owns it. Options: (a) the first owner; (b) every owner, one
-      result per (mutant, target); (c) a `--target` option. Recommendation: (b) when the session
-      schema allows several results per mutant; (a) until then.
+- [ ] **POUs shared by several targets** (provisional; changed by the phase 5 review): a mutant is
+      analysed against one owner: the target whose FB is its POU, else the first owner (config
+      order) whose FB reaches the POU through its calls. If no owner reaches it (a helper only a
+      METHOD or the test FB calls), the result is `source_generation_error`, never a verdict.
+      (Before the review it was always the first owner; an owner that did not call the helper
+      compared the FB with an unchanged copy of itself, and PLCverif "proved" it `equivalent`,
+      which overrode a CoUnit kill.)
+      **Consequence still open:** a shared helper's `equivalent` verdict comes from one owner only,
+      and it overrides the run verdict for every target. If another owner's tests can observe the
+      change, the mutant is reported equivalent although it is not equivalent there. Options:
+      (a) one owner, as now (most reversible; no schema change); (b) analyse every owner that
+      reaches the POU and record `equivalent` only if all agree (several results per mutant,
+      a session schema change); (c) a `--target` option, with the verdict scoped to that target.
+      Recommendation: (b) together with the staleness item below; (a) until then.
 - [ ] **`--mutants` values** (provisional): the plan names `live`. The implementation also takes
       every status and `all` (meaning not excluded and not obsolete). Recommendation: keep them.
 - [ ] **`verify plcverif` holds the run lock** (provisional): PLCverif does not use CODESYS, but
@@ -90,16 +100,27 @@ Phase 5 (open; see `docs/phase-reports/phase-5.md`):
       `mt4plc.plans.write_csv`. Recommendation: phase 3 confirms that this is its writer, or
       switches the seam to it.
 - [ ] **`config/env.py`** (new in phase 5; dotenv lookup order: environment, then the project
-      folder, then the repo root). Phase 4 may have its own dotenv reader. Recommendation: the
-      orchestrator keeps one reader when merging.
+      folder, then the repo root). Phase 4's branch has its own `config/env.py`. Phase 5's handles:
+      `KEY=VALUE`, `export`, `#` comment lines, ` #` inline comments after unquoted values, single
+      or double quotes (with an optional `# comment` after them), a leading UTF-8 BOM, CRLF, last
+      key wins, empty value = unset; no escapes decoded (a backslash in double quotes stays, which
+      differs from python-dotenv) and no `${VAR}` expansion. Recommendation: the orchestrator keeps
+      one reader when merging, and keeps these tests (`tests/unit/config/test_env.py`).
 - [ ] **METHOD / PROPERTY mutants** cannot be compared yet: the harness compares POU bodies, so
       they get `source_generation_error`. Options: emit the children with the FB (STEP 7 SCL has
       no methods), or exclude them from verify. Recommendation: exclude them from the selection,
       with a message, once the author confirms.
-- [ ] **Staleness of helper analyses**: an analysis records the hash of the mutated POU only. A
-      helper mutant's `equivalent` verdict also depends on the target FB, but it does not go stale
-      when the target changes. Options: record the hashes of every POU in the source set (needs a
-      session schema change). Recommendation: do that in phase 6 with the report work.
+- [ ] **Staleness of analyses**: an analysis records the hash of the mutated POU only
+      (`AnalysisResult.pou_hash`, compared by `model/status.derive` with that POU's current hash).
+      But an `equivalent` verdict depends on the whole source set. So it does not go stale when:
+      - for a helper mutant, the target FB or a POU on the call path changes;
+      - for a target-FB mutant, a helper it calls, or a TYPE or other declaration it uses, changes.
+
+      Options: record one hash of the whole source set (every POU and declaration written for the
+      job) and have `derive` recompute it. That is a session schema change (a new field) plus a
+      status change that needs the resolver, so it is not small; it was not done in the review.
+      Recommendation: do it in phase 6 with the report work, together with the shared-POU item
+      above.
 - [ ] **R3 cannot be analysed by PLCverif**: all 23 mutants are `parse_error`. Two STEP 7 parser
       limits cause this: the array alias `TYPE oscat_delay_buf : ARRAY ...`, and `N` as an
       identifier (`buff.N := LIMIT(0, N, 32);`). The campaign saw the same errors. Options:
