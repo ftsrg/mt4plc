@@ -145,32 +145,43 @@ state (`OperatingState` 4129) within the job's 60 s and wrote no report. The run
 error, because the job's per-second exception check did not fire (TODO). Recorded as
 `codesys_messages_r5_runtime_fault.log`, with a runner test.
 
-## Acceptance batch (handed back, not run)
+## Acceptance batch (run by the orchestrator)
 
-Approved in the author's checkpoint 2 answers (`TODO.md` on `main`, Decided 2026-12-07); I stopped
-before it, as the brief allowed, and hand the commands back. From the worktree root, one at a time.
-`init` and `mutants generate` need no CODESYS. R5's and R6's fixture folders hold git-ignored
-`.mt4plc/` sessions from my single runs; delete them first for a clean batch
-(`rm -r tests/fixtures/reference/R6_handmade/.mt4plc tests/fixtures/reference/R5_dec_to_hex/.mt4plc`).
+Approved by the author in their own checkpoint 2 answers (`TODO.md` on `main`, Decided 2026-12-07).
+The builder stopped before it and handed the commands back; the orchestrator ran them from this
+worktree at ee0d396 on 2026-12-08, 02:52-04:06, one at a time under the lock (labels
+`phase4 acceptance check|run <fixture>`, `phase4 acceptance R6 single target|mutant`). Before the
+batch, the git-ignored sessions of the builder's single runs (R5, R6) were moved out of the fixture
+folders (to `build/single-run-sessions/`), so every project started from `init`. Every step exited 0.
 
-```sh
-L='python tools/codesys_lock.py run --wait 3600 --label'
-for P in R1_g4ltl_ex4 R3_ft_avg R4_gen_sin R6_handmade; do
-  C=tests/fixtures/reference/$P/mt4plc.toml
-  uv run mt4plc init --config $C
-  $L "phase4 acceptance check $P" -- uv run mt4plc check --config $C
-  uv run mt4plc mutants generate --config $C
-  $L "phase4 acceptance run $P" -- uv run mt4plc run --config $C   # R4: the compile-error classification
-done
-C=tests/fixtures/reference/R6_handmade/mt4plc.toml
-$L "phase4 acceptance R6 single target" -- uv run mt4plc run --config $C --target FB_Valve
-$L "phase4 acceptance R6 single mutant" -- uv run mt4plc run --config $C --mutant m_1eaae463   # M1, in METHOD Open
-```
+| Project | `check` (baseline) | `run` (all mutants) | Result | Against `expected.toml` |
+|---|---|---|---|---|
+| R1 Example4 | 466 s, ok, baseline passed | 546 s | 26 dead, 55 live | equal for all 81 mutants |
+| R3 FT_AVG | 448 s, ok, baseline passed | 338 s | 10 dead, 13 live | equal for all 23 (incl. the 13 helper mutants in DELAY/INC1) |
+| R4 GEN_SIN | 442 s, ok, baseline passed | 378 s | 16 dead, 9 live, 4 compile_error | equal for the 25 compared; the campaign's 4 `excluded` come out `compile_error` (below) |
+| R6 handmade (2 targets) | 714 s, ok, both baselines passed | 426 s | 22 dead, 6 live, 1 compile_error | equal for all 29 (status; as in row 11) |
+| R6 `--target FB_Valve` | | 397 s | 25 mutants: 17 dead, 7 live, 1 compile_error | as §3.3a says (below) |
+| R6 `--mutant m_1eaae463` | | 287 s | dead, killed by `TS_Valve.Test_OpenMethod` | as expected (METHOD `Open`) |
 
-Expected: R6 as in row 11 (`--target FB_Valve`: 25 mutants, 1 compile_error; `--mutant m_1eaae463`
-dead, killed by `TS_Valve.Test_OpenMethod`); R1, R3, R4 against their `expected.toml` (campaign
-verdicts; R4's sibling pairs should now be `compile_error` through the gate instead of the old tool's
-give-up). Each `check` takes about 8 min per target and each `run` 5-8 min on this machine.
+`mutants generate` and `report` took about 1 s each. The comparison was made per mutant on
+(POU, line, column, operator, original, replacement) against each fixture's `expected.toml`, with a
+scratch script (`build/compare_acceptance.py`, not committed).
+
+- **R4 compile errors are classified automatically** (done criterion). The campaign had the 4 AOR
+  `*` mutants of GEN_SIN (lines 19, 33, 34, 38) as `excluded` after the old tool gave up on them; the
+  new gate (`outcomes.gate_errors`) maps c4-cli's type errors to them, marks them `compile_error` and
+  retries the build without them. The other 25 mutants match the campaign.
+- **R6 single-target recheck** evaluates the 25 mutants that `FB_Valve` owns (its body, METHOD,
+  PROPERTY and the shared helper `Fn_Clamp`); the 4 `FB_Pump` mutants are outside the selection and
+  keep their run 1 verdict. Only `TS_Valve` runs. The one change against run 1 is `m_0a43bd53`
+  (`Fn_Clamp` line 8, `OR` -> `AND`): `TS_Pump.Test_LowDemand` killed it in run 1, `TS_Valve` alone
+  does not, so it is `live` in run 2. **Its derived status is now `live`**, because §3.3a takes the
+  verdict of the latest run that included a mutant. This follows the plan, but a shared-helper mutant
+  rechecked through one target loses a kill by another target's suite; listed for the author
+  (checkpoint 4).
+- **R6 single-mutant recheck** runs one mutant with only its evaluating suite (`TS_Valve`).
+- The sessions of the batch were moved to `build/acceptance-sessions/` afterwards, so the fixture
+  folders hold no `.mt4plc/` again.
 
 ## Tests written (§6.0)
 
