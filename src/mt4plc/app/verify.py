@@ -133,25 +133,24 @@ def _select(ws: Workspace, session: Session, mutants: str) -> list[tuple[Mutant,
             mutant.excluded is None
             and verdict.status is not MutantStatus.OBSOLETE
             and owners
-            and selection.matches(mutant, verdict, owners)
+            and selection.matches_status(verdict)
         ):
             chosen.append((mutant, owners[0]))
     return chosen
 
 
 def _resolver(project: Project) -> Callable[[str], tuple[str, str] | None]:
-    cache: dict[str, tuple[str, str] | None] = {}
+    cache: dict[str, tuple[str, str] | None] = {}  # by the name as asked (sources asks upper case)
 
     def resolve(name: str) -> tuple[str, str] | None:
-        key = name.upper()
-        if key not in cache:
+        if name not in cache:
             try:
                 ref = project.resolve(name)
             except ResolveError:
-                cache[key] = None
+                cache[name] = None
             else:
-                cache[key] = (ref.pou, project.read(ref).pou_text())
-        return cache[key]
+                cache[name] = (ref.pou, project.read(ref).pou_text())
+        return cache[name]
 
     return resolve
 

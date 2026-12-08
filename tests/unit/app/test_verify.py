@@ -14,13 +14,13 @@ import json
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from mt4plc import app
 from mt4plc.app import verify
-from mt4plc.app.events import MUTANT_RESULT
+from mt4plc.app.events import MUTANT_RESULT, STAGE_FINISHED, STAGE_STARTED
 from mt4plc.app.runlock import RunLockBusy
 from mt4plc.app.selection import Selection
 from mt4plc.app.verify import tool_from_env
@@ -28,8 +28,10 @@ from mt4plc.errors import ToolFailure, UsageError
 from mt4plc.model import MutantStatus
 from mt4plc.model.session import session_from_json
 from mt4plc.mutation import MutationMismatch
+from mt4plc.plans import PlanRow, TestPlan
 from mt4plc.plcverif.analyse import report_path
 from mt4plc.plcverif.cli import PlcverifRunResult
+from mt4plc.plcverif.sources import comparison_set
 from tests.support import exact
 from tests.unit.app.conftest import HOST, LINE10, LINE11, PID, PUMP8, PUMP9, SCALE18, Env, ids
 
@@ -340,3 +342,169 @@ def test_a_mutant_whose_source_cannot_be_built(env: Env, monkeypatch: pytest.Mon
     outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
     assert outcome.counts == {"source_generation_error": 12, "inconclusive": 12}
     assert {r.detail for r in outcome.results} == {"expected '>' at 10:28"}
+    # the mutant is still analysed against its target (FB_Conveyor or FB_Pump)
+    assert {r.target for r in outcome.results} == {"FB_Conveyor", "FB_Pump"}
+
+
+def test_the_project_declarations_are_given_to_the_source_set(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (env.root / "src" / "types.st").write_bytes(b"TYPE T_Level : INT;\nEND_TYPE\n")
+    seen: list[object] = []
+    real = comparison_set
+
+    def spy(**kwargs: Any) -> Any:
+        seen.append(kwargs["declarations"])
+        return real(**kwargs)
+
+    monkeypatch.setattr(verify, "comparison_set", spy)
+    _ready(env)
+    app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+    assert seen
+    # the fake platform's declarations: the TYPE blocks of its files
+    assert set(seen) == {("TYPE T_Level : INT;\nEND_TYPE",)}
+
+
+# ====================================================================== what is written and kept
+
+
+def test_the_summary_file(env: Env) -> None:
+    _ready(env)
+    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+    data = (env.root / ".mt4plc" / "work" / "v0001" / "summary.json").read_bytes()
+    # json with indent 2 and LF line endings (the app tests run with Windows text defaults)
+    assert data.startswith(b'[\n  {\n    "mutant": ')
+    assert data.endswith(b"}\n]\n")
+    assert b"\r" not in data
+    items = json.loads(data)
+    by_id = {item["mutant"]: item for item in items}
+    assert {i: (by_id[i]["status"], by_id[i]["nusmv_timeout_s"]) for i in by_id} == {
+        r.mutant_id: ("equivalent" if r.mutant_id == EQUIVALENT_ID else "live", 60)
+        for r in outcome.results
+    }
+
+
+def test_the_runtimes_are_recorded(env: Env) -> None:
+    _ready(env)
+    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+    (analysis,) = session_from_json(_session(env)).analyses
+    assert all(r.runtime_s is not None for r in outcome.results)
+    assert {i: r.runtime_s for i, r in analysis.results.items()} == {
+        r.mutant_id: r.runtime_s for r in outcome.results
+    }
+
+
+def test_a_stale_work_folder_is_removed_first(env: Env) -> None:
+    _ready(env)
+    stale = env.root / ".mt4plc" / "work" / "v0001" / "old" / "old.cli.log"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"Error: from an earlier attempt")
+    app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+    assert not stale.parent.exists()
+
+
+@dataclass
+class LockReader(Scripted):
+    """Scripted, and reads the run lock while a job runs."""
+
+    commands: list[str] = field(default_factory=list)
+    lock: Path = Path()
+
+    def run(self, **kwargs: Any) -> PlcverifRunResult:
+        self.commands.append(json.loads(self.lock.read_text(encoding="utf-8"))["command"])
+        return super().run(**kwargs)
+
+
+def test_the_run_lock_names_the_command(env: Env) -> None:
+    _ready(env)
+    tool = LockReader(lock=env.root / ".mt4plc" / "run.lock")
+    app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+    assert set(tool.commands) == {"verify plcverif"}
+
+
+def test_the_analyses_run_in_a_plcverif_stage(env: Env) -> None:
+    _ready(env)
+    env.events.clear()
+    app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+    kinds = [(e.kind, e.data.get("stage")) for e in env.events if e.kind != MUTANT_RESULT]
+    assert (STAGE_STARTED, "plcverif") in kinds
+    assert (STAGE_FINISHED, "plcverif") in kinds
+    started = kinds.index((STAGE_STARTED, "plcverif"))
+    results = [i for i, e in enumerate(env.events) if e.kind == MUTANT_RESULT]
+    assert min(results) > started
+
+
+def test_a_one_second_nusmv_timeout_is_allowed(env: Env) -> None:
+    _ready(env)
+    tool = Scripted()
+    outcome = app.verify_plcverif(
+        env.config, env.services, mutants="all", nusmv_timeout_s=1, tool=tool
+    )
+    assert outcome.nusmv_timeout_s == 1
+    assert {timeout for _, _, timeout in tool.calls} == {1}
+
+
+@dataclass
+class PumpCounterexamples(Scripted):
+    """FB_Conveyor's mutants are equivalent, FB_Pump's have the counterexample."""
+
+    def folder(self, job_id: str) -> Path:
+        return CEX if job_id in PUMP_IDS else EQUIVALENT
+
+
+def test_a_target_without_counterexamples_does_not_stop_the_plans(env: Env) -> None:
+    _ready(env)
+    outcome = app.verify_plcverif(
+        env.config, env.services, mutants="all", tool=PumpCounterexamples()
+    )
+    # FB_Conveyor comes first in the config and has no plan; FB_Pump's plan follows
+    assert [(p.target, p.cases) for p in outcome.plans] == [("FB_Pump", 1)]
+
+
+def test_emitted_plan_json_and_file_bytes(env: Env) -> None:
+    _ready(env)
+    outcome = app.verify_plcverif(
+        env.config, env.services, mutants="all", emit_plan=True, tool=Scripted()
+    )
+    (emitted,) = outcome.plans
+    assert outcome.to_json()["plans"] == [
+        {"target": "FB_Conveyor", "id": emitted.id, "path": emitted.path, "cases": 1, "rows": 12}
+    ]
+    assert emitted.path is not None
+    data = (env.root / emitted.path).read_bytes()
+    assert b"\r" not in data
+    assert data.count(b"\n") == 12  # one line per row, LF
+
+
+def test_emitting_the_same_plan_again_keeps_its_rendering(env: Env) -> None:
+    _ready(env)
+    first = app.verify_plcverif(
+        env.config, env.services, mutants="all", emit_plan=True, tool=Scripted()
+    )
+    (emitted,) = first.plans
+    data = _session(env)
+    plans = data["plans"]
+    assert isinstance(plans, list)
+    manifest = ".mt4plc/rendered/x/manifest.json"
+    plans[0]["rendered"] = {"renderer": "fake/trivial@1", "manifest": manifest}
+    session_file = env.root / ".mt4plc" / "session.json"
+    session_file.write_text(json.dumps(data), encoding="utf-8", newline="\n")
+    second = app.verify_plcverif(
+        env.config, env.services, mutants="all", emit_plan=True, tool=Scripted()
+    )
+    assert [p.id for p in second.plans] == [emitted.id]  # same traces, same plan
+    (record,) = session_from_json(_session(env)).plans
+    assert record.rendered is not None
+    assert (record.rendered.renderer, record.rendered.manifest) == ("fake/trivial@1", manifest)
+
+
+def test_write_plan_makes_folders_and_writes_utf8_with_lf(tmp_path: Path) -> None:
+    rows = (
+        PlanRow("caseé", "state0", "i", "FB_A.x", "1"),
+        PlanRow("caseé", "state0", "o", "FB_A.y", "TRUE"),
+    )
+    path = tmp_path / "a" / "b" / "plan.csv"
+    verify.write_plan(TestPlan(rows, origin={"source": "plcverif"}), path)
+    verify.write_plan(TestPlan(rows, origin={"source": "plcverif"}), path)  # folder exists
+    expected = "caseé,state0,i,FB_A.x,1\ncaseé,state0,o,FB_A.y,TRUE\n"
+    assert path.read_bytes() == expected.encode("utf-8")

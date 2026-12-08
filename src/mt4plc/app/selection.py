@@ -67,6 +67,10 @@ class Selection:
             return False
         if self.operators and mutant.operator.upper() not in _upper(self.operators):
             return False
+        return self.matches_status(verdict)
+
+    def matches_status(self, verdict: Verdict) -> bool:
+        """Whether ``verdict`` passes the status filter (the only filter ``verify`` uses)."""
         if self.statuses:
             stale_ok = STALE in self.statuses and verdict.stale
             if not stale_ok and verdict.status.value not in self.statuses:
