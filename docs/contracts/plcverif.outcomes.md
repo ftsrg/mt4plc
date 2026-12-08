@@ -122,3 +122,22 @@ The summaries were written at R1 2026-10-31 17:21, R3 21:07 and R2 23:42.
 - **`detail` of R3's ten `source_generation_error` items**: comparable (rule 7 is unchanged): the
   last 300 characters of `error`.
 - **`detail` and `construct` of R1 and R2**: `""` in both versions; comparable.
+
+## Clauses from the mutation triage (phase 5)
+
+Each clause sharpens a rule above. Checked against the code.
+
+- **OUT-T1, the kept `Error:` messages are joined by one space before `Line: <n>` is searched.**
+  So a number can come from two messages: the log
+  `Error: parsing the source failed, Line:` / `Error: 2 more` with `scl_files={"a.scl": "l1\nl2\n"}`
+  gives `("parse_error", "parsing the source failed, Line: || 2 more", "a.scl:2: l2")`.
+  **quirk (kept, copy-first)**: the number is not part of the first message.
+- **OUT-T2, rule 4 searches the log and the error joined by one space.** The job-timeout message
+  can be split between them: `classify({"error": "60 seconds"}, "x PLCverif job timed out after")`
+  is `("nusmv_timeout", "", "")`. **quirk (kept, copy-first)**.
+- **OUT-T3, both kinds of file are read as UTF-8 with replacement.** In `read_mutant_dir`, the
+  log and every `.scl` file are decoded as UTF-8 whatever the platform's default encoding is, and
+  invalid bytes become U+FFFD instead of an error: an `a.scl` holding the bytes `x\xff y` reads as
+  `"x� y"`, and a `.scl` file holding `é` in UTF-8 (`\xc3\xa9`) reads as `"é"` also
+  when the default encoding is cp1252. (The module uses the built-in `open`, not `Path.open`, so
+  a test of the default encoding has to replace `open` in the module, or the locale encoding.)

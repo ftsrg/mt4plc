@@ -141,3 +141,31 @@ If `rows` is empty, it raises `ValueError("At least one trace row is required")`
   timeout).
 - `R3_ft_avg/plcverif/{5d4dbbcd,6dd46ef2,a0d9bf3f}-.../mutant-*.report.html` have the verdict
   `ERROR`, which is unsupported.
+
+## Clauses from the mutation triage (phase 5)
+
+These sharpen rules above; each names the inputs that tell the code apart from a near variant.
+Checked against the code. The `<tr>`/`<td>` markup below is written out in full in a test.
+
+- **RES-T1, `<th>` cells.** A `<th>` cell is read exactly like a `<td>` cell, both its start and
+  its end tag. A table whose header row is made of `<th>` cells
+  (`<tr><th></th><th>Variable</th><th>Beginning of Cycle 1</th><th>End of Cycle 1</th></tr>`)
+  followed by `<tr><td>INPUT BOOL</td><td>instance.x0</td><td>TRUE</td></tr>` gives one row
+  `("t", "state0", "i", "sut.x0", "TRUE")` (with `test_name="t"`).
+- **RES-T2, a 3-cell header counts.** A header needs at least 3 cells, and exactly 3 is enough:
+  the table `<tr><td></td><td>Variable</td><td>Beginning of Cycle 1</td></tr>` has a header (no
+  "missing its header" error), and raises the "has no states" error, since it has no End column.
+- **RES-T3, a 3-cell row is read.** A row is skipped only below 3 cells: with the header
+  `["", "Variable", "Beginning of Cycle 1", "End of Cycle 1"]`, the 3-cell row
+  `["INPUT BOOL", "instance.x0", "TRUE"]` gives the input row `state0`, `sut.x0`, `TRUE`.
+- **RES-T4, a repeated header is skipped whatever its first cell.** Any row below the header
+  whose second cell is `Variable` (any case) is skipped, even when its first cell starts with
+  `INPUT` or `OUTPUT`: with the header above, the rows `["INPUT", "variable", "1", "2"]` and
+  `["INPUT BOOL", "instance.x0", "1", "2"]` give only `state0`, `i`, `sut.x0`, `1`.
+- **RES-T5, cells outside a row are ignored.** A `<td>` that is not inside a `<tr>` (before the
+  first `<tr>`, or after a `</tr>` and before the next `<tr>`) is ignored, without an error: its
+  text is in no row. Example: `<td>stray</td>` before the table, and `</tr><td>x</td>` between
+  two rows, change nothing.
+- **RES-T6, `parse_counterexample_file`'s default `sut_name` is `"sut"`.** Without `sut_name`,
+  the variables are `sut.<name>`, as in `tests.csv` (for example `0189c018-...`'s report gives
+  `sut.x0`).

@@ -149,3 +149,15 @@ Each campaign job folder has the three files this module writes, as the old tool
 
 The recorded `.scl` files may have CRLF line endings, as the old tool wrote them on Windows.
 Compare them by line, not by byte.
+
+## Clauses from the mutation triage (phase 5)
+
+Each clause sharpens a rule above. Checked against the code.
+
+- **HAR-T1, rule 3 is case-sensitive only where it does not matter.** Rule 3 has no
+  case-insensitive flag, but its identifier class takes both cases: a declaration whose name
+  starts with an upper-case letter is rewritten too (`Speed : INT := 5;` becomes `Speed : INT;`).
+- **HAR-T2, the interface type ends at the first `:=`.** For a declaration with an initial
+  value, the type is the stripped text before the **first** `:=`, even when the value contains
+  another `:=`: `VAR_INPUT` / `  s : STRING := 'a:=b';` / `END_VAR` declares `("s", "STRING")`,
+  so the harness line is `  s : STRING;`.

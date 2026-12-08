@@ -121,3 +121,24 @@ Errors are raised as `ValueError`, in this order of checking:
   PLCverif itself exited normally (`Exit code: 0`).
 - `R3_ft_avg/plcverif/{5d4dbbcd,6dd46ef2,a0d9bf3f}-.../mutant-*.cli.log`: parse errors, all with
   exit code 0.
+
+## Clauses from the mutation triage (phase 5)
+
+Each clause sharpens a rule above. Tests replace `subprocess.run` (no PLCverif needed). Checked
+against the code.
+
+- **CLI-T1, `run` passes every keyword to `build_command`.** Every keyword of `run` except
+  `log_path` reaches `build_command` unchanged. In particular non-default `pattern_id` and
+  `pattern_params` appear in the argv that `subprocess.run` receives:
+  `run(..., pattern_id="pattern-x", pattern_params="instance.y")` runs an argv with
+  `-job.req.pattern_id=pattern-x` and `-job.req.pattern_params.1=instance.y`.
+- **CLI-T2, the timeout log is written like the normal log.** On a timeout (step 6) with
+  `log_path` given:
+  - the log's missing parent folders are created (`log_path = <tmp>/a/b/job.cli.log`, where
+    `a` does not exist), and an existing parent folder is no error;
+  - the log is UTF-8 with LF line endings, also under Windows' text defaults (ANSI code page,
+    `\r\n` translation): a partial stdout `"xé\n"` is written as the bytes `x\xc3\xa9` and
+    `\n`, and the file holds no `\r`.
+- **CLI-T3, a missing stdout or stderr is empty.** When `subprocess.run` returns `None` as
+  `stdout` (or `stderr`), the result's `stdout` (`stderr`) is `""`, and the log's `STDOUT`
+  (`STDERR`) section is empty.
