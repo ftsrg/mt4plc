@@ -64,6 +64,52 @@ Phase 4:
       success (poll the state), c4-cli reports positions as (line 1-based, column 0-based, length).
 - [ ] Mutation-exclusions row 12 (`CodesysRunner.check` default) is revisited when the stub is replaced.
 
+Phase 5 (open; see `docs/phase-reports/phase-5.md`):
+- [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE
+      and GVL sources (R3's `oscat_delay_buf` alias). The plan has no way to list sources that are
+      not POUs, so `declarations()` was added to the `Project` protocol. It returns the texts of the
+      `*.st` / `*.alias` objects that are not POUs, in path order. Options: (a) keep it; (b) let
+      `resolve` also return types; (c) PLCverif reads the project folder itself. Recommendation:
+      (a). Phase 4 may want to list GVL and DUT suffixes here too.
+- [ ] **Helper mutants are judged on the target, transitively** (provisional): every POU on a call
+      path from the target to the mutated helper gets a renamed copy (`<name>_Mut_<id>`). The CoUnit
+      harness reaches only direct calls, so for a helper that is two calls deep, PLCverif may
+      report a counterexample that no CoUnit test can observe. Options: keep the transitive rule,
+      or limit it to direct calls, like the harness. Recommendation: keep the transitive rule
+      (that is the FB's real behaviour), and note the difference in the report.
+- [ ] **POUs shared by several targets** (provisional): a helper mutant is analysed against the
+      first configured target that owns it. Options: (a) the first owner; (b) every owner, one
+      result per (mutant, target); (c) a `--target` option. Recommendation: (b) when the session
+      schema allows several results per mutant; (a) until then.
+- [ ] **`--mutants` values** (provisional): the plan names `live`. The implementation also takes
+      every status and `all` (meaning not excluded and not obsolete). Recommendation: keep them.
+- [ ] **`verify plcverif` holds the run lock** (provisional): PLCverif does not use CODESYS, but
+      it writes under `.mt4plc/work` and to the session. Recommendation: keep it.
+- [ ] **Emitted plans go to `.mt4plc/plans/<fb>_plcverif_<short id>.csv`** (provisional; the plan
+      gives no path). The writer goes through the seam `app.verify.write_plan`, which uses
+      `mt4plc.plans.write_csv`. Recommendation: phase 3 confirms that this is its writer, or
+      switches the seam to it.
+- [ ] **`config/env.py`** (new in phase 5; dotenv lookup order: environment, then the project
+      folder, then the repo root). Phase 4 may have its own dotenv reader. Recommendation: the
+      orchestrator keeps one reader when merging.
+- [ ] **METHOD / PROPERTY mutants** cannot be compared yet: the harness compares POU bodies, so
+      they get `source_generation_error`. Options: emit the children with the FB (STEP 7 SCL has
+      no methods), or exclude them from verify. Recommendation: exclude them from the selection,
+      with a message, once the author confirms.
+- [ ] **Staleness of helper analyses**: an analysis records the hash of the mutated POU only. A
+      helper mutant's `equivalent` verdict also depends on the target FB, but it does not go stale
+      when the target changes. Options: record the hashes of every POU in the source set (needs a
+      session schema change). Recommendation: do that in phase 6 with the report work.
+- [ ] **R3 cannot be analysed by PLCverif**: all 23 mutants are `parse_error`. Two STEP 7 parser
+      limits cause this: the array alias `TYPE oscat_delay_buf : ARRAY ...`, and `N` as an
+      identifier (`buff.N := LIMIT(0, N, 32);`). The campaign saw the same errors. Options:
+      rename identifiers PLCverif reserves, and inline array aliases, in
+      `normalize`. Recommendation: leave it for after release 1; it is a normalization change to
+      copied behaviour.
+- [ ] **mutmut and `plcverif/cli.py`**: plan §6.3 excludes the subprocess wrapper from mutation.
+      The `do_not_mutate` list was not changed here (gates are the triager's). Recommendation: the
+      triager adds `src/mt4plc/plcverif/cli.py` with this reason.
+
 Later:
 - About 20 s start-up per c4-cli call and 20–30 s per CODESYS 3.5 start; a persistent session
   (c4-cli lists a JsonRpcService component) is an optimisation after release 1.
