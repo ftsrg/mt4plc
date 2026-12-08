@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from mt4plc.config import Target
-from mt4plc.errors import EXIT_USAGE
+from mt4plc.errors import EXIT_USAGE, UsageError
 from mt4plc.model import CheckRecord
 from mt4plc.plans import PlanRow, TestPlan
 from mt4plc.platforms.base import (
@@ -101,29 +100,20 @@ def test_require_check() -> None:
 
 
 def test_codesys_parts_arrive_in_later_phases() -> None:
-    """Each stub names the phase that implements it (plan §5: renderer 3, runner 4)."""
+    """The stub names the phase that implements it (plan §5: renderer 3)."""
     project = FakeProject({"a.st": "FUNCTION_BLOCK A\nEND_FUNCTION_BLOCK\n"})
     target = Target("A", test="TS_A")
     plan = TestPlan((PlanRow("c1", "s1", "i", "A.x", "1"),))
-    calls: list[tuple[Callable[[], object], str]] = [
-        (
-            lambda: CODESYS.renderer.render(plan, target, project),
-            "the CoUnit renderer arrives in phase 3",
-        ),
-        (
-            lambda: CODESYS.runner.check(target, TestRef("TS_A"), project),
-            "the codesys runner arrives in phase 4",
-        ),
-        (
-            lambda: CODESYS.runner.prepare(_plan(project, None)),
-            "the codesys runner arrives in phase 4",
-        ),
-        (
-            lambda: CODESYS.runner.execute(PreparedRun(_plan(project, None))),
-            "the codesys runner arrives in phase 4",
-        ),
-    ]
-    for call, message in calls:
-        with pytest.raises(NotImplementedError) as info:
-            call()
-        assert str(info.value) == message
+    with pytest.raises(NotImplementedError) as info:
+        CODESYS.renderer.render(plan, target, project)
+    assert str(info.value) == "the CoUnit renderer arrives in phase 3"
+
+
+def test_codesys_runner_refuses_other_projects_and_unprepared_runs() -> None:
+    project = FakeProject({"a.st": "FUNCTION_BLOCK A\nEND_FUNCTION_BLOCK\n"})
+    with pytest.raises(TypeError, match="needs a CODESYS project"):
+        CODESYS.runner.check(Target("A", test="TS_A"), TestRef("TS_A"), project)
+    with pytest.raises(CheckRequired):
+        CODESYS.runner.prepare(_plan(project, None))
+    with pytest.raises(UsageError, match="prepared by the codesys runner"):
+        CODESYS.runner.execute(PreparedRun(_plan(project, None)))

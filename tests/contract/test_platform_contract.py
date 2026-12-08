@@ -7,9 +7,11 @@
 * every plan case maps to at least one rendered test in the manifest;
 * ``prepare`` refuses to run without a valid check.
 
-CODESYS runs on the R6 fixture. Its project reader is there (phase 2); its renderer and runner
-arrive in phases 3 and 4, so those cases are strict xfails on ``NotImplementedError`` until then (a
-pass would fail the xfail and remind whoever implements it to drop the mark).
+CODESYS runs on the R6 fixture. Its project reader is there (phase 2); its renderer arrives in
+phase 3, so those cases are strict xfails on ``NotImplementedError`` until then (a pass would fail
+the xfail and remind whoever implements it to drop the mark). Its runner (phase 4) drives the real
+tools, so the runner cases on ``codesys`` carry the ``codesys`` marker: they run with
+``pytest -m codesys`` under ``tools/codesys_lock.py``.
 """
 
 from __future__ import annotations
@@ -37,7 +39,11 @@ if TYPE_CHECKING:
 R6 = Path(__file__).parents[1] / "fixtures" / "reference" / "R6_handmade" / "mt4plc.toml"
 # Cases whose codesys part arrives in a later phase: platform name -> reason.
 RENDERER_NOT_YET = {"codesys": "phase 3: the CoUnit renderer"}
-RUNNER_NOT_YET = {"codesys": "phase 4: the codesys runner"}
+# The platforms again, with the codesys case marked as needing the real tools (for runner cases).
+WITH_TOOLS = [
+    pytest.param("fake", id="fake"),
+    pytest.param("codesys", id="codesys", marks=pytest.mark.codesys),
+]
 
 
 def _not_yet(request: pytest.FixtureRequest, config: Config, pending: dict[str, str]) -> None:
@@ -142,10 +148,8 @@ def test_every_plan_case_maps_to_a_rendered_test(
     assert manifest.test_fb
 
 
-def test_prepare_requires_a_check(
-    config: Config, tmp_path: Path, request: pytest.FixtureRequest
-) -> None:
-    _not_yet(request, config, RUNNER_NOT_YET)
+@pytest.mark.parametrize("config", WITH_TOOLS, indirect=True)
+def test_prepare_requires_a_check(config: Config, tmp_path: Path) -> None:
     platform, project = _open(config)
     target = config.targets[0]
     assert target.test is not None
