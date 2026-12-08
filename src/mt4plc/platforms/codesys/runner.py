@@ -33,7 +33,6 @@ import dataclasses
 import hashlib
 import os
 import shutil
-import subprocess
 import time
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
@@ -41,11 +40,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from mt4plc.config.env import load_env
 from mt4plc.errors import ToolFailure, UsageError
 from mt4plc.model import CheckRecord
 from mt4plc.platforms.base import PreparedRun, RunResult, require_check
-from mt4plc.platforms.codesys.c4cli import Codesys4Cli, Codesys4CliError
 from mt4plc.platforms.codesys.harness import (
     copy_native_project,
     generate_native_artifacts,
@@ -54,19 +51,13 @@ from mt4plc.platforms.codesys.harness import (
 )
 from mt4plc.platforms.codesys.layout import discover_codesys4_project, to_extended_path
 from mt4plc.platforms.codesys.lock import codesys_lock
-from mt4plc.platforms.codesys.materializer import Codesys4Materializer
 from mt4plc.platforms.codesys.outcomes import (
     RunTarget,
-    code_generator,
     diagnostics,
     evaluate,
     gate_errors,
-    inventory,
 )
-from mt4plc.platforms.codesys.plcservice import PlcService
 from mt4plc.platforms.codesys.project import CodesysProject
-from mt4plc.platforms.codesys.scriptengine import Codesys35Adapter
-from mt4plc.platforms.codesys.tools import codesys_tools
 
 if TYPE_CHECKING:
     from mt4plc.config.schema import Target
@@ -205,7 +196,7 @@ class CodesysRunner:
         lock: Callable[[str], AbstractContextManager[None]] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._backend_for = backend or tool_backend
+        self._backend_for = backend or _tool_backend
         self._environ = environ
         self._lock = lock or (lambda label: codesys_lock(label, wait_s=LOCK_WAIT_S))
         self._clock = clock
@@ -439,93 +430,8 @@ class _Timer(AbstractContextManager["_Timer"]):
         self.timings[self.stage] = round(self.timings.get(self.stage, 0.0) + elapsed, 3)
 
 
-# ---------------------------------------------------------------------- the real tools
-class ToolBackend:  # pragma: no cover - drives the real tools; exercised by `pytest -m codesys`
-    """c4-cli, CODESYS 3.5 and the virtual PLC, as configured in the environment and ``.env``."""
+def _tool_backend(project: CodesysProject) -> Backend:  # pragma: no cover - the real tools
+    """The real tools (``backend.py`` imports this module, so it is imported here, when used)."""
+    from mt4plc.platforms.codesys.backend import ToolBackend  # noqa: PLC0415 - import cycle
 
-    def __init__(self, project: CodesysProject, environ: Mapping[str, str]) -> None:
-        self.gateway: str = getattr(project.settings, "gateway")  # noqa: B009 - CodesysSettings
-        self.device: str = getattr(project.settings, "device")  # noqa: B009 - CodesysSettings
-        self.tools = codesys_tools(load_env(project.root.parent, environ), environ)
-
-    def _adapter(self) -> Codesys35Adapter:
-        return Codesys35Adapter(
-            str(self.tools.codesys35), env=self.tools.child_env, secrets=self.tools.secrets
-        )
-
-    def restore(self, project_root: Path, log: Path) -> None:
-        command = [
-            str(self.tools.c4cli),
-            "library",
-            "restore",
-            str(project_root / "Application.iecapp"),
-        ]
-        completed = subprocess.run(
-            command, capture_output=True, text=True, errors="replace", check=False, timeout=900
-        )
-        log.write_text(completed.stdout + completed.stderr, encoding="utf-8")
-        if completed.returncode != 0:
-            raise ToolFailure(f"c4-cli library restore failed ({completed.returncode}); see {log}")
-
-    def compile(self, project_root: Path, out: Path, log: Path) -> Compiled:
-        try:
-            result = Codesys4Cli(self.tools.c4cli, timeout_seconds=900).compile(
-                project_root / APPLICATION, out, log
-            )
-        except Codesys4CliError as error:
-            raise ToolFailure(str(error)) from None
-        return Compiled(result.success, result.stdout + "\n" + result.stderr, log)
-
-    def materialize(self, project_root: Path, project35: Path, logs: Path) -> tuple[str, ...]:
-        adapter = self._adapter()
-        stem = project35.parent.name
-        inventory_path = logs / f"{stem}_inventory.txt"
-        try:
-            Codesys4Materializer().materialize(
-                adapter,
-                discover_codesys4_project(project_root),
-                project35,
-                logs / f"{stem}_conversion.log",
-                logs / f"{stem}_build.log",
-                inventory_path,
-            )
-        except (RuntimeError, ValueError, OSError) as error:
-            raise ToolFailure(self.tools.redact(f"CODESYS 3.5 build failed: {error}")) from None
-        return inventory(inventory_path) if inventory_path.is_file() else ()
-
-    def restart_plc(self) -> None:
-        service = PlcService(self.tools.plc_service, self.tools.plc_systray)
-        if not service.restart_codesys_control_service():
-            raise ToolFailure(f"the virtual PLC service {self.tools.plc_service} did not start")
-
-    def execute(self, project35: Path, result: Path, messages: Path) -> None:
-        adapter = self._adapter()
-        try:
-            adapter.run_campaign_in_project(
-                str(project35),
-                ["MUT_RUNNER"],
-                self.gateway,
-                self.device,
-                str(result),
-                with_credentials=self.tools.login,
-                messages_path=str(messages),
-            )
-        except (RuntimeError, ValueError, OSError) as error:
-            raise ToolFailure(self.tools.redact(f"the PLC run failed: {error}")) from None
-
-    def versions(self, compiled: Compiled) -> dict[str, str]:
-        found = {"codesys35": self.tools.codesys35.parents[2].name}
-        generator = code_generator(compiled.output)
-        if generator:
-            found["c4cli_code_generator"] = generator
-        profiles = sorted(
-            p.name.removesuffix(".profile.xml")
-            for p in (self.tools.codesys35.parents[1] / "Profiles").glob("*.profile.xml")
-        )
-        if len(profiles) == 1:
-            found["codesys35_profile"] = profiles[0]
-        return found
-
-
-def tool_backend(project: CodesysProject) -> Backend:  # pragma: no cover - the real tools
     return ToolBackend(project, os.environ)

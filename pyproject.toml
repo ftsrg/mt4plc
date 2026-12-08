@@ -193,4 +193,8 @@ do_not_mutate = [
     "src/mt4plc/analysis/generated/*",
     "src/mt4plc/cli/*",
     "src/mt4plc/sysinfo.py",
+    # Not mutated (plan §6.3): the subprocess wrappers of the codesys platform (phase 4). They run
+    # only against the real tools (pytest -m codesys); the runner's decisions are in runner.py.
+    "src/mt4plc/platforms/codesys/backend.py",
+    "src/mt4plc/platforms/codesys/plcservice.py",
 ]
