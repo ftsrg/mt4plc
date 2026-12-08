@@ -22,7 +22,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 from unittest.mock import MagicMock
 
 import pytest
@@ -846,6 +846,7 @@ class TestValidateProjectBuild:
         assert call["profile_name"] is None
         assert not call["script_args"]
         assert not call["extra_args"]
+        assert call["step_name"] == "validate_build"
 
     def test_a_missing_messages_file_is_a_file_not_found_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -992,6 +993,47 @@ class TestRunCampaignInProject:
         assert repr(result) in script or repr(Path(result).as_posix()) in script  # same file
         assert "set_specific_credentials" not in script
         assert call["profile_name"] == "Some Profile"
+
+    @pytest.mark.parametrize(
+        ("given", "passed"),
+        [
+            (None, ["--noUI"]),
+            ([], ["--noUI"]),
+            (["--flag"], ["--flag", "--noUI"]),
+            (["--noUI"], ["--noUI", "--noUI"]),  # appended unconditionally; may then be twice
+        ],
+    )
+    def test_it_passes_extra_args_with_no_ui_a_step_name_and_no_script_args(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        given: list[str] | None,
+        passed: list[str],
+    ) -> None:
+        project, result = self._setup(tmp_path)
+
+        def effect(call: dict[str, Any]) -> None:
+            Path(result).write_text('<testsuites tests="0" errors="0" />', encoding="utf-8")
+
+        fake = FakeRunScript(effect)
+        self._run(_adapter(monkeypatch, fake), project, result, extra_args=given)
+        (call,) = fake.calls
+        assert call["extra_args"] == passed
+        assert call["step_name"] == "campaign"
+        assert not call["script_args"]
+        assert call["profile_name"] is None  # the default
+
+    def test_the_callers_extra_args_are_not_changed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        project, result = self._setup(tmp_path)
+        given = ["--flag"]
+
+        def effect(call: dict[str, Any]) -> None:
+            Path(result).write_text('<testsuites tests="0" errors="0" />', encoding="utf-8")
+
+        self._run(_adapter(monkeypatch, FakeRunScript(effect)), project, result, extra_args=given)
+        assert given == ["--flag"]
 
     def test_the_runtime_fault_report_is_an_empty_result(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1223,15 +1265,20 @@ class TestStepNameAndScriptFile:
     @pytest.mark.parametrize(
         ("job", "declarations"),
         [
-            ("x = 1\ny = 2\n# coding: utf-8\n", 2),  # on line 3: not "one of the first two"
+            ("x = 1\ny = 2\n# coding: utf-8\n", 2),  # on line 3
             ("x = 1\n", 1),
+            # Quirk (contract, second review): the coding line is always added, also when the
+            # given script declares it on line 1 or 2; the given declaration then follows later.
+            ("# -*- coding: utf-8 -*-\nx = 1\n", 2),
+            ("#!/usr/bin/env python\n# coding: utf-8\nx = 1\n", 2),
         ],
     )
-    def test_a_coding_line_is_added_when_the_first_two_lines_do_not_declare_it(
+    def test_the_coding_line_is_always_added_in_front_of_everything(
         self, tmp_path: Path, job: str, declarations: int
     ) -> None:
         _run_job(tmp_path, job)
         text = bytes.fromhex(_record(tmp_path)["script_hex"]).decode("utf-8")
+        assert text.splitlines()[0] == "# -*- coding: utf-8 -*-"
         found = [line for line in text.splitlines() if re.search(r"coding[:=]\s*utf-8", line)]
         assert len(found) == declarations, found
 
@@ -1505,3 +1552,122 @@ class TestWaiting:
         record = json.loads((tmp_path / "rec.json").read_text(encoding="utf-8"))
         assert _wait_dead(record["pid"])
         assert not Path(record["script"]).exists()
+
+
+# ----------------------------------------------------------------------------- killing the tree
+
+
+SLEEPER = """
+    import json, os, sys, time
+    script = [a.split("=", 1)[1] for a in sys.argv if a.startswith("--runscript=")][0]
+    json.dump({"script": script, "pid": os.getpid()}, open(os.environ["REC"], "w"))
+    time.sleep(8)
+"""
+
+REAL_RUN = subprocess.run
+REAL_POPEN = subprocess.Popen
+
+
+def _taskkill_tokens(command: Any) -> list[str]:
+    return [str(t) for t in command] if isinstance(command, (list, tuple)) else str(command).split()
+
+
+def _is_taskkill(command: Any) -> bool:
+    tokens = _taskkill_tokens(command)
+    return bool(tokens) and "taskkill" in tokens[0].lower()
+
+
+class _SpiedPopen(REAL_POPEN):  # type: ignore[type-arg]
+    started: ClassVar[list[int]] = []
+    killed: ClassVar[list[int]] = []
+    instances: ClassVar[list[Any]] = []
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.started.append(self.pid)
+        self.instances.append(self)
+
+    def kill(self) -> None:
+        self.killed.append(self.pid)
+        super().kill()
+
+
+@windows_only
+class TestKillingTheTree:
+    """Contract: `taskkill /F /T /PID <pid>` (exit code ignored), then `process.kill()` if the
+    process is still running; a `taskkill` that cannot start leaves `_run_script` as `OSError`.
+
+    ``subprocess.run`` is replaced for the `taskkill` command only; the stand-in sleeps 8 s, so
+    a tree that is not killed ends by itself shortly after the 2 s timeout.
+    """
+
+    def _setup(
+        self, monkeypatch: pytest.MonkeyPatch, fake_taskkill: Callable[[Any], Any]
+    ) -> list[Any]:
+        monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 2)
+        seen: list[Any] = []
+
+        def run(command: Any, *args: Any, **kwargs: Any) -> Any:
+            if _is_taskkill(command):
+                seen.append(command)
+                return fake_taskkill(command)
+            return REAL_RUN(command, *args, **kwargs)
+
+        monkeypatch.setattr(subprocess, "run", run)
+        _SpiedPopen.started.clear()
+        _SpiedPopen.killed.clear()
+        _SpiedPopen.instances.clear()
+        monkeypatch.setattr(subprocess, "Popen", _SpiedPopen)
+        return seen
+
+    def _cleanup(self, tmp_path: Path) -> None:
+        record = tmp_path / "rec.json"
+        if record.exists():
+            pid = json.loads(record.read_text(encoding="utf-8"))["pid"]
+            REAL_RUN(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, check=False)
+        for process in _SpiedPopen.instances:  # leave nothing running or open
+            process.kill()
+            process.wait()
+            for stream in (process.stdin, process.stdout, process.stderr):
+                if stream is not None:
+                    stream.close()
+
+    def test_a_failing_taskkill_is_ignored_and_the_process_is_then_killed_directly(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen = self._setup(
+            monkeypatch,
+            lambda command: subprocess.CompletedProcess(command, 128, "", "ERROR: not found"),
+        )
+        adapter = Codesys35Adapter(_stand_in(tmp_path, SLEEPER), env=_env(tmp_path))
+        try:
+            with pytest.raises(RuntimeError, match=r"did not signal completion"):
+                adapter._run_script(str(tmp_path / "p.project"), "pass\n")
+            killed = list(_SpiedPopen.killed)
+        finally:
+            self._cleanup(tmp_path)
+        assert len(seen) == 1
+        tokens = _taskkill_tokens(seen[0])
+        assert [t.upper() for t in tokens[1:4]] == ["/F", "/T", "/PID"]
+        assert tokens[4] == str(_SpiedPopen.started[0])  # the process the adapter started
+        assert killed == [_SpiedPopen.started[0]]  # still running: killed directly
+        record = json.loads((tmp_path / "rec.json").read_text(encoding="utf-8"))
+        assert not Path(record["script"]).exists()  # temp files removed
+
+    def test_a_taskkill_that_cannot_start_leaves_run_script_as_an_os_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def cannot_start(command: Any) -> Any:
+            msg = "taskkill cannot be started"
+            raise OSError(msg)
+
+        self._setup(monkeypatch, cannot_start)
+        adapter = Codesys35Adapter(_stand_in(tmp_path, SLEEPER), env=_env(tmp_path))
+        try:
+            with pytest.raises(OSError, match=r"taskkill cannot be started") as caught:
+                adapter._run_script(str(tmp_path / "p.project"), "pass\n")
+        finally:
+            self._cleanup(tmp_path)
+        assert not isinstance(caught.value, RuntimeError)
+        record = json.loads((tmp_path / "rec.json").read_text(encoding="utf-8"))
+        assert not Path(record["script"]).exists()  # the temp files are still removed

@@ -1924,3 +1924,128 @@ class TestRunnerStateTwelve:
             assert re.search(pattern, branch), k
         # the quirk: `fbTestSuiteReal_T1` is a substring of `fbTestSuiteReal_T10`/`_T11`; the
         # runner does not tell them apart (the verdicts come from the xUnit report instead)
+
+
+# ----------------------------------------------------------------------------- CRLF and CR sources
+
+
+def _r6_with_newlines(tmp_path: Path, name: str, newline: bytes) -> Codesys4ProjectLayout:
+    destination = tmp_path / name / "R6.fbsdev"
+    shutil.copytree(R6_FBSDEV, destination)
+    for path in destination.rglob("*.st"):
+        raw = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        path.write_bytes(raw.replace(b"\n", newline))
+    return discover_codesys4_project(destination)
+
+
+def _tree(layout: Codesys4ProjectLayout) -> dict[str, bytes]:
+    root = layout.application_root
+    return {
+        str(p.relative_to(root)): to_extended_path(p).read_bytes()
+        for p in root.rglob("*")
+        if p.is_file()
+    }
+
+
+def _generate_two_targets(layout: Codesys4ProjectLayout) -> None:
+    targets = [
+        generate_native_artifacts(
+            layout,
+            layout.project_root,
+            "FB_Valve",
+            "TS_Valve",
+            [M_B9, M_OPEN, M_ISOPEN],
+            [("Fn_Clamp", [M_CLAMP])],
+        ),
+        generate_native_artifacts(
+            layout, layout.project_root, "FB_Pump", "TS_Pump", [], [("Fn_Clamp", [M_CLAMP])]
+        ),
+    ]
+    write_runner(layout.project_root, targets)
+
+
+class TestSourcesWithOtherLineEndings:
+    """Contract: sources are read with universal newlines, so everything written from a CRLF or
+    CR source is LF, byte for byte what the same source with LF gives; files the harness does not
+    rewrite keep their bytes."""
+
+    @pytest.mark.parametrize("newline", [b"\r\n", b"\r"], ids=["crlf", "cr"])
+    def test_the_generated_files_are_those_of_the_lf_project_and_have_no_cr(
+        self, tmp_path: Path, newline: bytes
+    ) -> None:
+        reference = _r6_with_newlines(tmp_path, "lf", b"\n")
+        other = _r6_with_newlines(tmp_path, "other", newline)
+        before_reference = set(_tree(reference))
+        before_other = _tree(other)
+        _generate_two_targets(reference)
+        _generate_two_targets(other)
+        generated_reference = {
+            k: v for k, v in _tree(reference).items() if k not in before_reference
+        }
+        after_other = _tree(other)
+        generated_other = {k: v for k, v in after_other.items() if k not in before_other}
+        assert len(generated_other) > 50
+        assert generated_other == generated_reference  # mutant lines count the same lines
+        assert [k for k, v in generated_other.items() if b"\r" in v] == []
+
+    @pytest.mark.parametrize("newline", [b"\r\n", b"\r"], ids=["crlf", "cr"])
+    def test_files_the_harness_does_not_rewrite_keep_their_bytes(
+        self, tmp_path: Path, newline: bytes
+    ) -> None:
+        layout = _r6_with_newlines(tmp_path, "other", newline)
+        before = _tree(layout)
+        _generate_two_targets(layout)
+        after = _tree(layout)
+        assert all(after[name] == data for name, data in before.items())
+        assert any(newline in data for name, data in before.items() if name.endswith(".st"))
+
+    def test_a_crlf_task_configuration_is_rewritten_as_lf(self, tmp_path: Path) -> None:
+        layout = _r6_with_newlines(tmp_path, "crlf", b"\r\n")
+        path = layout.application_root / "TaskConfiguration.json"
+        raw = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        path.write_bytes(raw)
+        schedule_runner(layout.project_root)
+        assert b"\r" not in path.read_bytes()
+
+
+class TestAHandBuiltLayout:
+    def test_two_top_level_sources_of_one_name_are_found_twice(
+        self, r6: Codesys4ProjectLayout
+    ) -> None:
+        valve = next(
+            s for s in r6.source_files if s.object_name == "FB_Valve" and not s.parent_object_name
+        )
+        twice = dataclasses.replace(r6, source_files=(*r6.source_files, valve))
+        with pytest.raises(
+            Codesys4MutationError,
+            match=r"Expected exactly one top-level native source for FB_Valve, found 2",
+        ):
+            generate_native_artifacts(twice, twice.project_root, "FB_Valve", "TS_Valve", [])
+
+
+class TestHelpersThatCannotBeRenamed:
+    """Contract: a FUNCTION/FB declaration that cannot be renamed is a `Codesys4MutationError`."""
+
+    MAIN = TestHelperMutants.FB_MAIN
+    SUITE = TestHelperMutants.FILES["TS_Main.fb.st"]
+    DIFFERENT = (
+        "FUNCTION_BLOCK FB_Different\nVAR_INPUT\n    x : INT;\nEND_VAR\n\ny := x;\n"
+        "END_FUNCTION_BLOCK\n"
+    )
+
+    def test_an_fb_helper_whose_header_names_another_block(self, tmp_path: Path) -> None:
+        layout = make_project(
+            tmp_path,
+            {
+                "FB_Main.fb.st": self.MAIN,
+                "TS_Main.fb.st": self.SUITE,
+                "FB_Bad.fb.st": self.DIFFERENT,
+            },
+        )
+        # line 6 `y := x;`: the position is right, so the error is about the name
+        m = mutant("m_000000d1", "FB_Bad", "FB_Bad.fb.st", 6, 6, "x", "y")
+        with pytest.raises(Codesys4MutationError) as caught:
+            generate_native_artifacts(
+                layout, layout.project_root, "FB_Main", "TS_Main", [], [("FB_Bad", [m])]
+            )
+        assert "mismatch" not in str(caught.value).lower()

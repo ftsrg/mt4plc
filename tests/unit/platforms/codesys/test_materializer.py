@@ -9,6 +9,7 @@ contract's definition of ``records``).
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
 import re
@@ -670,6 +671,7 @@ class TestDamagedManifest:
         [
             b"{ not json",
             b"",
+            b"\xff\xfe\x00\x01",  # not UTF-8 (rebuild since the second review)
             b"[]",
             b"[1, 2]",
             b'[{"manifest_version": 2}]',
@@ -826,3 +828,60 @@ class TestSourceHashFormat:
         assert len(again.source_files) == len(layout.source_files)
         adapter.calls.clear()
         assert _materialize(again, adapter, tmp_path).reused is True
+
+
+class TestSourceHashByHand:
+    """The digest the contract defines, computed here from its text."""
+
+    @staticmethod
+    def _expected(layout: Codesys4ProjectLayout) -> str:
+        head = json.dumps(
+            {
+                "device": (
+                    layout.device_name,
+                    layout.device_type,
+                    layout.device_id,
+                    layout.device_version,
+                ),
+                "libraries": layout.library_ids,
+                "placeholders": layout.library_placeholders,
+                "tasks": layout.task_groups,
+            },
+            sort_keys=True,
+            default=list,
+        )
+        digest = hashlib.sha256()
+        digest.update(head.encode("utf-8"))
+        for source in layout.source_files:
+            digest.update(str(source.relative_path).encode("utf-8"))
+            digest.update(source.path.read_bytes())
+        return digest.hexdigest()
+
+    def test_the_manifest_holds_the_digest_of_the_contracts_input(
+        self, layout: Codesys4ProjectLayout, tmp_path: Path
+    ) -> None:
+        _materialize(layout, FakeAdapter(), tmp_path)
+        assert _manifest(tmp_path)["source_hash"] == self._expected(layout)
+
+    def test_a_small_hand_built_layout(self, layout: Codesys4ProjectLayout, tmp_path: Path) -> None:
+        small = dataclasses.replace(
+            layout,
+            device_name="Dev",
+            device_type=4096,
+            device_id="0000 0004",
+            device_version="3.5.1.0",
+            library_ids=("Lib A, 1.0 (X)",),
+            library_placeholders=(("Core", "Core, * (X)"),),
+            task_groups=(),
+            source_files=layout.source_files[:2],
+        )
+        head = (
+            '{"device": ["Dev", 4096, "0000 0004", "3.5.1.0"], "libraries": ["Lib A, 1.0 (X)"], '
+            '"placeholders": [["Core", "Core, * (X)"]], "tasks": []}'
+        )
+        digest = hashlib.sha256(head.encode("utf-8"))
+        for source in small.source_files:
+            digest.update(str(source.relative_path).encode("utf-8"))
+            digest.update(source.path.read_bytes())
+        _materialize(small, FakeAdapter(), tmp_path)
+        assert _manifest(tmp_path)["source_hash"] == digest.hexdigest()
