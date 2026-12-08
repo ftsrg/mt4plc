@@ -2,13 +2,16 @@
 
 A subprocess wrapper (plan §6.3: not mutated, listed in ``[tool.mutmut] do_not_mutate``): the
 runner's decisions are in ``runner.py`` and tested with a fake :class:`~.runner.Backend`; this
-module is exercised by the ``pytest -m codesys`` tests and the phase 4 runs.
+module is exercised by the ``pytest -m codesys`` tests and the phase 4 runs. The two parts that
+decide something without a tool, :func:`run_logged` (a failing tool command, a timeout or a
+command that cannot start is a :class:`ToolFailure`) and :func:`installation_versions`, are unit
+tested.
 """
 
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from mt4plc.config.env import load_env
@@ -44,12 +47,7 @@ class ToolBackend:  # pragma: no cover - drives the real tools; exercised by `py
             "restore",
             str(project_root / "Application.iecapp"),
         ]
-        completed = subprocess.run(
-            command, capture_output=True, text=True, errors="replace", check=False, timeout=900
-        )
-        log.write_text(completed.stdout + completed.stderr, encoding="utf-8")
-        if completed.returncode != 0:
-            raise ToolFailure(f"c4-cli library restore failed ({completed.returncode}); see {log}")
+        run_logged(command, log, "c4-cli library restore", 900)
 
     def compile(self, project_root: Path, out: Path, log: Path) -> Compiled:
         try:
@@ -98,14 +96,59 @@ class ToolBackend:  # pragma: no cover - drives the real tools; exercised by `py
             raise ToolFailure(self.tools.redact(f"the PLC run failed: {error}")) from None
 
     def versions(self, compiled: Compiled) -> dict[str, str]:
-        found = {"codesys35": self.tools.codesys35.parents[2].name}
+        found = installation_versions(self.tools.codesys35)
         generator = code_generator(compiled.output)
         if generator:
             found["c4cli_code_generator"] = generator
+        return found
+
+
+def run_logged(
+    command: list[str],
+    log: Path,
+    what: str,
+    timeout_s: float,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> None:
+    """Run a tool command and write its output to ``log``; any failure is a :class:`ToolFailure`.
+
+    Failures: the command exits non-zero, cannot be started (``OSError``) or runs past
+    ``timeout_s`` (``TimeoutExpired``).
+    """
+    try:
+        completed = run(
+            command,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
+            timeout=timeout_s,
+        )
+    except subprocess.TimeoutExpired:
+        raise ToolFailure(f"{what} did not finish within {timeout_s:.0f} s") from None
+    except OSError as error:
+        raise ToolFailure(f"{what} could not be started: {error}") from None
+    log.write_text(completed.stdout + completed.stderr, encoding="utf-8")
+    if completed.returncode != 0:
+        raise ToolFailure(f"{what} failed ({completed.returncode}); see {log}")
+
+
+def installation_versions(codesys35: Path) -> dict[str, str]:
+    """The CODESYS 3.5 version and profile, read from the installation's folder layout.
+
+    For ``<install>\\CODESYS\\Common\\CODESYS.exe`` the version is the name of ``<install>`` and
+    the profile is the only ``*.profile.xml`` in ``<install>\\CODESYS\\Profiles`` (none or several:
+    no profile). A path too short for that layout gives what it can (``C:\\CODESYS.exe``: ``{}``).
+    """
+    found: dict[str, str] = {}
+    parents = codesys35.parents
+    if len(parents) > 2 and parents[2].name:
+        found["codesys35"] = parents[2].name
+    if len(parents) > 1:
         profiles = sorted(
             p.name.removesuffix(".profile.xml")
-            for p in (self.tools.codesys35.parents[1] / "Profiles").glob("*.profile.xml")
+            for p in (parents[1] / "Profiles").glob("*.profile.xml")
         )
         if len(profiles) == 1:
             found["codesys35_profile"] = profiles[0]
-        return found
+    return found
