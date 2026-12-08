@@ -42,11 +42,13 @@ MUTANT_INFIX = "_Mut_"
 DEPENDENCY_DIR = "dependencies"
 
 # A comment ``(* ... *)`` / ``// ...``, or a string literal ``'...'`` / ``"..."`` ($ escapes).
-_SKIPPED = re.compile(r"\(\*.*?\*\)|//[^\n]*|'(?:\$.|[^'$])*'|\"(?:\$.|[^\"$])*\"", re.DOTALL)
+# One capturing group, so that ``split`` gives code and skipped parts in turn (code first).
+_SKIPPED = re.compile(r"(\(\*.*?\*\)|//[^\n]*|'(?:\$.|[^'$])*'|\"(?:\$.|[^\"$])*\")", re.DOTALL)
 _IDENTIFIER = re.compile(r"(?<![\w.])[A-Za-z_]\w*")
 _TYPE_NAME = re.compile(r"^\s*TYPE\s+([A-Za-z_]\w*)", re.IGNORECASE)
 
-# Resolves an identifier to (POU name as declared, POU text), or None when it names no POU.
+# Resolves an identifier to (POU name as declared, POU text), or None when it names no POU. Names
+# are case-insensitive: the declared name equals the identifier but for case.
 type Resolver = Callable[[str], tuple[str, str] | None]
 
 
@@ -76,12 +78,8 @@ def normalize(text: str) -> str:
 
 def _code_parts(text: str) -> Iterator[tuple[bool, str]]:
     """``text`` split into (is_code, part): comments and string literals are not code."""
-    position = 0
-    for match in _SKIPPED.finditer(text):
-        yield True, text[position : match.start()]
-        yield False, match.group(0)
-        position = match.end()
-    yield True, text[position:]
+    for index, part in enumerate(_SKIPPED.split(text)):
+        yield index % 2 == 0, part
 
 
 def identifiers(text: str) -> set[str]:
@@ -129,11 +127,11 @@ def _reachable(target: str, resolve: Resolver) -> dict[str, tuple[str, str]]:
     queue = [found[0].upper()]
     while queue:
         _, text = pous[queue.pop()]
-        for name in sorted(identifiers(text) - pous.keys()):
+        for name in sorted(identifiers(text) - pous.keys()):  # upper case, new
             hit = resolve(name)
-            if hit is not None and hit[0].upper() not in pous:
-                pous[hit[0].upper()] = (hit[0], normalize(hit[1]))
-                queue.append(hit[0].upper())
+            if hit is not None:
+                pous[name] = (hit[0], normalize(hit[1]))
+                queue.append(name)
     return pous
 
 
@@ -141,13 +139,13 @@ def _on_paths_to(mutated: str, pous: Mapping[str, tuple[str, str]]) -> set[str]:
     """The POUs (upper-case names) that reach ``mutated``, ``mutated`` included."""
     refs = {key: identifiers(text) & pous.keys() for key, (_, text) in pous.items()}
     chain = {mutated.upper()} & pous.keys()
-    changed = True
-    while changed:
-        changed = False
+    todo = list(chain)
+    while todo:
+        callee = todo.pop()
         for key, used in refs.items():
-            if key not in chain and used & chain:
+            if callee in used and key not in chain:
                 chain.add(key)
-                changed = True
+                todo.append(key)
     return chain
 
 
@@ -157,20 +155,15 @@ def _declarations(
     """The declarations to include, as (name or None, normalized text), in their given order."""
     texts = [normalize(text) for text in declarations]
     named = [(_declared_name(text), text) for text in texts]
-    pool: set[str] = set()
-    for source in sources:
-        pool |= identifiers(source)
-    included = [i for i, (name, _) in enumerate(named) if name is None]
-    for text in (named[i][1] for i in included):
-        pool |= identifiers(text)
-    changed = True
-    while changed:
-        changed = False
-        for i, (name, text) in enumerate(named):
-            if i not in included and name is not None and name.upper() in pool:
-                included.append(i)
-                pool |= identifiers(text)
-                changed = True
+    names = [(i, name.upper()) for i, (name, _) in enumerate(named) if name is not None]
+    included = {i for i, (name, _) in enumerate(named) if name is None}
+    todo = [*sources, *(named[i][1] for i in included)]  # texts whose names are not looked up yet
+    while todo:
+        used = identifiers(todo.pop())
+        for i, name in names:
+            if name in used and i not in included:
+                included.add(i)
+                todo.append(named[i][1])
     return [named[i] for i in sorted(included)]
 
 

@@ -7,6 +7,7 @@ not reached from T.
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING
 
 import pytest
@@ -203,6 +204,49 @@ def test_a_mutant_in_a_pou_the_target_does_not_reach() -> None:
     assert result.dependencies == (("dependencies/H1.scl", H1), ("dependencies/F2.scl", F2))
 
 
+def _function(name: str, body: str) -> str:
+    return f"FUNCTION {name} : INT\nVAR_INPUT\n  v : INT;\nEND_VAR\n{body}\nEND_FUNCTION"
+
+
+def test_a_mutant_deep_in_a_call_path_renames_every_caller_and_no_other_pou() -> None:
+    # T2 calls A and D, A calls B, B calls C; the mutant is in C. On the path: T2, A, B, C;
+    # D is reached but does not reach C.
+    t2 = (
+        "FUNCTION_BLOCK T2\nVAR_INPUT\n  i : INT;\nEND_VAR\nVAR_OUTPUT\n  o : INT;\nEND_VAR\n"
+        "o := A(i) + D(i);\nEND_FUNCTION_BLOCK"
+    )
+    pous = {
+        "T2": t2,
+        "A": _function("A", "A := B(v);"),
+        "B": _function("B", "B := C(v);"),
+        "C": _function("C", "C := v + 1;"),
+        "D": _function("D", "D := v;"),
+    }
+
+    def resolve_deep(name: str) -> tuple[str, str] | None:
+        return (name, pous[name]) if name in pous else None
+
+    result = comparison_set(
+        target="T2",
+        mutated_pou="C",
+        mutated_text=_function("C", "C := v - 1;"),
+        mutant_id="m_7",
+        resolve=resolve_deep,
+    )
+    assert result.mutant_text == t2.replace("T2", "T2_Mut_m_7").replace("A(i)", "A_Mut_m_7(i)")
+    # reached, in the order found (T2's callees A and D by name, then B, then C), then the
+    # renamed copies by name
+    assert result.dependencies == (
+        ("dependencies/A.scl", pous["A"]),
+        ("dependencies/D.scl", pous["D"]),
+        ("dependencies/B.scl", pous["B"]),
+        ("dependencies/C.scl", pous["C"]),
+        ("dependencies/A_Mut_m_7.scl", _function("A_Mut_m_7", "A_Mut_m_7 := B_Mut_m_7(v);")),
+        ("dependencies/B_Mut_m_7.scl", _function("B_Mut_m_7", "B_Mut_m_7 := C_Mut_m_7(v);")),
+        ("dependencies/C_Mut_m_7.scl", _function("C_Mut_m_7", "C_Mut_m_7 := v - 1;")),
+    )
+
+
 def test_texts_are_normalized() -> None:
     crlf = {"T": T.replace("  i : INT;", "  i : INT := 3;").replace("\n", "\r\n")}
 
@@ -263,6 +307,19 @@ def test_write_source_set(tmp_path: Path) -> None:
     harness = (job / "test.scl").read_text(encoding="utf-8")
     assert "  original : T;\n  mutant : T_Mut_m_2;\n" in harness
     assert all(b"\r" not in p.read_bytes() for p in paths)
+
+
+@pytest.mark.usefixtures("windows_text_defaults")
+def test_write_source_set_writes_utf8_lf_and_makes_folders(tmp_path: Path) -> None:
+    base = comparison_set(
+        target="T", mutated_pou="T", mutated_text=T, mutant_id="m_8", resolve=resolve
+    )
+    text = "\n  (* über *)\nTYPE X : INT; END_TYPE\n\n"
+    result = dataclasses.replace(base, dependencies=(("deep/er/X.scl", text),))
+    paths = write_source_set(result, tmp_path / "job")
+    assert paths[-1] == tmp_path / "job" / "deep" / "er" / "X.scl"
+    # trailing whitespace stripped and one LF added, leading whitespace kept; UTF-8 with LF
+    assert paths[-1].read_bytes() == "\n  (* über *)\nTYPE X : INT; END_TYPE\n".encode()
 
 
 def test_a_target_without_inputs_or_outputs_cannot_be_compared(tmp_path: Path) -> None:
