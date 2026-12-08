@@ -28,7 +28,7 @@ from mt4plc.errors import ConfigError, ToolFailure, UsageError
 from mt4plc.model import MutantStatus
 from mt4plc.model.session import session_from_json
 from mt4plc.mutation import MutationMismatch
-from mt4plc.plans import PlanRow, TestPlan
+from mt4plc.plans import PlanRow, TestPlan, read_csv
 from mt4plc.plcverif.analyse import report_path
 from mt4plc.plcverif.cli import PlcverifCliError, PlcverifRunResult
 from mt4plc.plcverif.sources import comparison_set
@@ -186,6 +186,32 @@ def test_a_helper_mutant_is_judged_on_its_target(env: Env) -> None:
     assert f"Fn_Scale_Mut_{helper} := X + 2;" in mutated  # SCALE18[0]: * -> +
     # a mutant of the target itself: the helper is a plain dependency
     assert files[EQUIVALENT_ID][3:] == ["dependencies/Fn_Scale.scl"]
+
+
+def test_an_emitted_plan_reads_back_imports_and_renders(env: Env) -> None:
+    """The --emit-plan file is a phase 3 plan: same id read back, accepted by import and render."""
+    _ready(env)
+    outcome = app.verify_plcverif(
+        env.config, env.services, mutants="all", emit_plan=True, tool=Scripted()
+    )
+    (emitted,) = outcome.plans
+    assert emitted.path is not None
+    path = env.root / emitted.path
+    plan = TestPlan(read_csv(path.read_text(encoding="utf-8")))
+    assert plan.id == emitted.id
+    # PLCverif names the FB under test "sut"; the plan names the target FB (plan §3.4)
+    assert plan.target == "FB_Conveyor"
+    assert {row.variable.split(".")[0] for row in plan.rows} == {"FB_Conveyor"}
+    imported = app.plan_import(env.config, env.services, path=path, origin="plcverif:v0001")
+    assert (imported.id, imported.path, imported.target) == (
+        emitted.id,
+        emitted.path,
+        "FB_Conveyor",
+    )
+    assert dict(imported.origin) == {"source": "plcverif", "job": "v0001"}
+    rendered = app.plan_render(env.config, env.services, plan=emitted.id)
+    assert rendered.id == emitted.id
+    assert rendered.rendered is not None
 
 
 def test_emit_plan_writes_and_records_the_plan(env: Env) -> None:
