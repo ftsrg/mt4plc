@@ -1,4 +1,4 @@
-"""Machine-specific settings from the environment and ``.env`` files (plan §3.1).
+r"""Machine-specific settings from the environment and ``.env`` files (plan §3.1).
 
 Tool paths and credentials never live in ``mt4plc.toml``. A setting is looked up in this order:
 
@@ -10,8 +10,11 @@ An empty value counts as not set, so the lookup goes on (``.env.example`` has em
 
 ``.env`` format (the subset of python-dotenv's that mt4plc needs, written here to avoid a
 dependency): ``KEY=VALUE`` lines; blank lines and lines starting with ``#`` are skipped; an
-``export`` prefix is allowed; a value in matching single or double quotes is taken without them;
-otherwise a `` #`` starts a comment. Nothing is expanded.
+``export`` prefix is allowed; a value in matching single or double quotes is taken without them,
+and may be followed by blanks and a ``#`` comment (``KEY="C:\x\y.exe"  # note``); otherwise a
+`` #`` starts a comment. A leading UTF-8 byte order mark (Windows PowerShell 5.1 ``Out-File``
+writes one) is ignored. Nothing is expanded and no escape is decoded: unlike python-dotenv, a
+backslash in double quotes stays a backslash, which keeps Windows paths as written.
 """
 
 from __future__ import annotations
@@ -28,18 +31,22 @@ PLCVERIF = "MT4PLC_PLCVERIF"
 NUSMV = "MT4PLC_NUSMV"
 
 _LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
+# A quoted value: the shortest text between matching quotes that leaves only a comment after it.
+_QUOTED = re.compile(r"^(['\"])(.*?)\1\s*(?:#.*)?$")
+BOM = "\ufeff"  # the UTF-8 byte order mark, as a character
 
 
 def parse_dotenv(text: str) -> dict[str, str]:
     """The ``KEY=VALUE`` pairs of a ``.env`` text (see the module docstring)."""
     values: dict[str, str] = {}
-    for line in text.splitlines():
+    for line in text.removeprefix(BOM).splitlines():
         match = _LINE.match(line)  # a blank or comment line does not match: no key first
         if match is None:
             continue
         key, raw = match.groups()
-        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
-            values[key] = raw[1:-1]
+        quoted = _QUOTED.match(raw)
+        if quoted is not None:
+            values[key] = quoted.group(2)
         else:
             values[key] = raw.partition(" #")[0].rstrip()
     return values

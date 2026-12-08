@@ -38,6 +38,14 @@ def test_the_tool_keys_are_the_ones_in_env_example() -> None:
         ("#A=1\n  #B=2\n", {}),  # a comment that looks like a setting
         ("not a line\nQ=1\n", {"Q": "1"}),  # a line that is no setting is skipped, not the end
         ("R=XyX\n", {"R": "XyX"}),  # only quotes are removed, not other equal end characters
+        # review fix: a quoted value followed by a comment loses the quotes and the comment
+        ('S="C:\\x\\y.exe"  # note\n', {"S": "C:\\x\\y.exe"}),
+        ("T='p#ss \"w'#c\n", {"T": 'p#ss "w'}),
+        ('U="a" b\n', {"U": '"a" b'}),  # text after the quotes that is no comment: as written
+        ('V="a"b"  # c\n', {"V": 'a"b'}),  # the shortest quoted part with only a comment after
+        # review fix: a leading UTF-8 byte order mark is not part of the first key
+        ("\ufeffW=1\nX=2\n", {"W": "1", "X": "2"}),
+        ("Y=\ufeff1\n", {"Y": "\ufeff1"}),  # only a leading one is dropped
         ("S=value   # c\n", {"S": "value"}),  # the spaces before the comment go
         ("T=a # b # c\n", {"T": "a"}),  # the first " #" starts the comment
     ],
@@ -99,6 +107,12 @@ def test_lookup_reads_the_repo_root_when_the_project_has_no_env_file(tmp_path: P
 def test_lookup_reads_env_files_as_utf8(tmp_path: Path) -> None:
     (tmp_path / ENV_FILE).write_bytes("X=C:\\Programme\\Prüfung\n".encode())
     assert lookup("X", tmp_path, {}) == "C:\\Programme\\Prüfung"
+
+
+def test_lookup_reads_a_file_with_a_byte_order_mark(tmp_path: Path) -> None:
+    # What Windows PowerShell 5.1 `Out-File` writes: UTF-8 with BOM, CRLF.
+    (tmp_path / ENV_FILE).write_bytes(b'\xef\xbb\xbfMT4PLC_NUSMV="C:\\n\\NuSMV.exe"  # x\r\n')
+    assert lookup(NUSMV, tmp_path, {}) == "C:\\n\\NuSMV.exe"
 
 
 def test_lookup_without_env_files(tmp_path: Path) -> None:
