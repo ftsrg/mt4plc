@@ -144,9 +144,65 @@ def test_label_cell_may_have_surrounding_whitespace() -> None:
     assert parse_verification_result(html) == "satisfied"
 
 
-def test_only_the_bold_text_of_the_next_cell_counts() -> None:
-    html = "<table><tr><td>Result:</td><td>note <b>Violated</b> trailing</td></tr></table>"
+@pytest.mark.parametrize(
+    "next_cell",
+    [
+        "<td><b>Violated</b></td>",
+        '<td bgcolor="#E34234"><b>Violated</b></td>',
+        "<td>  \n <b>Violated</b>  </td>",
+        "<td><b>  Violated  </b></td>",
+        "<td><b>Violated</b> and trailing text</td>",
+        "<td><b>Violated<i>x</i></b></td>",  # the verdict ends at the next "<"
+    ],
+)
+def test_next_cell_must_start_with_the_bold_tag(next_cell: str) -> None:
+    html = f"<table><tr><td>Result:</td>{next_cell}</tr></table>"
     assert parse_verification_result(html) == "violated"
+
+
+@pytest.mark.parametrize(
+    "row_html",
+    [
+        "<td>verdict: <b>Satisfied</b></td>",  # text before the <b>
+        "<td>note <b>Violated</b> trailing</td>",
+    ],
+)
+def test_bold_text_not_at_the_start_of_the_next_cell_is_missing(row_html: str) -> None:
+    html = f"<table><tr><td>Result:</td>{row_html}</tr></table>"
+    with pytest.raises(PlcverifResultError) as err:
+        parse_verification_result(html)
+    assert str(err.value) == "PLCverif report is missing its verification result"
+
+
+@pytest.mark.parametrize(
+    "label",
+    ["<td><b>Result:</b></td>", "<td><i>Result:</i></td>", "<td><b>Result:</b>x</td>"],
+)
+def test_a_label_with_markup_does_not_count(label: str) -> None:
+    html = f"<table><tr>{label}<td><b>Violated</b></td></tr></table>"
+    with pytest.raises(PlcverifResultError) as err:
+        parse_verification_result(html)
+    assert str(err.value) == "PLCverif report is missing its verification result"
+
+
+@pytest.mark.parametrize("label", ["RESULT:", "result:", "  Result:\n"])
+def test_label_text_is_case_insensitive_with_surrounding_whitespace(label: str) -> None:
+    html = f'<table><tr><td class="x">{label}</td><td><b>Unknown</b></td></tr></table>'
+    assert parse_verification_result(html) == "unknown"
+
+
+def test_a_label_that_only_contains_result_is_needed() -> None:
+    html = "<table><tr><td>Last Result:</td><td><b>Violated</b></td></tr></table>"
+    with pytest.raises(PlcverifResultError, match="missing its verification result"):
+        parse_verification_result(html)
+
+
+def test_a_skipped_label_without_the_bold_cell_lets_a_later_match_win() -> None:
+    html = (
+        "<table><tr><td>Result:</td><td>plain</td></tr>"
+        "<tr><td>Result:</td><td><b>Satisfied</b></td></tr></table>"
+    )
+    assert parse_verification_result(html) == "satisfied"
 
 
 def test_recorded_r1_verdicts_match_the_recorded_outcomes() -> None:
@@ -446,17 +502,32 @@ def test_unnamed_output_variable() -> None:
         parse(html)
 
 
-def test_kept_row_shorter_than_header() -> None:
-    html = table(row("INPUT BOOL", "instance.a", "1", "1", "1"))  # 5 cells, header has 6
+def test_input_row_only_needs_its_beginning_columns() -> None:
+    """Header of 6 cells (Beginning at 2 and 4, End at 3 and 5): a 5-cell INPUT row passes."""
+    html = table(row("INPUT BOOL", "instance.a", "1", "x", "2"))  # 2 + 3 = 5 cells
+    assert tuples(parse(html)) == [
+        ("t", "state0", "i", "sut.a", "1"),
+        ("t", "state1", "i", "sut.a", "2"),
+    ]
+
+
+def test_input_row_missing_a_beginning_column_raises() -> None:
+    html = table(row("INPUT BOOL", "instance.a", "1", "x"))  # 4 cells: no column 4
     with pytest.raises(PlcverifResultError) as err:
         parse(html)
     assert str(err.value) == "PLCverif counterexample row has fewer values than its header"
 
 
-def test_short_output_row_is_also_checked() -> None:
-    html = table(row("OUTPUT BOOL", "instance.original.a", "1", "1", "1"))
-    with pytest.raises(PlcverifResultError, match="fewer values than its header"):
+def test_five_cell_kept_output_row_raises() -> None:
+    html = table(row("OUTPUT BOOL", "instance.original.a", "1", "1", "1"))  # needs column 5
+    with pytest.raises(PlcverifResultError) as err:
         parse(html)
+    assert str(err.value) == "PLCverif counterexample row has fewer values than its header"
+
+
+def test_six_cell_output_row_passes() -> None:
+    html = table(row("OUTPUT BOOL", "instance.original.a", "1", "e1", "2", "e2"))
+    assert [r.value for r in parse(html)] == ["e1", "e2"]
 
 
 def test_skipped_row_shorter_than_header_is_no_error() -> None:
@@ -500,6 +571,66 @@ def test_recorded_satisfied_reports_have_no_header() -> None:
         report = next((R1 / str(item["id"])).glob("*.report.html"))
         with pytest.raises(PlcverifResultError, match="missing its header"):
             parse_counterexample_html(report.read_text(encoding="utf-8"), test_name="t")
+
+
+@pytest.mark.parametrize("kind", ["input bool", "Input", "iNpUt INT"])
+def test_input_direction_is_case_insensitive(kind: str) -> None:
+    html = table(row(kind, "instance.a", "1", "x", "2", "x"))
+    assert [(r.direction, r.value) for r in parse(html)] == [("i", "1"), ("i", "2")]
+
+
+@pytest.mark.parametrize("kind", ["output bool", "Output", "oUtPuT INT"])
+def test_output_direction_is_case_insensitive(kind: str) -> None:
+    html = table(row(kind, "instance.original.a", "x", "1", "x", "2"))
+    assert [(r.direction, r.value) for r in parse(html)] == [("o", "1"), ("o", "2")]
+
+
+def test_an_empty_value_cell_gives_an_empty_value_and_the_row_is_kept() -> None:
+    html = table(row("INPUT STRING", "instance.s", "", "x", "  ", "x"))
+    assert tuples(parse(html)) == [
+        ("t", "state0", "i", "sut.s", ""),
+        ("t", "state1", "i", "sut.s", ""),
+    ]
+
+
+def test_the_same_row_twice_gives_every_row_twice() -> None:
+    one = row("INPUT INT", "instance.a", "1", "x", "2", "x")
+    assert tuples(parse(table(one, one))) == [
+        ("t", "state0", "i", "sut.a", "1"),
+        ("t", "state0", "i", "sut.a", "1"),
+        ("t", "state1", "i", "sut.a", "2"),
+        ("t", "state1", "i", "sut.a", "2"),
+    ]
+
+
+def test_two_variables_with_the_same_last_segment_both_appear() -> None:
+    html = table(
+        row("INPUT INT", "instance.p.x", "1", "x", "2", "x"),
+        row("INPUT INT", "instance.q.x", "3", "x", "4", "x"),
+    )
+    assert [(r.state_name, r.variable, r.value) for r in parse(html)] == [
+        ("state0", "sut.x", "1"),
+        ("state0", "sut.x", "3"),
+        ("state1", "sut.x", "2"),
+        ("state1", "sut.x", "4"),
+    ]
+
+
+def test_cell_text_includes_nested_tags_collapses_whitespace_and_decodes_references() -> None:
+    html = table(
+        "<tr><td><small><i>INPUT\n   BOOL</i></small></td><td><b>instance.a</b></td>"
+        "<td>one \n  <b>two</b>&amp;three</td><td>x</td><td>&lt;4&gt;</td><td>x</td></tr>"
+    )
+    assert [r.value for r in parse(html)] == ["one two&three", "<4>"]
+
+
+def test_header_cells_with_nested_tags_are_read_as_text() -> None:
+    head = (
+        "<tr><td></td><td><b>Variable</b></td><td>Beginning of <b>Cycle 1</b></td>"
+        "<td>End  of\n <i>Cycle 1</i></td></tr>"
+    )
+    html = table(row("INPUT INT", "instance.a", "5", "x"), head=head)
+    assert [r.value for r in parse(html)] == ["5"]
 
 
 def recorded_plan_rows(job: Path) -> list[tuple[str, ...]]:

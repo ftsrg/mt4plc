@@ -218,31 +218,31 @@ def test_crlf_original_source_gives_a_lf_harness(tmp_path: Path) -> None:
 def test_no_outputs(tmp_path: Path) -> None:
     src = "VAR_INPUT\n  a : BOOL;\n  b : INT;\nEND_VAR\n"
     text = export(tmp_path, original=src)[2].read_text(encoding="utf-8")
-    assert "outputs_match := TRUE;" in text
-    assert "AND" not in text
-    assert "original(a := a, b := b);" in text
-    assert "mutant(a := a, b := b);" in text
-    non_blank = [x for x in text.split("\n") if x.strip()]
-    assert non_blank == [
-        "FUNCTION_BLOCK aggr",
-        "VAR_INPUT",
-        "  a : BOOL;",
-        "  b : INT;",
-        "END_VAR",
-        "VAR_OUTPUT",
-        "  outputs_match : BOOL;",
-        "END_VAR",
-        "VAR",
-        "  original : Orig;",
-        "  mutant : Mut;",
-        "END_VAR",
-        "BEGIN",
-        "  original(a := a, b := b);",
-        "  mutant(a := a, b := b);",
-        "  outputs_match := TRUE;",
-        "END_FUNCTION_BLOCK",
-    ]
-    assert text.endswith("END_FUNCTION_BLOCK\n")
+    assert text == "\n".join(
+        [
+            "FUNCTION_BLOCK aggr",
+            "VAR_INPUT",
+            "  a : BOOL;",
+            "  b : INT;",
+            "END_VAR",
+            "VAR_OUTPUT",
+            "  outputs_match : BOOL;",
+            "END_VAR",
+            "VAR",
+            "  original : Orig;",
+            "  mutant : Mut;",
+            "",  # the (empty) list of output pairs
+            "END_VAR",
+            "BEGIN",
+            "  original(a := a, b := b);",
+            "",  # the (empty) list of "<out>_o := original.<out>;"
+            "  mutant(a := a, b := b);",
+            "",  # the (empty) list of "<out>_m := mutant.<out>;"
+            "  outputs_match := TRUE;",
+            "END_FUNCTION_BLOCK",
+            "",
+        ]
+    )
 
 
 def test_no_inputs(tmp_path: Path) -> None:
@@ -257,6 +257,16 @@ def test_no_inputs(tmp_path: Path) -> None:
     assert "  z_m := mutant.z;" in ls
     assert "  outputs_match := (y_o = y_m) AND (z_o = z_m);" in ls
     assert text.endswith("END_FUNCTION_BLOCK\n")
+
+
+def test_cr_characters_inside_the_sources_are_kept(tmp_path: Path) -> None:
+    crlf = FB.replace("\n", "\r\n")
+    paths = export(tmp_path, original=crlf, mutant="a\r\nb\r\n\r\n")
+    # rstrip + one "\n": every line but the last keeps its CRLF
+    assert paths[0].read_bytes() == crlf.rstrip().encode() + b"\n"
+    assert paths[0].read_bytes().count(b"\r\n") == FB.count("\n") - 1
+    assert paths[1].read_bytes() == b"a\r\nb\n"
+    assert paths[2].read_bytes() == HARNESS.encode()
 
 
 @pytest.mark.parametrize(
@@ -436,6 +446,71 @@ def test_other_shift_counts_are_left_alone(source: str) -> None:
 )
 def test_declaration_initial_values_are_dropped(source: str, expected: str) -> None:
     assert norm(source) == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("BIT_OF_DWORD( x,0)", "((x AND DWORD#1) <> DWORD#0)"),
+        ("BIT_OF_DWORD(\tx\t,\t0\t)", "((x AND DWORD#1) <> DWORD#0)"),
+        ("BIT_OF_DWORD(\n  x\n  ,\n  0\n)", "((x AND DWORD#1) <> DWORD#0)"),
+        ("SHR(\tx\n,  1\n )", "(x / DWORD#2)"),
+        ("BIT_OF_DWORD(_Mixed_Case9, 0)", "((_Mixed_Case9 AND DWORD#1) <> DWORD#0)"),
+        ("shr(MixedCase, 1)", "(MixedCase / DWORD#2)"),
+    ],
+)
+def test_whitespace_inside_the_parentheses_and_the_identifier_spelling(
+    source: str, expected: str
+) -> None:
+    assert norm(source) == expected
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "BIT_OF_DWORD (x, 0)",  # whitespace between the name and "("
+        "SHR (x, 1)",
+        "BIT_OF_DWORD\t(x, 0)",
+        "BIT_OF_DWORD(a.b, 0)",  # dotted name
+        "SHR(a.b, 1)",
+        "BIT_OF_DWORD(a[1], 0)",  # array element
+        "SHR(a[1], 1)",
+        "BIT_OF_DWORD(x + y, 0)",  # expression
+        "SHR(f(x), 1)",
+        "BIT_OF_DWORD(1x, 0)",  # not an identifier
+    ],
+)
+def test_shapes_outside_the_rewrite_rules_are_left_alone(source: str) -> None:
+    assert norm(source) == source
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("s : STRING := 'a;b';", "s : STRING;b';"),  # cut at the first ";"
+        ("  a : INT   := 5;", "  a : INT;"),  # whitespace before := is dropped
+        ("a : INT := 5;;", "a : INT;;"),
+        ("x : INT := 1; (* c *)", "x : INT; (* c *)"),
+    ],
+)
+def test_declaration_rule_cuts_type_and_value_at_the_first_semicolon(
+    source: str, expected: str
+) -> None:
+    assert norm(source) == expected
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "x : INT := 5",  # no ";" on the line
+        "x : INT :=;",  # empty value
+        "  .x : INT := 5;",  # not a plain identifier
+        "a.b : INT := 5;",
+        "1x : INT := 5;",
+    ],
+)
+def test_declaration_rule_needs_all_its_parts_on_the_line(source: str) -> None:
+    assert norm(source) == source
 
 
 def test_crlf_lines_keep_their_line_endings() -> None:

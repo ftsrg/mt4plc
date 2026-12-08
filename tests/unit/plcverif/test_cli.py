@@ -369,14 +369,36 @@ def test_run_binary_that_is_a_directory_is_not_a_file(
         ({"nusmv_timeout": 0}, "NuSMV timeout must be greater than zero"),
     ],
 )
-def test_run_argument_errors_precede_any_process(
-    binary: Path, fake: Callable[..., FakeRun], override: dict[str, Any], message: str
+def test_run_argument_errors_come_after_the_output_dir_and_before_any_process_or_log(
+    binary: Path,
+    tmp_path: Path,
+    fake: Callable[..., FakeRun],
+    override: dict[str, Any],
+    message: str,
 ) -> None:
     run = fake()
-    args = {**KWARGS, **override}
+    out = tmp_path / "made" / "first"
+    log = tmp_path / "logs" / "x.log"
+    args = {**KWARGS, "output_dir": out, "log_path": log, **override}
     with pytest.raises(ValueError, match=re.escape(message)):
         cli(binary).run(**args)
     assert run.calls == []
+    assert out.is_dir()  # step 2 ran before the argv was built (step 3)
+    assert not log.exists()
+    assert not log.parent.exists()
+
+
+@pytest.mark.parametrize("override", [{"job_id": ""}, {"source_files": []}, {"nusmv_timeout": 0}])
+def test_run_missing_binary_is_reported_before_invalid_arguments(
+    tmp_path: Path, fake: Callable[..., FakeRun], override: dict[str, Any]
+) -> None:
+    run = fake()
+    missing = tmp_path / "nope.exe"
+    out = tmp_path / "out"
+    with pytest.raises(PlcverifCliError, match="PLCverif CLI not found"):
+        cli(missing).run(**{**KWARGS, "output_dir": out, **override})
+    assert run.calls == []
+    assert not out.exists()
 
 
 def test_run_success(
@@ -404,6 +426,23 @@ def test_run_success(
     assert tuple(argv) == expected_argv
     assert kwargs["timeout"] == 42
     assert not kwargs.get("shell", False)
+
+
+def test_run_calls_subprocess_run_exactly_as_documented(
+    binary: Path, tmp_path: Path, fake: Callable[..., FakeRun]
+) -> None:
+    run = fake()
+    result = cli(binary, timeout_seconds=17).run(**{**KWARGS, "output_dir": tmp_path / "o"})
+    [(args, kwargs)] = run.calls
+    assert tuple(args) == result.command
+    assert kwargs == {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "timeout": 17,
+        "check": False,
+    }  # in particular: no shell, no cwd, no env
 
 
 @pytest.mark.parametrize("code", [1, 2, 255, -9])
@@ -540,6 +579,16 @@ def test_run_log_is_utf8_with_lf_even_under_windows_text_defaults(
     assert raw.endswith("\u00fc".encode())
     assert b"\r\n" not in raw.replace(b"\xe2\x9c\x93\r\nx", b"")  # only the stdout's own CR
     assert result.stdout.startswith("caf\u00e9 \u2713")
+
+
+def test_an_existing_log_is_overwritten(
+    binary: Path, tmp_path: Path, fake: Callable[..., FakeRun]
+) -> None:
+    fake(stdout=b"new", stderr=b"")
+    log = tmp_path / "job.log"
+    log.write_text("OLD OLD OLD " * 100, encoding="utf-8")
+    result = cli(binary).run(**{**KWARGS, "output_dir": tmp_path / "o"}, log_path=log)
+    assert log.read_bytes() == expected_log(result.command, 0, "new", "").encode()
 
 
 def test_no_log_is_written_when_not_asked(

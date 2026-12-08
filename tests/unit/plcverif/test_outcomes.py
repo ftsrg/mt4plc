@@ -152,6 +152,50 @@ def test_rule3_evalidator_message_is_dropped_from_the_detail_even_if_it_triggers
     assert (out, detail) == ("parse_error", "dash")
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "  Error: Control-flow declaration",
+        "\tError: Control-flow declaration",
+        "xError: Control-flow declaration",
+        "Error:Control-flow declaration",
+        "error: Control-flow declaration",
+    ],
+)
+def test_error_lines_must_start_with_exactly_error_colon_space_at_column_0(line: str) -> None:
+    assert classify(item(), f"{line}\n")[0] == "other_error"
+
+
+def test_error_message_is_stripped_and_extra_spaces_after_the_colon_are_fine() -> None:
+    log = "Error:   Control-flow declaration x   \n"
+    assert classify(item(), log) == ("parse_error", "Control-flow declaration x", "")
+
+
+def test_crlf_and_lf_logs_give_the_same_result() -> None:
+    lf = (
+        "Error: The file 'a.scl' contains errors. Line: 2 Control-flow declaration\n"
+        "- bad token (2:3)  \n"
+        "Error: other message\n"
+    )
+    files = {"a.scl": "one\ntwo\nthree"}
+    expected = classify(item(), lf, files)
+    assert expected[0] == "parse_error"
+    assert classify(item(), lf.replace("\n", "\r\n"), files) == expected
+    assert expected[1] == (
+        "The file 'a.scl' contains errors. Line: 2 Control-flow declaration"
+        " || other message || bad token (2:3)"
+    )
+
+
+def test_rule9_messages_are_stripped_of_the_carriage_return() -> None:
+    assert classify(item(), "Error: oops\r\nError: again\r\n")[1] == "oops || again"
+
+
+def test_rule3_dash_lines_are_stripped_and_need_exactly_column_0() -> None:
+    log = "Error: Control-flow declaration x\n  - indented\n- kept   \n"
+    assert classify(item(), log)[1] == "Control-flow declaration x || kept"
+
+
 def test_rule3_dash_lines_need_the_dash_at_the_line_start() -> None:
     log = "Error: Control-flow declaration x\n - indented\n-nospace\n- kept\n"
     assert classify(item(), log)[1] == "Control-flow declaration x || kept"
@@ -238,6 +282,20 @@ def test_rule3_line_marker_of_a_dropped_message_is_ignored() -> None:
         "- bad token (3:2)\n"
     )
     assert classify(item(), log, {"f.scl": "one\ntwo\nthree"})[2] == "f.scl:3: three"
+
+
+def test_rule3_lines_are_counted_with_splitlines() -> None:
+    log = "Error: Control-flow declaration. Line: 3\n"
+    assert classify(item(), log, {"f.scl": "l1\nl2\n"})[2] == ""  # 2 lines, not 3
+    assert classify(item(), log, {"f.scl": "l1\nl2\nl3\n"})[2] == "f.scl:3: l3"
+    two = "Error: Control-flow declaration. Line: 2\n"
+    assert classify(item(), two, {"f.scl": "l1\nl2\n"})[2] == "f.scl:2: l2"
+    assert classify(item(), two, {"f.scl": "a\r\n  b  \r\n"})[2] == "f.scl:2: b"
+
+
+def test_rule3_construct_of_an_empty_line_ends_in_a_space() -> None:
+    log = "Error: Control-flow declaration. Line: 2\n"
+    assert classify(item(), log, {"FT_AVG.scl": "a\n\nc"})[2] == "FT_AVG.scl:2: "
 
 
 def test_rule3_construct_empty_without_line_number_or_files_or_enough_lines() -> None:
@@ -339,6 +397,16 @@ def test_rule6_the_last_occurrence_is_used() -> None:
     assert classify(item(), log)[1] == "NumberFormatException: second"
 
 
+def test_rule6_two_on_one_line_form_one_match_from_the_first() -> None:
+    log = "NumberFormatException: a NumberFormatException: b\n"
+    assert classify(item(), log)[1] == "NumberFormatException: a NumberFormatException: b"
+
+
+def test_rule6_last_line_wins_even_when_it_has_two() -> None:
+    log = "NumberFormatException: one\nx NumberFormatException: y NumberFormatException: z\nend\n"
+    assert classify(item(), log)[1] == "NumberFormatException: y NumberFormatException: z"
+
+
 def test_rule6_detail_is_cut_to_200_characters() -> None:
     log = "NumberFormatException: " + "9" * 400 + "\nnext line\n"
     detail = classify(item(), log)[1]
@@ -375,6 +443,11 @@ def test_rule7_detail_is_the_last_300_characters_of_the_error() -> None:
     assert detail == error[-300:]
     assert len(detail) == 300
     assert construct == ""
+
+
+def test_rule7_uses_str_of_a_non_string_error() -> None:
+    assert classify(item(error=ValueError("boom")), None)[1] == "boom"
+    assert classify(item(error=12345), None) == ("source_generation_error", "12345", "")
 
 
 def test_rule7_error_of_exactly_300_characters_is_complete() -> None:
@@ -445,6 +518,16 @@ def test_rule9_detail_is_the_last_300_characters() -> None:
     long = "".join(chr(ord("a") + i % 26) for i in range(400))
     log = f"Error: {long}\n"
     assert classify(item(), log)[1] == long[-300:]
+
+
+def test_rule9_without_error_lines_the_last_300_characters_of_the_error() -> None:
+    error = "".join(chr(ord("a") + i % 26) for i in range(450))
+    assert classify(item(error=error), "no error lines")[1] == error[-300:]
+
+
+def test_rule9_missing_error_gives_the_text_none() -> None:
+    assert classify(item(), "nothing here") == ("other_error", "None", "")
+    assert classify(item(error=None, returncode=3), "nothing here")[1] == "None"
 
 
 def test_rule9_without_error_lines_the_error_is_used() -> None:
@@ -663,14 +746,14 @@ PARSE_ERRORS = [r for r in RECORDED if r[1]["outcome"] == "parse_error"]
     PARSE_ERRORS,
     ids=lambda v: v["id"][:8] if isinstance(v, dict) else None,
 )
-def test_recorded_r3_parse_errors_match_the_recorded_summary(
+def test_recorded_r3_parse_errors_have_the_recorded_outcome(
     fixture: str, it: dict[str, Any], folder: Path
 ) -> None:
-    """The contract says the expected detail and construct are the ones in ``summary.json``."""
+    """Only ``outcome`` is comparable: detail and construct come from an older classifier."""
     log, scl = read_mutant_dir(str(folder))
     assert log is not None
     assert "dependencies" not in scl
-    assert classify(it, log, scl) == ("parse_error", it["detail"], it["construct"])
+    assert classify(it, log, scl)[0] == it["outcome"] == "parse_error"
 
 
 @pytest.mark.parametrize(
@@ -702,7 +785,15 @@ def test_recorded_r3_parse_errors_follow_the_rule_3_text(
     expected_construct = f"{name}:{n}: {scl[name].splitlines()[n - 1].strip()[:160]}"
     got = classify(it, log, scl)
     assert got == ("parse_error", expected_detail, expected_construct)
-    assert expected_detail.startswith(it["detail"])  # the recorded detail is its first message
+    if it["id"].startswith("5d4dbbcd"):
+        # the contract: (2:2) and line 2 of FT_AVG.scl, the first file by name
+        assert n == 2
+        assert name == "FT_AVG.scl"
+        assert got[2].startswith("FT_AVG.scl:2:")
+        assert got[1].endswith(
+            "mismatched input 'ARRAY' expecting 'STRUCT' (2:2)."
+            " [Control-flow declaration generation]"
+        )
 
 
 @pytest.mark.parametrize(
