@@ -236,6 +236,9 @@ def merge(first: TestPlan, second: TestPlan, *more: TestPlan) -> TestPlan:
             )
     seen: set[tuple[tuple[str, str, str, str], ...]] = set()
     names: set[str] = set()
+    # Every input name is reserved, so a renamed case never takes the name of a later case that
+    # keeps its own: the names of kept cases stay stable.
+    reserved = {case for plan in plans for case in plan.cases}
     rows: list[PlanRow] = []
     for plan in plans:
         for case in plan.cases:
@@ -244,7 +247,7 @@ def merge(first: TestPlan, second: TestPlan, *more: TestPlan) -> TestPlan:
             if key in seen:
                 continue
             seen.add(key)
-            name = case if case not in names else _fresh_case(case, names)
+            name = case if case not in names else _fresh_case(case, names | reserved)
             names.add(name)
             rows.extend(PlanRow(name, *row.body()) for row in group)
     ids = ",".join(dict.fromkeys(plan.id for plan in plans))

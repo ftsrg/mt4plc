@@ -369,6 +369,17 @@ def test_plan_commands(cli: Cli, config: str, tmp_path: Path) -> None:
     }
 
 
+def test_plan_merge_into_a_missing_folder_exits_2(cli: Cli, tmp_path: Path) -> None:
+    from tests.support import PLAN_CSV
+
+    plan = tmp_path / "p.csv"
+    plan.write_text(PLAN_CSV, encoding="utf-8", newline="\n")
+    out = tmp_path / "missing" / "m.csv"
+    result = cli("plan", "merge", str(plan), str(plan), "-o", str(out))
+    assert result.code == 2
+    assert f"cannot write {out}" in result.err
+
+
 # ====================================================================== pieces
 
 

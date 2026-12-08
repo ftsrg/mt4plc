@@ -368,3 +368,11 @@ def test_merge_error_messages(tmp_path: Path) -> None:
     message = "cannot merge plans for different FBs (FB_Conveyor, FB_Pump)"
     with pytest.raises(UsageError, match=exact(message)):
         app.plan_merge([good, other], tmp_path / "out.csv")
+
+
+def test_merge_into_a_missing_folder_is_a_usage_error(tmp_path: Path) -> None:
+    good = tmp_path / "a.csv"
+    good.write_text(PLAN_CSV, encoding="utf-8")
+    out = tmp_path / "no_such_folder" / "out.csv"
+    with pytest.raises(UsageError, match=exact(f"cannot write {out}: {os.strerror(2)}")):
+        app.plan_merge([good, good], out)

@@ -288,6 +288,26 @@ def test_merge_renames_a_case_whose_name_is_taken_by_a_different_case() -> None:
     assert merge(merged, third).cases[-1] == "login0"
 
 
+def test_a_renamed_case_never_takes_the_name_of_a_later_kept_case() -> None:
+    # B's test1 clashes with A's test1 and is renamed; B's own test0 keeps its name, so the
+    # renamed case must not become test0: it takes the first name no input case has (test2).
+    a = _plan("test1,s,i,FB_A.x,1\n")
+    b = _plan("test1,s,i,FB_A.x,2\ntest0,s,i,FB_A.x,3\n")
+    merged = merge(a, b)
+    assert merged.cases == ("test1", "test2", "test0")
+    assert [r.value for r in merged.rows] == ["1", "2", "3"]
+
+
+def test_a_unique_case_of_a_later_plan_is_not_renamed() -> None:
+    # C's test1 clashes with nothing that is kept: B's test0 is renamed, test1 is not.
+    a = _plan("test0,s,i,FB_A.x,1\n")
+    b = _plan("test0,s,i,FB_A.x,2\n")
+    c = _plan("test1,s,i,FB_A.x,3\n")
+    merged = merge(a, b, c)
+    assert merged.cases == ("test0", "test2", "test1")
+    assert [r.value for r in merged.rows] == ["1", "2", "3"]
+
+
 def test_a_renamed_case_keeps_its_name_when_it_does_not_end_in_digits() -> None:
     # Only a trailing number is swapped: caseX has none, so it becomes caseX0.
     first = _plan("caseX,s,i,FB_A.x,1\n")

@@ -81,7 +81,10 @@ def plan_merge(paths: Sequence[Path], output: Path) -> TestPlan:
         merged = merge(*plans)
     except PlanFormatError as error:
         raise UsageError(str(error)) from None
-    output.write_text(write_csv(merged.rows), encoding=ENCODING, newline="\n")
+    try:
+        output.write_text(write_csv(merged.rows), encoding=ENCODING, newline="\n")
+    except OSError as error:
+        raise UsageError(f"cannot write {output}: {error.strerror or error}") from None
     return merged
 
 
