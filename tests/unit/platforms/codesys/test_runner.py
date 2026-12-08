@@ -452,6 +452,20 @@ def test_execute_keeps_the_logs_when_the_plc_faults(
     assert (run.workdir / MESSAGES).is_file()
 
 
+def test_execute_reports_the_recorded_r5_runtime_fault(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    # The messages file the run job wrote for R5's mutant m_f8e678e9 (codesys_outputs/SOURCE.md):
+    # its first RUNTIME ERROR line is "Value cannot be null.", the report has no tests.
+    recorded = R6.parents[2] / "codesys_outputs" / "codesys_messages_r5_runtime_fault.log"
+    backend = FakeBackend('<testsuites tests="0" errors="0" />')
+    backend.messages = recorded.read_text(encoding="utf-8")
+    runner = _runner(backend, tmp_path)
+    prepared = runner.prepare(_plan(r6, project, tmp_path, runner))
+    with pytest.raises(ToolFailure, match=r"runtime fault \(Value cannot be null\.\)"):
+        runner.execute(prepared)
+
+
 def test_rendered_tests_are_written_into_the_harness_copy(
     r6: Config, project: CodesysProject, tmp_path: Path
 ) -> None:
