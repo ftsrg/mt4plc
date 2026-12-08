@@ -5,7 +5,8 @@ commit pinned in ``docs/reference-pins.md``. Changes: imports; typing (``adapter
 ``Codesys35Adapter``); ``materialize`` takes ``inventory_path`` and passes it to the build
 validation, which writes the object inventory of the check record there (plan §3.3). Fix
 (phase 4 clean-room review): the manifest is written with LF line endings (CRLF under Windows
-text defaults before; mt4plc writes no CR, phase 1).
+text defaults before; mt4plc writes no CR, phase 1); a manifest that is JSON but not an object
+is treated as damaged (rebuild) instead of raising ``AttributeError``.
 """
 
 from __future__ import annotations
@@ -131,6 +132,8 @@ class Codesys4Materializer:
         try:
             manifest: dict[str, Any] = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(manifest, dict):  # damaged: valid JSON, but not a manifest
             return None
         if (
             manifest.get("manifest_version") != cls.MANIFEST_VERSION
