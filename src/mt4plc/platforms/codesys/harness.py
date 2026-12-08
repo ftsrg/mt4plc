@@ -26,7 +26,9 @@ Changes (listed in the phase 4 report):
   harness copy ``<FB>_Mut_<id>`` of the same mutant when the helper is also a target of the run.
   The c4-cli error classification still finds the id (it looks for ``Mut_<id>``);
 * :func:`schedule_runner` is copied from the old ``core/manager.py``
-  (``_schedule_native_runner``), as a function of the project root.
+  (``_schedule_native_runner``), as a function of the project root;
+* fix (phase 4 clean-room finding): every generated file is written with LF line endings
+  (``newline="\\n"``); the old code wrote CRLF under Windows text defaults.
 """
 
 from __future__ import annotations
@@ -221,7 +223,7 @@ def generate_native_artifacts(
             auxiliary_suffix = ".fn.st" if is_function else ".fb.st"
             (mutants_directory / f"{auxiliary_mutant_name}{auxiliary_suffix}").write_text(
                 renamed_auxiliary,
-                encoding="utf-8",
+                encoding="utf-8", newline="\n",
             )
             (mutants_directory / f"{auxiliary_mutant_name}{auxiliary_suffix}^").mkdir(
                 exist_ok=True
@@ -230,7 +232,7 @@ def generate_native_artifacts(
                 (
                     mutants_directory / f"{auxiliary_mutant_name}{auxiliary_suffix}^"
                     / child.path.name
-                ).write_text(text, encoding="utf-8")
+                ).write_text(text, encoding="utf-8", newline="\n")
 
             target_variant = (
                 _replace_pou_calls(original, auxiliary_name, auxiliary_mutant_name)
@@ -262,14 +264,14 @@ def generate_native_artifacts(
         flags=re.IGNORECASE,
     ).replace(f": {target_name};", f": {interface_name};")
     (application / f"{shadow_name}.fb.st").write_text(
-        _with_terminator(shadow, "fb"), encoding="utf-8"
+        _with_terminator(shadow, "fb"), encoding="utf-8", newline="\n"
     )
     (application / f"{shadow_name}.fb.st^").mkdir(exist_ok=True)
     for child in _children_for(layout, suite_name):
         body = to_extended_path(child.path).read_text(encoding="utf-8-sig")
         body = re.sub(r"\b(sut)\s*\(\s*\)", r"\1.Call()", body)
         destination = application / f"{shadow_name}.fb.st^" / child.path.name
-        destination.write_text(body, encoding="utf-8")
+        destination.write_text(body, encoding="utf-8", newline="\n")
 
     runner_mutants = list(mutants)
     for _, dependency_mutants in auxiliary_mutants or []:
@@ -342,32 +344,32 @@ def _write_interface_from_pou(
         if section_kind != "IN_OUT"
     ]
     body = [f"INTERFACE {name}", "END_INTERFACE", ""]
-    (application / f"{name}.itf").write_text("\n".join(body), encoding="utf-8")
+    (application / f"{name}.itf").write_text("\n".join(body), encoding="utf-8", newline="\n")
     interface_children = application / f"{name}.itf^"
     interface_children.mkdir(exist_ok=True)
     for var, typ in properties:
         (interface_children / f"{var}.prop").write_text(
             f"PROPERTY_GET {var} : {typ.strip()}\nEND_PROPERTY\n\n"
             f"PROPERTY_SET {var} : {typ.strip()}\nEND_PROPERTY\n",
-            encoding="utf-8",
+            encoding="utf-8", newline="\n",
         )
     (interface_children / "Call.meth").write_text(
         "METHOD Call\nVAR_INPUT\nEND_VAR\nEND_METHOD\n",
-        encoding="utf-8",
+        encoding="utf-8", newline="\n",
     )
     (interface_children / "FB_Init.meth").write_text(
         "METHOD FB_Init : BOOL\nVAR_INPUT\n"
         "    bInitRetains : BOOL;\n"
         "    bInCopyCode : BOOL;\n"
         "END_VAR\nEND_METHOD\n",
-        encoding="utf-8",
+        encoding="utf-8", newline="\n",
     )
     for child, text in children:
         if child.object_name.upper() in _GENERATED_CHILDREN:
             continue
         if child.object_kind == "meth":
             (interface_children / f"{child.object_name}.meth").write_text(
-                _with_terminator(_method_signature(text), "meth"), encoding="utf-8"
+                _with_terminator(_method_signature(text), "meth"), encoding="utf-8", newline="\n"
             )
         else:
             (interface_children / f"{child.object_name}.prop").write_text(
@@ -375,7 +377,7 @@ def _write_interface_from_pou(
                     f"PROPERTY_{accessor} {prop} : {typ}\nEND_PROPERTY\n"
                     for accessor, prop, typ in _accessors(text)
                 ),
-                encoding="utf-8",
+                encoding="utf-8", newline="\n",
             )
 
 
@@ -404,7 +406,7 @@ def _write_user_children(
             )
         else:
             contents = _rename_in_bodies(text, renames)
-        (children_directory / child.path.name).write_text(contents, encoding="utf-8")
+        (children_directory / child.path.name).write_text(contents, encoding="utf-8", newline="\n")
 
 
 def _rename_in_bodies(text: str, renames: dict[str, str]) -> str:
@@ -479,7 +481,7 @@ def _write_pou_copy(
             flags=re.IGNORECASE | re.MULTILINE,
         )
     path = directory / f"{name}.fb.st"
-    path.write_text(_with_terminator(source, "fb"), encoding="utf-8")
+    path.write_text(_with_terminator(source, "fb"), encoding="utf-8", newline="\n")
     children_directory = directory / f"{name}.fb.st^"
     children_directory.mkdir(exist_ok=True)
     for variable, data_type, _ in exposed_variables:
@@ -495,7 +497,7 @@ def _write_pou_copy(
             f"{getter}\nEND_PROPERTY\n\n"
             f"PROPERTY_SET {variable} : {data_type}\n"
             f"{setter}\nEND_PROPERTY\n",
-            encoding="utf-8",
+            encoding="utf-8", newline="\n",
         )
     renames = {
         variable: _mutant_variable_name(variable)
@@ -508,7 +510,7 @@ def _write_pou_copy(
     (children_directory / "Call.meth.st").write_text(
         "METHOD Call\nVAR_INPUT\nEND_VAR\n\n"
         f"{call_body or ''}\nEND_METHOD\n",
-        encoding="utf-8",
+        encoding="utf-8", newline="\n",
     )
     user_children = [
         (child, text)
@@ -520,7 +522,7 @@ def _write_pou_copy(
         "    bInitRetains : BOOL;\n"
         "    bInCopyCode : BOOL;\n"
         "END_VAR\nEND_METHOD\n",
-        encoding="utf-8",
+        encoding="utf-8", newline="\n",
     )
     _write_user_children(children_directory, user_children, is_wrapper, renames)
 
@@ -639,7 +641,7 @@ def write_runner(
         *checks, "    END_FOR;", "END_CASE;",
         "CoUnit.RUN();", "END_PROGRAM", "",
     ])
-    (application / "MUT_RUNNER.prg.st").write_text(body, encoding="utf-8")
+    (application / "MUT_RUNNER.prg.st").write_text(body, encoding="utf-8", newline="\n")
 
 
 def schedule_runner(project_root: str | Path) -> None:
@@ -656,7 +658,7 @@ def schedule_runner(project_root: str | Path) -> None:
             scheduled = True
     if not scheduled:
         raise ValueError("Native task configuration contains no tasks")
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 def _children_for(
