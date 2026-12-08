@@ -660,3 +660,24 @@ def test_declarations_are_read_before_any_job(env: Env, monkeypatch: pytest.Monk
     with pytest.raises(ConfigError, match="not UTF-8"):
         app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
     assert tool.calls == []  # no job was run, so no result was lost
+
+
+def test_a_target_fb_is_judged_on_its_own_target_before_an_owner_that_reaches_it(
+    env: Env,
+) -> None:
+    # FB_Conveyor (first in the config) lists FB_Pump as a helper and reaches it; FB_Pump's own
+    # mutants are still judged on the FB_Pump target (the target whose FB is the POU comes
+    # first), whatever the case the config spells it in.
+    config = TWO_TARGETS_TOML.replace(
+        'mutate_helpers = ["Fn_Scale"]\ntest = "TS_Conveyor"',
+        'mutate_helpers = ["Fn_Scale", "FB_Pump"]\ntest = "TS_Conveyor"',
+    ).replace('fb = "FB_Pump"', 'fb = "fb_pump"')
+    assert config.count("FB_Pump") == 1
+    _write_config(env, config)
+    conveyor = env.root / "src" / "conveyor.st"
+    line = b"Level := Fn_Scale(Speed) + 1; (* fake: no-compile *)"
+    conveyor.write_bytes(conveyor.read_bytes().replace(line, line + b" Spare := FB_Pump;"))
+    _ready(env)
+    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+    targets = {r.mutant_id: r.target for r in outcome.results}
+    assert {targets[i] for i in PUMP_IDS} == {"FB_Pump"}  # the declared spelling
