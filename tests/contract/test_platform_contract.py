@@ -4,6 +4,8 @@
   raise ``UnknownName``;
 * position round-trip: every mutant position points at its original token in the text the
   project returned, and apply then undo gives the text back byte for byte;
+* ``declarations()`` (phase 5, provisional) gives the data types outside the POUs, never a POU,
+  the same each time; a project without data types gives none;
 * every plan case maps to at least one rendered test in the manifest;
 * ``prepare`` refuses to run without a valid check.
 
@@ -15,6 +17,7 @@ pass would fail the xfail and remind whoever implements it to drop the mark).
 from __future__ import annotations
 
 import dataclasses
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -110,6 +113,47 @@ def test_position_round_trip(config: Config, tmp_path: Path) -> None:
             seen += 1
     assert seen > 0
     assert copy.source_hash() == project.source_hash()
+
+
+R3 = Path(__file__).parents[1] / "fixtures" / "reference" / "R3_ft_avg" / "mt4plc.toml"
+# A data type in a source file of its own, for the fake platform.
+FAKE_TYPE = "TYPE T_Buffer :\nSTRUCT\n    Size : INT;\nEND_STRUCT\nEND_TYPE\n"
+_TYPE_NAME = re.compile(r"(?i)^\s*TYPE\s+(\w+)")
+
+
+@pytest.fixture(params=[pytest.param("fake", id="fake"), pytest.param("codesys", id="codesys")])
+def declared(
+    request: pytest.FixtureRequest, tmp_path: Path, platforms: Mapping[str, Platform]
+) -> tuple[Config, set[str]]:
+    """A project with one data type outside every POU, and that type's name."""
+    if request.param == "fake":
+        config_path = write_project(tmp_path)
+        (tmp_path / "src" / "types.st").write_bytes(FAKE_TYPE.encode())
+        return load_config(config_path, platforms), {"T_BUFFER"}
+    return load_config(R3, platforms), {"OSCAT_DELAY_BUF"}  # its .alias object
+
+
+def test_declarations_are_the_sources_that_are_no_pous(declared: tuple[Config, set[str]]) -> None:
+    """``Project.declarations()`` (phase 5, provisional): the data types, not the POUs."""
+    config, names = declared
+    _, project = _open(config)
+    found = project.declarations()
+    assert isinstance(found, tuple)
+    assert all(isinstance(text, str) for text in found)
+    assert project.declarations() == found  # the same texts in the same order each time
+    typed = {m.group(1).upper() for text in found if (m := _TYPE_NAME.match(text))}
+    assert typed == names
+    pou_texts = {
+        project.read(project.resolve(name)).pou_text()
+        for target in config.targets
+        for name in target.mutated_pous
+    }
+    assert not pou_texts & set(found)  # no POU is a declaration
+
+
+def test_a_project_without_data_types_has_no_declarations(config: Config) -> None:
+    _, project = _open(config)  # the fake sample and R6 have none
+    assert project.declarations() == ()
 
 
 def _plan_for(project: Project, fb: str) -> TestPlan:
