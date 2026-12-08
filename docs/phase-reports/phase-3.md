@@ -200,7 +200,7 @@ The gate (85 %) passed, but every one of the 36 survivors was triaged:
 
 | Where | Survivors | Outcome |
 |---|---|---|
-| `plans/values.py`, `plans/plan.py` | 15 | 9 killed by new tests, 6 removed by simplifying the code |
+| `plans/values.py`, `plans/plan.py` | 15 | 11 killed by new tests, 4 removed by simplifying the code (`_split` 4, 6, 18; `_elements` 16) |
 | `platforms/codesys/renderer.py` | 1 | killed by a stricter test |
 | `platforms/codesys/counit.py` (copied) | 20 | 8 need clean-room tests (contract clauses added); 12 equivalent: exclusion or simplification **proposed** to the author, the copied file is not changed |
 
