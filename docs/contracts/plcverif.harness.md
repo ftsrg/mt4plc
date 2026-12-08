@@ -98,8 +98,35 @@ This applies three regex rewrites, in order:
    - whitespace before `:=` is dropped with the value; the type keeps its own spacing.
 
    So a value that itself contains `;` is cut at that `;`: `s : STRING := 'a;b';` becomes
-   `s : STRING;b';`. Assignments such as `x := 1;` are not changed (no `: <type>`), nor are lines
-   without a `;`. A trailing `\r` (CRLF text) is part of `<rest>` and is kept.
+   `s : STRING;b';`. **quirk (kept, copy-first)**: this breaks the ST text; it is a latent bug of
+   the old tool, and none of R1–R3's PLCverif sources trigger it. Assignments such as `x := 1;` are
+   not changed (no `: <type>`), nor are lines without a `;`. A trailing `\r` (CRLF text) is part of
+   `<rest>` and is kept.
+
+   **"Not empty" means at least one character, and whitespace counts.** Only a type or value with
+   no character at all is refused; a type or value made only of spaces is accepted and dropped like
+   any other. **quirk (kept, copy-first)**: such a line is not a valid declaration, and the rewrite
+   does not repair it.
+   - `x :  := 5;` becomes `x :  ;` (the type is the space before `:=`; the colon and both spaces
+     are kept).
+   - `x : := 5;` becomes `x : ;`.
+   - `x : INT := ;` and `x : INT :=  ;` become `x : INT;` (the value is a space).
+   - Unchanged, because a part is truly empty: `x : INT :=;` (no value), `x ::= 5;` (no type).
+
+   **The whitespace around `:=` may span line breaks.** The type and the value themselves never
+   contain a line break (CR or LF), but the whitespace after `:=`, and the whitespace before `:=`,
+   may. The declaration then spans several lines and is joined into one: the line breaks inside the
+   match are removed with the value. **quirk (kept, copy-first)**: the rule is meant to work per
+   line.
+   - `x : INT :=\n5;` becomes `x : INT;`.
+   - `x : INT :=\n\n5; // c` becomes `x : INT; // c`.
+   - `x : INT\n:= 5;` becomes `x : INT;`.
+   - `a : INT := 1;\r\nb : INT :=\r\n2;\r\n` becomes `a : INT;\r\nb : INT;\r\n` (the `\r\n` inside
+     the second declaration goes, the one after each `;` stays).
+   - Unchanged: `x : INT :=\n;` (after the line break the value would be empty), and `x :\n:= 5;`
+     (the type would be the line break).
+   - The whitespace before and after the `:` may also span a line break, but that line break is
+     kept (it is not part of the dropped text): `x\n: INT := 5;` becomes `x\n: INT;`.
 
 All other text is returned unchanged; line endings are not changed.
 
