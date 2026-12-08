@@ -165,6 +165,86 @@ for each test and each state, in the order of the dicts:
 `<v>` is as in the method (`sanitize_iec_identifier(f"{var}_{test}{suffix}")`). A suite without such
 variables has an empty `VAR ... END_VAR` section as shown in the fixtures.
 
+## Edge cases (answers to the clean-room tester, phase 3 triage)
+
+These state what the copied code does; they do not change it. An item marked
+**quirk (kept, copy-first)** looks like a campaign accident rather than a design choice; it is kept
+because the module is copied, and it is listed for the author's checkpoint 3 review.
+
+E1. **Case of the target type.** Every comparison of `target_type` in `format_iec_literal` is on its
+   upper-cased text: `STRING`/`WSTRING` (rule 1), `ARRAY` prefix (rule 1), `TIME` (rule 3) and
+   `STRING` (rule 4). `format_iec_literal('"5"', "string")` is `'5'` (no unwrapping, since the type
+   is a string type; then rule 4 re-wraps `"5"` in single quotes).
+
+E2. **Case in `infer_type`.** The rules for `TRUE`/`FALSE`, `T#`/`TIME#`, `STRING_TO_DWORD`/`16#`/`0X`,
+   `STRING_TO_WORD` and `STRING_TO_BYTE` compare the upper-cased text, so they are case-insensitive
+   (`true` is `BOOL`, `t#1s` and `time#1s` are `TIME`, `0x1F` is `DWORD`, `string_to_dword(x)` is
+   `DWORD`, `string_to_word(x)` is `WORD`, `string_to_byte(x)` is `BYTE`). The other rules (`.`, `[`,
+   quotes, digits) have no letters.
+
+E3. **`infer_type("DWORD#16#00000001")` is `INT`**: it starts with neither `16#` nor `0X`, has no `.`,
+   no `[`, no quote, and is not all digits, so the last rule applies. Typed literals (`DWORD#..`,
+   `WORD#..`, `INT#..`) are not recognized. `infer_type` is used only for outputs without a declared
+   type, and every recorded fixture declares its outputs. **quirk (kept, copy-first)**.
+
+E4. **A declared type with a length or range on the input path.** For an input, `format_iec_literal`
+   gets the declared type text as it is (`"STRING(80)"`, `"ARRAY [0..99] OF INT"`); only the output
+   path cuts the type at `(` (see `generate_test_method_st`). So for `STRING(80)`: the type is not
+   `STRING`/`WSTRING`, rule 1 applies and rule 4 does not. `'abc'` stays `'abc'`, `"abc"` stays
+   `"abc"` (double quotes are not turned into single ones), `abc` stays `abc` (not wrapped), and
+   `'5'` becomes `5` (an integer inside quotes is unwrapped). The same value for an output of the
+   same variable is formatted with `STRING`. **quirk (kept, copy-first)**: an input `STRING(n)`
+   with a numeric or double-quoted value gives an assignment that is not a string literal.
+
+E5. **Hex inside strings.** Rule 2 runs on the whole text whatever the target type and quotes, and
+   the pattern has no word boundary: `format_iec_literal("'0x10'", "STRING")` is `'16#10'`, with
+   no type it is also `'16#10'`, and `100x1F` becomes `1016#1F`. **quirk (kept, copy-first)**: the
+   content of a string value is changed.
+
+E6. **Order: quotes first, then hex.** Rule 1 decides on the text before rule 2 rewrites hex, and
+   `0x1F` contains no `#` and is not an integer. So `format_iec_literal('"0x1F"', "DWORD")` is
+   `"16#1F"` (quotes kept), and `"'0x1F'"` gives `'16#1F'`. **quirk (kept, copy-first)**.
+
+E7. **Exact text of the empty cases.**
+   - `generate_test_method_st("X", {}, ...)` (no states):
+     `METHOD X\nVAR_INPUT\nEND_VAR\n\nCoUnit.TEST('X');\n\nsut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);\n\nCoUnit.TEST_FINISHED();\n\nEND_METHOD\n`.
+   - The state block, written as code: `"// Arrange: Inputs\n"`, then each input line ending in `\n`,
+     then `"\n// Act\nsut(<args>);\n\n// Assert: Outputs\n"`, then each assertion ending in `\n`. With
+     no inputs and no outputs it is `// Arrange: Inputs\n\n// Act\nsut();\n\n// Assert: Outputs\n`.
+     For a multi-state test the block is preceded by `\n// --- Cycle <i> (<state>) ---\n`; a single
+     state has no such line, so `// Arrange: Inputs` follows the `FB_Init` line directly. After the
+     last block comes `\nCoUnit.TEST_FINISHED();\n\nEND_METHOD\n`.
+   - `generate_test_method_st("X", {"state1": {"i": [], "o": []}}, {}, set())`:
+     `...FB_Init(...);\n\n// --- Cycle 0 (state1) ---\n// Arrange: Inputs\n\n// Act\nsut();\n\n// Assert: Outputs\n\nCoUnit.TEST_FINISHED();\n\nEND_METHOD\n`.
+   - `suite_fb_st("S", "T", {}, {}, set())`:
+     `FUNCTION_BLOCK S EXTENDS CoUnit.FB_TestSuite\nVAR_INPUT\n\tsut: T;\nEND_VAR\nVAR_OUTPUT\nEND_VAR\nVAR\nEND_VAR\n\n\nEND_FUNCTION_BLOCK\n`
+     (`VAR` directly followed by `END_VAR`; two empty lines before `END_FUNCTION_BLOCK`).
+
+E8. **Order of the declarations of one state in `suite_fb_st`**: first the inputs in input order (an
+   in-out input and an array input each give their declaration where they occur, interleaved), then
+   the in-out variables this state does not set, in sorted order of the upper-case names. Example:
+   inputs `b=[1]`, `A=5`, `c=[2]` with in-out `{"A","Z","M"}`, `var_types={"A":"INT","Z":"BOOL"}`,
+   test `T1`, state `state1` give `b_T1_state1 : ARRAY [0..99] OF INT := [1];`,
+   `A_T1_state1 : INT := 5;`, `c_T1_state1 : ARRAY [0..99] OF INT := [2];`, `M_T1_state1 : INT;`,
+   `Z_T1_state1 : BOOL;`. Duplicates are removed only when the whole line is identical; the same
+   variable set twice in one state with different values gives two declarations of the same name.
+
+E9. **In-out and array at once: in-out wins**, in both functions (it is checked first). The method
+   passes `<var> := <v>` in the `sut(...)` call and assigns nothing; the suite declares
+   `<v> : <declared type, or INT> := <literal>;` (the default is `INT`, not
+   `ARRAY [0..99] OF INT`, when there is no declared type). **quirk (kept, copy-first)** for the
+   `INT` default with an array literal (`a_T1_s1 : INT := [1,2];`).
+
+E10. **"Starts with `[`" looks at the formatted literal**, that is after stripping, rule 1 and rule 2:
+   `' [1,2]'` (quoted, no type) is unwrapped to `[1,2]` and is an array input; `'[1,2]'` for a
+   `STRING` target is not unwrapped and is assigned as the string `'[1,2]'`.
+
+E11. **A lone quote.** One `'` or `"` counts as "wrapped" (it starts and ends with the quote). With
+   no type or a non-string type, the inside is empty and matches no unwrapping condition, so `'`
+   stays `'` (except for an `ARRAY...` target, where it becomes the empty text). For `STRING`, `'`
+   stays `'` and `"` becomes `''`. `infer_type("'")` is `STRING`. **quirk (kept, copy-first)**:
+   a lone `'` is written as an unterminated ST string.
+
 ## Error cases
 
 None are raised on purpose. Inputs outside the described forms get the nearest rule above (an
