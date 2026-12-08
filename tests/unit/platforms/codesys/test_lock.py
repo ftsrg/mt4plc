@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from typing import IO, TYPE_CHECKING
 
 import pytest
@@ -124,15 +125,97 @@ def test_lock_gives_up_after_the_wait_with_a_tool_failure(tmp_path: Path) -> Non
     assert os_lock.unlocked == 0
 
 
+def _holder_record(tmp_path: Path, pid: int) -> None:
+    directory = tmp_path / "mt4plc"
+    directory.mkdir(exist_ok=True)
+    (directory / "codesys.lock.json").write_text(
+        json.dumps({"pid": pid, "label": "phase 4 run"}), encoding="utf-8"
+    )
+
+
 def test_lock_held_by_the_developer_tool_is_not_taken_again(tmp_path: Path) -> None:
+    # The developer tool (pid 1234) holds the lock and started this process.
+    _holder_record(tmp_path, 1234)
     os_lock = _FakeOsLock(busy_polls=1000)
     environ = {"LOCALAPPDATA": str(tmp_path), HELD_VARIABLE: "1234"}
     with codesys_lock(
         "check", wait_s=0, environ=environ, try_lock=os_lock.try_lock, unlock=os_lock.unlock
     ):
         pass
-    assert os_lock.attempts == 0
-    assert not (tmp_path / "mt4plc").exists()
+    assert os_lock.attempts == 1  # one look: held, and by the pid the variable names
+    assert os_lock.unlocked == 0
+    record = json.loads((tmp_path / "mt4plc" / "codesys.lock.json").read_text(encoding="utf-8"))
+    assert record["pid"] == 1234  # the holder's record is left alone
+
+
+def test_a_stale_held_variable_with_a_free_lock_takes_the_lock(tmp_path: Path) -> None:
+    # Review L6: the variable survived (a copied environment), but nobody holds the lock.
+    os_lock = _FakeOsLock()
+    info = tmp_path / "mt4plc" / "codesys.lock.json"
+    environ = {"LOCALAPPDATA": str(tmp_path), HELD_VARIABLE: "1234"}
+    with codesys_lock(
+        "check", wait_s=0, environ=environ, try_lock=os_lock.try_lock, unlock=os_lock.unlock
+    ):
+        assert json.loads(info.read_text(encoding="utf-8"))["label"] == "check"
+    assert (os_lock.attempts, os_lock.unlocked) == (1, 1)
+    assert not info.exists()
+
+
+def test_a_held_variable_naming_another_pid_waits_for_the_real_holder(tmp_path: Path) -> None:
+    # Review L6: the lock is held by pid 42, not by the pid 1234 the variable names.
+    _holder_record(tmp_path, 42)
+    os_lock = _FakeOsLock(busy_polls=2)
+    clock = _Clock()
+    told: list[str] = []
+    environ = {"LOCALAPPDATA": str(tmp_path), HELD_VARIABLE: "1234"}
+    with codesys_lock(
+        "run",
+        wait_s=60,
+        environ=environ,
+        on_wait=told.append,
+        try_lock=os_lock.try_lock,
+        unlock=os_lock.unlock,
+        sleep=clock.sleep,
+        monotonic=clock.monotonic,
+    ):
+        pass
+    assert told == ["waiting for the CODESYS lock (held by pid 42: phase 4 run)"]
+    assert (os_lock.attempts, os_lock.unlocked) == (3, 1)
+
+
+@pytest.mark.parametrize("record", ["{not json", "[1234]", '{"label": "no pid"}'])
+def test_a_held_variable_without_a_matching_record_is_not_trusted(
+    tmp_path: Path, record: str
+) -> None:
+    directory = tmp_path / "mt4plc"
+    directory.mkdir()
+    (directory / "codesys.lock.json").write_text(record, encoding="utf-8")
+    os_lock = _FakeOsLock(busy_polls=1000)
+    clock = _Clock()
+    environ = {"LOCALAPPDATA": str(tmp_path), HELD_VARIABLE: "1234"}
+    with (
+        pytest.raises(ToolFailure, match=r"CODESYS is busy \(held by "),
+        codesys_lock(
+            "run",
+            wait_s=1,
+            environ=environ,
+            try_lock=os_lock.try_lock,
+            unlock=os_lock.unlock,
+            sleep=clock.sleep,
+            monotonic=clock.monotonic,
+        ),
+    ):
+        pass  # pragma: no cover - the lock is never acquired
+
+
+def test_real_os_lock_held_for_this_pid_is_not_taken_again(tmp_path: Path) -> None:
+    # As under tools/codesys_lock.py: the holder's pid is in the variable and in the record.
+    environ = {"LOCALAPPDATA": str(tmp_path)}
+    with codesys_lock("holder", wait_s=0, environ=environ):
+        inner = {**environ, HELD_VARIABLE: str(os.getpid())}
+        with codesys_lock("child", wait_s=0, environ=inner):
+            record = (tmp_path / "mt4plc" / "codesys.lock.json").read_text(encoding="utf-8")
+            assert json.loads(record)["label"] == "holder"
 
 
 def test_holder_with_an_unreadable_record_is_another_process(tmp_path: Path) -> None:
