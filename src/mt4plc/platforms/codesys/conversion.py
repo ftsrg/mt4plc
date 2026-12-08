@@ -1,7 +1,10 @@
 """CODESYS 4 source conversion contracts for CODESYS 3.5 materialization.
 
 Copied (plan §9.0, copy-first) from the old tool, ``adapters/codesys4_conversion.py`` at the commit
-pinned in ``docs/reference-pins.md``. Changes: imports.
+pinned in ``docs/reference-pins.md``. Changes: imports; fix (phase 4 clean-room finding):
+``VAR_IN_OUT`` (a section keyword with two ``_`` parts) ends the declaration like every other
+``VAR`` section; the old pattern ``VAR(_X)?\\b`` missed it, so a trailing ``VAR_IN_OUT`` section
+went into the implementation.
 """
 
 from __future__ import annotations
@@ -181,7 +184,7 @@ def _find_terminator(contents: str, kind: str, start: int) -> re.Match[str] | No
 def _declaration_end(body_source: str) -> int:
     var_blocks = list(
         re.finditer(
-            r"(?ims)^\s*(?:VAR(?:_[A-Z]+)?|VAR_CONFIG)\b.*?^\s*END_VAR\b",
+            r"(?ims)^\s*(?:VAR(?:_[A-Z]+)*|VAR_CONFIG)\b.*?^\s*END_VAR\b",
             body_source,
         )
     )
