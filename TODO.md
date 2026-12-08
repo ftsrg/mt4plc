@@ -104,6 +104,15 @@ Phase 3:
 - [ ] **For phase 5**: PLCverif's counterexample CSV names the FB `sut` (`sut.x0`), not the target FB;
       a `TestPlan` has one FB name and the renderer checks it against `target.fb`, so phase 5 must
       write the target's name when it builds the plan.
+- [ ] **Mutation gate scope: top-level modules** (triager, phase 3). `nox -s mutate` runs mutmut on
+      `mt4plc.<package>.*` for the §6.3 packages only, so the modules directly in `src/mt4plc/`
+      (`textfile.py`, which now holds the long-path code of the rendered store; `errors.py`) are never
+      mutated (`sysinfo.py` is excluded on purpose). Phase 3's triager ran `mutmut run
+      "mt4plc.textfile.*"` by hand: 14 of 14 killed. Options: (a) add a `core` entry to
+      `MUTATED_PACKAGES` that maps to the top-level modules; (b) move `textfile.py` into a package
+      (e.g. `app/` or a new `io/`); (c) keep it out and mutate it by hand when it changes.
+      Recommendation: (a). It widens the gate, it does not loosen it, but it is a gate change, so
+      it waits for the author.
 
 Phase 4:
 - [ ] **ACTIONs and other `^` objects** (author, 2026-12-07): read and mutate ACTIONs and the other
