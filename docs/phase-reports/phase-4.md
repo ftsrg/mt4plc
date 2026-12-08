@@ -301,7 +301,31 @@ test. Expected values come from the contracts, the recorded outputs (`SOURCE.md`
 
 ## Gates
 
-`uv run nox -s tests` (final run, exit 1): **fails on coverage only** (84.91 % < 90 %); 884
+**After the clean-room findings** (HEAD after the report commit, 2026-12-08): `uv run nox -s
+tests` exit 1; coverage 98.31 % (gate 90 % reached), import-linter and the pragma check pass,
+4 snapshots pass; `1599 passed, 2 skipped, 1 deselected, 1 xfailed, 10 failed`. The 10 failures
+are all in `tests/pending_findings/` and are the findings decided (c) / (a), whose contracts now
+describe the kept behaviour; the testers align and move them:
+
+```text
+FAILED tests/pending_findings/test_layout_findings.py::test_device_value_of_the_wrong_type_is_an_error[name-int]
+FAILED tests/pending_findings/test_layout_findings.py::test_device_value_of_the_wrong_type_is_an_error[name-null]
+FAILED tests/pending_findings/test_layout_findings.py::test_device_value_of_the_wrong_type_is_an_error[type-str]
+FAILED tests/pending_findings/test_layout_findings.py::test_device_value_of_the_wrong_type_is_an_error[type-float]
+FAILED tests/pending_findings/test_layout_findings.py::test_device_value_of_the_wrong_type_is_an_error[id-int]
+FAILED tests/pending_findings/test_layout_findings.py::test_device_value_of_the_wrong_type_is_an_error[version-int]
+FAILED tests/pending_findings/test_layout_findings.py::test_watchdog_enable_of_the_wrong_type_is_an_error
+FAILED tests/pending_findings/test_layout_findings.py::test_task_group_without_a_tasks_object_is_an_error
+FAILED tests/pending_findings/test_plcservice_findings.py::test_stop_and_start_commands_that_cannot_run_do_not_raise[exc0]
+FAILED tests/pending_findings/test_plcservice_findings.py::test_stop_and_start_commands_that_cannot_run_do_not_raise[exc1]
+= 10 failed, 1599 passed, 2 skipped, 1 deselected, 1 xfailed in 197.23s (0:03:17) =
+Required test coverage of 90% reached. Total coverage: 98.31%
+```
+
+The other 11 findings tests pass after the fixes. The pre-commit unit hook (`pytest tests/unit`)
+passed on every fix commit.
+
+**Before the clean-room suites** — `uv run nox -s tests` (final run, exit 1): **fails on coverage only** (84.91 % < 90 %); 884
 passed, 1 skipped, 1 xfailed; import-linter and the pragma check pass. The missing coverage is in
 the copied modules (`scriptengine` 11 %, `results` 16 %, `plcservice` 16 %, `c4cli` 24 %,
 `conversion` 25 %, `materializer` 31 %, `layout` 75 %, `harness` 84 %), whose tests the clean-room
