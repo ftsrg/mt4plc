@@ -107,6 +107,10 @@ The runs were made one at a time, never in parallel, with NuSMV timeout 60 s, us
 | 1 | R1 (probe, 2 mutants) | 2 | 16.4 s | 2 counterexample | 1 case, 12 rows |
 | 2 | R1 `G4LTL_Example4` | 81 | 388.8 s | 16 equivalent, 65 counterexample | 17 cases, 168 rows (written with `--emit-plan`) |
 | 3 | R3 `FT_AVG` | 23 | 80.0 s | 23 parse_error | none |
+| 4 | R1 mutant `0189c018` (the reviewer's, relative source paths) | 1 | 13.9 s | 1 counterexample (exit 0, `violated`) | none |
+
+Run 4 was made by the phase 5 reviewer, not by the builder. It confirms that PLCverif accepts job
+paths relative to the working directory.
 
 ### Comparison with the campaign (per mutant, matched by POU, line, column, original and replacement)
 
@@ -511,3 +515,113 @@ gate passed
   - `Selection.matches_status`, a new public method in shared `app/selection.py`;
   - the `Resolver` note in `sources.py`: the declared name equals the asked identifier except
     for case. `_reachable` now relies on it.
+
+## Review fixes
+
+A read-only review of 35a6576 found four problems, all in code that was not copied. The builder
+fixed them and wrote the tests (§6.0, expected values worked out by hand). The four copied
+modules and the clean-room tester's test files are unchanged.
+
+1. **HIGH: a target spelled in another case lost every result** (`app/verify.py` `_plans`,
+   `plan_of`, `_plan_record`). A result names its target as the project spells it
+   (`FB_Conveyor`), and the config may spell it differently (`fb_conveyor`). With `--emit-plan`
+   this raised `KeyError` after every job had run, saved no analysis, and exited 4. Without
+   `--emit-plan`, the counterexamples were dropped silently.
+   - **Fix:** plans are grouped and keyed by the upper-case FB name. The written plan keeps the
+     config spelling in its file name.
+   - **Test:** `test_a_target_spelt_in_another_case_keeps_its_plan`. It uses the two-target sample
+     with `fb = "fb_conveyor"` and `--emit-plan`. It expects 1 plan with 1 case and 12 rows, the
+     path `.mt4plc/plans/fb_conveyor_plcverif_<short>.csv`, 12 analyses saved, and the 7
+     counterexamples linked to the plan.
+2. **MEDIUM: a false `equivalent` for a mutant PLCverif never saw.** The setup was a POU that
+   the chosen target does not reach, for example a helper shared by A (listed first) and B that
+   only B calls. The comparison was then the target against an unchanged copy of itself,
+   PLCverif proved it `satisfied`, and that overrode a CoUnit kill.
+   - **Fixes:**
+     - `comparison_set` raises `SourceSetError` ("`<POU>` is not reached from the body of
+       `<FB>`: PLCverif cannot judge mutant `<id>` on `<FB>`") whenever the mutated POU is not
+       reachable. The mutant gets `source_generation_error` and never a verdict.
+     - A new `reaches()` function supports the owner choice.
+     - `_owner` picks the target whose FB is the POU, else the first owner whose FB reaches the
+       POU, else the first owner (which is then refused).
+     - Judging a shared helper on a single owner stays **provisional**, because it is the most
+       reversible option. The TODO item now records the consequence and the options.
+   - **Tests:**
+     - `test_sources.py::test_a_mutant_in_a_pou_the_target_does_not_reach_is_refused` (this
+       replaces the test that asserted the old behaviour), and `test_reaches`.
+     - `test_verify.py::test_a_shared_helper_is_judged_on_an_owner_that_calls_it`: FB_Conveyor
+       no longer calls Fn_Scale, so its mutants are judged on FB_Pump.
+     - `test_verify.py::test_a_helper_no_owner_reaches_gets_no_verdict`: a single target,
+       Fn_Scale is not called, so the result is `source_generation_error`, the status stays
+       `never-run`, and no job is run.
+3. **LOW: the dotenv parser misread two forms** (`config/env.py`).
+   - **Fixes:**
+     - A quoted value followed by `# comment` now loses its quotes and the comment. The parser
+       takes the shortest quoted part that leaves only blanks or a comment after it.
+     - A leading UTF-8 BOM is ignored.
+     - No escape is decoded, unlike python-dotenv: a backslash in double quotes stays as
+       written, which keeps Windows paths intact. This difference is documented in the module.
+   - **Tests:** six new `parse_dotenv` cases, and
+     `test_lookup_reads_a_file_with_a_byte_order_mark` (BOM, CRLF, quoted value, comment).
+   - **Merge note:** phase 4 has its own `config/env.py`. The TODO item lists what this one
+     handles.
+4. **LOW: an error mid-run discarded the finished analyses.**
+   - **Fixes:**
+     - `Project.declarations()` is read once, before the first job. An unreadable declaration
+       (`ConfigError`) therefore stops the command before any result exists.
+     - A PLCverif that is missing or does not start (a non-timeout `PlcverifCliError`) stops the
+       loop. The analyses already finished are saved, together with `summary.json`. The command
+       then raises `ToolFailure` (exit 4): "PLCverif failed on mutant `<id>`: ...; the `<n>`
+       mutants analysed before it are saved as `v<NNNN>`". If it fails on the first mutant, the
+       message ends "nothing was analysed" and no empty analysis is recorded.
+   - **Tests:**
+     - `test_a_tool_failure_mid_run_keeps_the_finished_analyses`: fails on the 3rd job, leaving
+       2 saved results and the exact message.
+     - `test_a_tool_failure_on_the_first_mutant_saves_nothing`.
+     - `test_declarations_are_read_before_any_job`.
+
+**Also done:**
+- **Contract test:** `tests/contract/test_platform_contract.py` now covers
+  `Project.declarations()` on every platform.
+  - On a project with a data type (fake: a `types.st` holding `TYPE T_Buffer`; codesys: R3's
+    `oscat_delay_buf` alias), the declarations are those types, never a POU, and the same each
+    time.
+  - On the fake sample and R6, which have no data types, the result is `()`.
+- **Staleness is not changed.** An analysis still records only the mutated POU's hash. Recording
+  a hash of the whole source set needs a new session field and a `derive` that recomputes it, so
+  it is not a small change. The TODO item now also covers target-FB mutants, which do not go
+  stale when a called helper or a used TYPE changes.
+- **Run log:** the reviewer's PLCverif run (run 4) is added.
+
+**Commits:**
+- e6924fd plcverif/sources
+- ce5ddea app/verify
+- 6f6bd20 config/env
+- d2b042d contract test
+- ea544d0 TODO
+- this report
+
+One pre-commit run of the unit-test hook failed once on a Hypothesis deadline in the tester's
+`test_harness.py::test_harness_structure_invariant`: 400 ms against a 200 ms deadline, under load
+from phase 3's WSL mutation run. The retry passed and nothing was skipped. The test is the
+tester's, and I did not change it.
+
+**Not rerun after these fixes:** `nox -s gates` and `nox -s mutate`, as asked (phase 3 was using
+WSL). The mutation scores in "Final gates" are from before the fixes. The new code in
+`app/verify.py`, `plcverif/sources.py` and `config/env.py` needs a mutation rerun.
+
+`uv run nox -s tests` after the fixes (exit 0):
+
+```
+=========== 1419 passed, 1 skipped, 2 xfailed in 119.93s (0:01:59) ============
+branch coverage per package (gate 95 %)
+ok    config     100.00 %
+ok    model      100.00 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.92 %
+ok    report     100.00 %
+ok    plcverif   100.00 %
+gate passed
+```
