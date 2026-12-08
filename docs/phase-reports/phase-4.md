@@ -1,0 +1,308 @@
+# Phase 4: the CODESYS runner (`check` first)
+
+Branch `phase-4-runner` (from `main` b962654). Plan §5 row 4, with §3.1, §3.3, §3.3a, §3.3b, §4,
+§6.0 and §9.0. The tool-facing code is copied from the pinned old tool and campaign (§9.0); the
+new glue (`runner`, `outcomes`, `tools`, `lock`, `backend`, `config/env`) has its own tests (§6.0).
+The copied modules have contracts in `docs/contracts/` for the clean-room tester and no tests of
+mine.
+
+The acceptance batch (several projects) was **not** run: it is handed back to the orchestrator
+(commands under "Acceptance batch"). Only single runs were made: R6 (`check`, one full `run`) and
+R5 (`check`, one `run --mutant`).
+
+## What was built
+
+1. **`CodesysRunner`** (`platforms/codesys/runner.py`) replaces the phase 1 stub.
+   - `check(project, target, *, baseline=True)`: per source state (memoized by the source hash),
+     copy the project to a short work folder, `c4-cli library restore`, `c4-cli bootapp compile`,
+     materialize and build the 3.5 project (object inventory). Then, with `baseline`, per target:
+     the target's harness with no mutants, gate, materialize, restart the virtual PLC, run,
+     evaluate. A failed baseline is `BaselineFailed` with the failing tests (exit 3). The check
+     record carries the code generator version and the inventory.
+   - `prepare(run)`: one harness for every target of the selection (one `MUT_RUNNER`, §3.3a),
+     rendered tests written into the harness copy, then the **gate loop**: compile with c4-cli,
+     map each diagnostic to its mutant (`outcomes.gate_errors`), drop those mutants as
+     `compile_error`, regenerate, at most `GATE_ATTEMPTS = 5` times. A diagnostic that maps to no
+     mutant is a `ToolFailure` (exit 4). Then materialize.
+   - `execute(prepared)`: restart the virtual PLC (§3.3b), run the job, fail on a runtime fault
+     (`RUNTIME ERROR` in the messages), evaluate the xUnit report per target and mutant, copy the
+     logs and the report into the run's work folder.
+   - The real tool steps are in `backend.py` (`ToolBackend`, a subprocess wrapper, not mutated:
+     §6.3); the runner's decisions are tested with a fake backend.
+   - Every CODESYS stage holds the machine lock (`lock.py`, the same lock file as
+     `tools/codesys_lock.py`); a command started by `tools/codesys_lock.py run` sees
+     `MT4PLC_CODESYS_LOCK_HELD` and does not take it again.
+2. **`outcomes.py`** (new): xUnit verdicts per target and mutant (kill = a failing test of any
+   evaluating suite; killing tests named `<TestFB>.<testcase>`), c4-cli diagnostics with the
+   80-column wrapping undone, `gate_errors`, the code generator line, the inventory.
+3. **`tools.py`** and **`config/env.py`** (new): tool paths and the PLC login from the environment
+   and dotenv files (§3.1); secrets are redacted from logs, messages and session files, and reach
+   the Script Engine job only through the CODESYS child process's environment.
+4. **Copied modules** (below), with the approved changes: METHODs and PROPERTYs carried and mutated
+   in the harness, the multi-target `MUT_RUNNER`, kill only the process tree mt4plc started,
+   `\\?\` long paths and short work roots.
+5. **Recorded fixtures** `tests/fixtures/codesys_outputs/` (scrubbed by `tools/scrub_recorded.py`,
+   which keeps the line lengths), with `SOURCE.md`.
+
+## Copied files (§9.0)
+
+Old tool: `89cd9615bd03d8f68a01dd395bf5f2516e4be6e4`; campaign:
+`1549d9883f1b672dcda50ec08de90fb1a4de16c1` (`docs/reference-pins.md`). Each module's docstring lists
+its changes.
+
+| mt4plc file | Source at the pin | Changes beyond imports / names / typing | Contract |
+|---|---|---|---|
+| `platforms/codesys/layout.py` | old `adapters/codesys4_project.py` | none | `codesys-layout.md` |
+| `platforms/codesys/c4cli.py` | old `adapters/codesys4_cli.py` | mutant ids are mt4plc's (`m_` + 8 hex) | `codesys-c4cli.md` |
+| `platforms/codesys/conversion.py` | old `adapters/codesys4_conversion.py` | none | `codesys-conversion.md` |
+| `platforms/codesys/results.py` | old `adapters/result_parser.py` | local outcome enum; suites per target `fbTestSuiteReal_T<k>` / `fbTestSuiteMutant_<id>_T<k>` (multi-target); baseline per target, `check_baseline=False` | `codesys-results.md` |
+| `platforms/codesys/plcservice.py` | campaign `src/mutation/plcmutation_adapter.py` (`get_codesys_service_status`, `restart_codesys_control_service`) | settings from the config layer, **no hardcoded defaults copied (credentials included)**; `print` -> `on_log`; the kill-every-CODESYS cleanup is not called (approved) | `codesys-plcservice.md` |
+| `platforms/codesys/scriptengine.py` | old `adapters/script_builder.py` (3 builders) and `adapters/codesys_adapter.py` (`_run_script`, `validate_project_build`, `run_campaign_in_project`) | login through the child environment, redaction; kill only the started process tree (approved); `on_log`; no gateway/device defaults; inventory path; no baseline check inside | `codesys-scriptengine.md` |
+| `platforms/codesys/templates/{materialize_project,validate_build,run_campaign}_script.py.tmpl` | old `adapters/templates/` | device by recursive `get_children` + `is_device`, `projects.open(path, None, True)` (phase 0 smoke notes); credentials from the environment; inventory written by the build job | `codesys-scriptengine.md` |
+| `platforms/codesys/materializer.py` | old `adapters/codesys4_materializer.py` | `inventory_path` passed to the build validation | `codesys-materializer.md` |
+| `platforms/codesys/harness.py` | old `adapters/codesys4_mutation.py` (harness part) and `core/manager.py` (`_schedule_native_runner`) | multi-target `MUT_RUNNER` (`write_runner`); METHODs/PROPERTYs carried and mutated (approved); helper copies `<helper>_HMut_<id>` | `codesys-harness.md` |
+
+`harness.py` was committed once, as the copy with its approved changes (1eb7791; the helper
+rename followed in 924cd3b); the other copies were committed as copied plus imports/typing, with
+their listed changes in the same commit. A diff against the pin shows each change.
+
+Not copied: the old XML / legacy `.project` flow (import/export, per-object update scripts and
+their templates), `create_mutant_project` and the other dead parts of `codesys4_mutation`.
+
+## Changes beyond §9.0, with reasons
+
+1. **Multi-target `MUT_RUNNER`** (approved, §3.3a): one PLC run evaluates every target of a
+   selection. Suites are numbered per target; a shared mutant has one copy per target.
+2. **METHODs and PROPERTYs** (approved 2026-12-07): carried on the interface (`.meth` / `.prop`
+   declarations), the wrapper (forwarding to `fbReal`) and the mutant copies; a mutant in a METHOD
+   or PROPERTY file mutates that file of its copy. Checked by c4-cli on R6 (both targets, a METHOD
+   and a PROPERTY mutant) and by the real `check` and `run` on R6 (`Test_OpenMethod` passes).
+3. **Kill only the CODESYS process tree mt4plc started** (approved): `taskkill /T /PID` of the
+   started process; the campaign's `taskkill /F /IM CODESYS.exe` is not used.
+4. **Helper copies `<helper>_HMut_<id>`** (provisional, TODO): avoids two objects
+   `<FB>_Mut_<id>` when a target FB is also another target's helper.
+5. **Credentials** (plan §3.1): the Script Engine job reads the PLC login from its own
+   environment; nothing is written to the script text or a file, and every message is redacted.
+6. **The gate uses the new `outcomes.gate_errors`**, not the copied
+   `c4cli.classify_mutant_build_errors`: the copied classifier starts a diagnostic only at a line
+   containing `error`, `expected`, `not defined`, ...; type errors such as
+   `Cannot convert type 'UDINT' to type 'TIME'` contain none, so on R4's recorded gate it mapped
+   nothing (that is why the old tool gave up on R4's sibling pairs). The copied function is kept
+   unchanged and unused (TODO).
+7. **Long paths**: every CODESYS work folder is under `%LOCALAPPDATA%\mt4plc\w\<11 characters>`,
+   and file operations on the project copies use the copied `to_extended_path` (`\\?\`).
+
+## Interfaces changed
+
+- `mt4plc.platforms.codesys.CodesysRunner` is now `runner.CodesysRunner(backend=None, *,
+  environ=None, lock=None, clock=time.monotonic)`; the `Runner` protocol is unchanged.
+- New: `mt4plc.config.env` (`load_env(start, environ) -> Env`, `redact`), used by the codesys
+  platform only.
+- `mt4plc check` on a CODESYS project without the tools configured now exits 2 (`ConfigError`
+  naming the missing variable, e.g. `MT4PLC_C4CLI`) instead of 4 (not implemented).
+- `tools/codesys_lock.py run` sets `MT4PLC_CODESYS_LOCK_HELD` for its command.
+- New fixtures folder `tests/fixtures/codesys_outputs/` and `tools/scrub_recorded.py`.
+- `pyproject.toml`: `[tool.mutmut] do_not_mutate` gains `platforms/codesys/backend.py` and
+  `plcservice.py` (subprocess wrappers, plan §6.3 "not mutated"); copied modules are linted but not
+  reformatted (so they diff against the pin).
+- `docs/mutation-exclusions.md`: row 12 removed (its stub is gone; the mutant is killed now).
+
+## CODESYS runs
+
+All single runs, one at a time, under `tools/codesys_lock.py`. Dates are 2026-12-07/08.
+
+| # | Project | What | Duration | Result |
+|---|---|---|---|---|
+| 1 | R6 copy (`C:\m4\exp1`) | `c4-cli library restore` | 21.6 s | exit 0 |
+| 2 | R6 copy (`exp1`) | c4-cli compile, probe of GVL/ACTION/interface suffixes | 23.0 s | exit 1 (expected: probe objects rejected) |
+| 3 | R6 copy (`exp2`) | c4-cli compile, second suffix probe | 20.9 s | exit 1 (expected) |
+| 4 | R6 copy (`exp3`) | c4-cli compile, third probe | 20.8 s | exit 1, probe script bug (invalid) |
+| 5 | R6 copy (`exp3`) | same, rerun | 20.9 s | exit 1, same bug (invalid) |
+| 6 | R6 copy (`exp3`) | same, fixed | 22.3 s | exit 1 (valid probe result, recorded as `c4cli_r6_probe_errors.log`) |
+| 7 | R6 copy (`exp3`) | same, output head captured | about 22 s | exit 1 |
+| 8 | R6 harness copy (`C:\m4\h1`) | c4-cli compile of the generated two-target harness (METHOD + PROPERTY mutants) | 26.5 s | exit 0 (`c4cli_r6_harness_ok.log`) |
+| 9 | R6 | `mt4plc check` (restore, compile, materialize, build, baseline per target) | 810.6 s (FB_Valve 530.3 s, FB_Pump 279.5 s) | exit 0: baseline passed, 26 objects |
+| 10 | none | `mt4plc run --help` under the lock (the guard counts any `run`) | 0.6 s | exit 0 |
+| 11 | R6 | `mt4plc run`, all 29 mutants | 454.2 s (prepare 305.9 s, execute 147.6 s) | exit 0: 22 dead, 6 live, 1 compile_error, equal to `expected.toml` |
+| 12 | R5 | `mt4plc check` | 479.8 s | exit 0: baseline passed, 28 objects |
+| 13 | R5 | `mt4plc run --mutant m_f8e678e9` (an excluded "hang" mutant) | 294.1 s (prepare 176.8 s, execute 116.6 s) | exit 4: runtime fault (PLC exception state) |
+
+**R6 baseline** (TODO item): `TS_Valve` 4/4 and `TS_Pump` 3/3 pass on the virtual PLC.
+
+**R6 run** (row 11): the gate's first c4-cli compile found B9 (`m_ed131edd`, `Ramp + T#50MS` ->
+`*`: three TIME/UDINT conversion errors in its copy's `Call.meth.st`), dropped it as
+`compile_error`, and the second compile was clean. One PLC run evaluated both targets (38 suites,
+139 test cases, 49 failures). Every mutant's status, evaluating suites and killing tests equal
+R6's hand-worked `expected.toml` (the 8 shared `Fn_Clamp` mutants are evaluated by both suites).
+Stage times: copy 10.1 s, gate 59.3 s (two c4-cli compiles), build 236.5 s (conversion,
+materialize, 3.5 build), restart 8.8 s, PLC run and upload 138.7 s. The report, the gate log and
+both baseline reports are recorded fixtures with tests (`test_recorded_r6_run.py`,
+`test_outcomes.py`).
+
+**R5 runtime fault** (row 13): the mutant did not hang; the application went into the exception
+state (`OperatingState` 4129) within the job's 60 s and wrote no report. The run failed with
+"the PLC stopped on a runtime fault (Value cannot be null.)": the message is the report upload's
+error, because the job's per-second exception check did not fire (TODO). Recorded as
+`codesys_messages_r5_runtime_fault.log`, with a runner test.
+
+## Acceptance batch (handed back, not run)
+
+Approved in the author's checkpoint 2 answers (`TODO.md` on `main`, Decided 2026-12-07); I stopped
+before it, as the brief allowed, and hand the commands back. From the worktree root, one at a time.
+`init` and `mutants generate` need no CODESYS. R5's and R6's fixture folders hold git-ignored
+`.mt4plc/` sessions from my single runs; delete them first for a clean batch
+(`rm -r tests/fixtures/reference/R6_handmade/.mt4plc tests/fixtures/reference/R5_dec_to_hex/.mt4plc`).
+
+```sh
+L='python tools/codesys_lock.py run --wait 3600 --label'
+for P in R1_g4ltl_ex4 R3_ft_avg R4_gen_sin R6_handmade; do
+  C=tests/fixtures/reference/$P/mt4plc.toml
+  uv run mt4plc init --config $C
+  $L "phase4 acceptance check $P" -- uv run mt4plc check --config $C
+  uv run mt4plc mutants generate --config $C
+  $L "phase4 acceptance run $P" -- uv run mt4plc run --config $C   # R4: the compile-error classification
+done
+C=tests/fixtures/reference/R6_handmade/mt4plc.toml
+$L "phase4 acceptance R6 single target" -- uv run mt4plc run --config $C --target FB_Valve
+$L "phase4 acceptance R6 single mutant" -- uv run mt4plc run --config $C --mutant m_1eaae463   # M1, in METHOD Open
+```
+
+Expected: R6 as in row 11 (`--target FB_Valve`: 25 mutants, 1 compile_error; `--mutant m_1eaae463`
+dead, killed by `TS_Valve.Test_OpenMethod`); R1, R3, R4 against their `expected.toml` (campaign
+verdicts; R4's sibling pairs should now be `compile_error` through the gate instead of the old tool's
+give-up). Each `check` takes about 8 min per target and each `run` 5-8 min on this machine.
+
+## Tests written (§6.0)
+
+Only for the new code: `test_runner.py` (19, fake backend), `test_outcomes.py` (18, of which 5 on
+recorded tool output), `test_recorded_r6_run.py` (2, the recorded R6 report against
+`expected.toml`), `test_tools.py`, `test_lock.py`, `tests/unit/config/test_env.py`,
+`tests/tools/test_scrub_recorded.py`, and the changed `test_base.py`, `test_cli.py` and contract
+test. Expected values come from the contracts, the recorded outputs (`SOURCE.md`) and R6's hand-worked
+`expected.toml`. No test of a copied module was written (clean-room tester).
+
+## Open questions (added to `TODO.md`, Phase 4)
+
+- ACTIONs: no file format c4-cli accepts was found (provisional: still skipped).
+- Source-hash suffixes: `*.itf`, `*.meth`, `*.prop`, `*.struct` found; GVL not found (proposal).
+- The copied c4-cli classifier misses type errors (delete or keep).
+- Helper copies `<helper>_HMut_<id>` (provisional).
+- CoUnit `<error>` counts as a failing test (provisional).
+- A runtime fault fails the run (`ToolFailure`) (provisional).
+- `run --timeout` is not passed to the PLC job yet (fixed 60 s wait).
+- Work folders under `%LOCALAPPDATA%\mt4plc\w` are never deleted (provisional).
+- Rendered test file paths are relative to the `.fbsdev` folder (provisional, with phase 3).
+- Machine settings lookup in a linked worktree (provisional).
+- `check` runs one baseline PLC run per target (about 5 min each on R6).
+- R5's "hang" mutant gave a PLC exception, not an endless loop; one faulting mutant loses the
+  verdicts of its whole run; the fault message names the upload error.
+
+## Gates
+
+`uv run nox -s tests` (final run, exit 1): **fails on coverage only** (84.91 % < 90 %); 884
+passed, 1 skipped, 1 xfailed; import-linter and the pragma check pass. The missing coverage is in
+the copied modules (`scriptengine` 11 %, `results` 16 %, `plcservice` 16 %, `c4cli` 24 %,
+`conversion` 25 %, `materializer` 31 %, `layout` 75 %, `harness` 84 %), whose tests the clean-room
+tester writes from `docs/contracts/`. The gate was not loosened. Because pytest fails, the
+per-package step (`tools/gates.py coverage`) did not run; the pure packages are not touched by
+phase 4 except `config` (`env.py` 98 %). The new glue: `runner.py` 97 %, `outcomes.py`, `tools.py`,
+`lock.py` 100 % (`backend.py` is `no cover`: real tools only).
+
+`uv run pre-commit run --all-files`: every hook passes on the phase 4 files. ruff check / format
+fail on `.claude/hooks/guard.py` only (3 lint errors and one reformat, the same on `main`); the
+format hook rewrote that file and I restored it, since the guard hook is not mine to change.
+
+```text
+nox > Running session tests
+nox > Reusing existing virtual environment at .nox\tests.
+nox > <path> sync --frozen --group dev
+Checked 26 packages in 5ms
+nox > python tools/check_pragmas.py
+nox > lint-imports 
+=============
+Import Linter
+=============
+---------
+Contracts
+---------
+Analyzed 64 files, 162 dependencies.
+------------------------------------
+Nothing outside platforms/codesys/ imports from it KEPT
+app/ does not import cli/ KEPT
+model/ is the pure bottom layer KEPT
+Contracts: 3 kept, 0 broken.
+nox > pytest --cov=mt4plc --cov-branch --cov-report=term-missing:skip-covered '--cov-report=json:<worktree>\build\coverage.json' --cov-fail-under=90
+============================= test session starts =============================
+platform win32 -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: <worktree>
+configfile: pyproject.toml
+testpaths: tests
+plugins: hypothesis-6.170.32, cov-7.1.0, syrupy-7.0.4
+collected 887 items / 1 deselected / 886 selected
+ERROR: Coverage failure: total of 85 is less than fail-under=90
+                                                                         [100%]
+=============================== tests coverage ================================
+______________ coverage: platform win32, python 3.12.14-final-0 _______________
+Name                                           Stmts   Miss Branch BrPart  Cover   Missing
+------------------------------------------------------------------------------------------
+src\mt4plc\__main__.py                             2      2      0      0     0%   3-5
+src\mt4plc\app\reporting.py                       27      0     10      1    97%   37->35
+src\mt4plc\cli\main.py                           222      3     32      1    98%   337->339, 346-347, 359
+src\mt4plc\config\env.py                          94      2     30      0    98%   60-61
+src\mt4plc\platforms\codesys\c4cli.py             74     51     20      0    24%   53-85, 92-93, 108-172
+src\mt4plc\platforms\codesys\conversion.py        88     59     28      0    25%   57-59, 68-166, 175-178, 182-190, 194-198, 206
+src\mt4plc\platforms\codesys\harness.py          335     39    118     22    84%   92, 128-129, 131, 136, 208-209, 215->221, 230, 300, 367, 461, 555, 569, 649, 658, 676, 680, 683-686, 709, 760, 771, 783-806, 815, 822
+src\mt4plc\platforms\codesys\layout.py           216     43     82     25    75%   63->69, 116, 134, 168-181, 191, 205-209, 218-219, 239, 249-251, 265, 280, 297-298, 305, 314, 317-318, 325, 334, 337-338, 344-345, 352, 357, 361, 365, 367, 371, 384, 386, 395, 397, 412-413
+src\mt4plc\platforms\codesys\materializer.py      75     47     14      0    31%   43, 52-86, 91, 99-117, 126-138, 143-154, 166-201
+src\mt4plc\platforms\codesys\plcservice.py        59     45     28      0    16%   30, 43-57, 65-111
+src\mt4plc\platforms\codesys\results.py           78     60     32      0    16%   38-40, 70-71, 85-127, 131-139, 143, 148-168
+src\mt4plc\platforms\codesys\runner.py           247      4     50      5    97%   151, 216->218, 333, 353, 401
+src\mt4plc\platforms\codesys\scriptengine.py     211    178     80      0    11%   50, 70-71, 75-78, 101-125, 147-153, 176-202, 224-231, 258-263, 275-476, 485-518, 552-591
+src\mt4plc\sysinfo.py                             61     14     18      5    76%   18, 51, 55-61, 83-86, 106
+------------------------------------------------------------------------------------------
+TOTAL                                           4297    547   1162     59    85%
+45 files skipped due to complete coverage.
+Coverage JSON written to file <worktree>\build\coverage.json
+FAIL Required test coverage of 90% not reached. Total coverage: 84.91%
+--------------------------- snapshot report summary ---------------------------
+4 snapshots passed.
+=========================== short test summary info ===========================
+SKIPPED [1] tests\unit\app\test_runlock.py:289: an open file cannot be removed on Windows
+XFAIL tests/contract/test_platform_contract.py::test_every_plan_case_maps_to_a_rendered_test[codesys] - phase 3: the CoUnit renderer
+========== 884 passed, 1 skipped, 1 deselected, 1 xfailed in 50.85s ===========
+nox > Command pytest --cov=mt4plc --cov-branch --cov-report=term-missing:skip-covered '--cov-report=json:<worktree>\build\coverage.json' --cov-fail-under=90 failed with exit code 1
+nox > Session tests failed.
+(nox exit code 1)
+```
+
+`nox -s gates` and `nox -s mutate` were not run (brief).
+
+## Commits
+
+- ea42b3a tools/codesys_lock: tell the command that the lock is held for it
+- cf4f85c config/env: machine settings from the environment and dotenv files
+- 99d5d61 platforms/codesys/layout: copy codesys4_project (copy-first, plan 9.0)
+- 6076caa platforms/codesys/c4cli: copy codesys4_cli (copy-first, plan 9.0)
+- 6164e1a platforms/codesys/conversion: copy codesys4_conversion (copy-first, plan 9.0)
+- 1005713 platforms/codesys/results: copy result_parser (copy-first, plan 9.0)
+- 83b76ea platforms/codesys/plcservice: copy the campaign's virtual PLC restart (plan 3.3b)
+- 0c1567f platforms/codesys/scriptengine: copy the 3 Script Engine templates and their filling code
+- afe9625 platforms/codesys/materializer: copy codesys4_materializer (copy-first, plan 9.0)
+- 1eb7791 platforms/codesys/harness: copy the codesys4_mutation harness (copy-first, plan 9.0)
+- 3517007 platforms/codesys/lock: the machine-wide CODESYS lock, shared with tools/codesys_lock.py
+- 924cd3b platforms/codesys/harness: name helper mutant copies <helper>_HMut_<id>
+- 990c600 tests/fixtures/codesys_outputs: recorded c4-cli outputs, scrubbed by tools/scrub_recorded.py
+- 5173a3c platforms/codesys/tools: tool paths and PLC login from the environment and the dotenv file
+- 55cfacb platforms/codesys/outcomes: xUnit verdicts per test, c4-cli diagnostics per mutant
+- 1162b79 platforms/codesys/runner: CodesysRunner check / prepare / execute (plan 3.3, 3.3a, 3.3b)
+- 8a038cf docs/contracts: contracts of the copied CODESYS modules
+- 451aff0 docs/mutation-exclusions: remove row 12, the stub CodesysRunner is gone
+- 2fa042c tests/cli: copy R6 without its local .mt4plc session folder
+- ecc7da2 platforms/codesys/backend: move the real tool steps out of runner.py, not mutated (plan 6.3)
+- f7272c2 docs/contracts/codesys-scriptengine: name the right source files
+- 5a70fe2 tests/fixtures/codesys_outputs: R6 baseline xUnit reports of the first real check
+- 6812008 tests/platforms/codesys/outcomes: the recorded R6 baseline reports pass
+- 8c5b407 tests/platforms/codesys/outcomes: the recorded R6 gate maps B9 to its mutant
+- 0ab67d7 tests/platforms/codesys: the recorded R6 run report gives R6's hand-worked verdicts
+- a2834fb tests/platforms/codesys: R5's recorded runtime fault fails the run with its message
+- 62d0388 TODO: phase 4 findings and provisional choices
