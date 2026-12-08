@@ -2,7 +2,9 @@
 
 Copied (plan §9.0, copy-first) from the old tool, ``adapters/codesys4_cli.py`` at the commit pinned
 in ``docs/reference-pins.md``. Changes: imports; mutant ids are mt4plc's deterministic ids
-(``m_`` plus 8 hex digits, plan §3.5), found in object names ``<POU>_Mut_<id>``.
+(``m_`` plus 8 hex digits, plan §3.5), found in object names ``<POU>_Mut_<id>``. Fix (phase 4
+clean-room finding): the log is written with LF line endings (it was CRLF under Windows text
+defaults; mt4plc writes no CR, phase 1).
 """
 
 from __future__ import annotations
@@ -167,7 +169,7 @@ class Codesys4Cli:
                     stderr,
                 )
             ),
-            encoding="utf-8",
+            encoding="utf-8", newline="\n",
         )
         return Codesys4ValidationResult(
             success=success,

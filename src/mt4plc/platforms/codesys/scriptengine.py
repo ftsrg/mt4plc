@@ -28,7 +28,8 @@ Changes beyond imports and names (listed in the phase 4 report):
   (``check_baseline=False``): the runner checks the baseline per target (plan §3.3a);
 * fix (phase 4 clean-room finding): the placeholders of a template are substituted in one pass,
   so a value containing a placeholder name (for example ``__OBJECTS__`` in a POU comment) is
-  not substituted again (the old code replaced them one after another, which broke the script).
+  not substituted again (the old code replaced them one after another, which broke the script);
+* the temporary job script is written with LF line endings (phase 4 clean-room review).
 """
 
 import json
@@ -342,7 +343,7 @@ class Codesys35Adapter:
             first_lines = script_content.splitlines()[:2]
             if not any("coding" in line and "utf-8" in line for line in first_lines):
                 script_content = "# -*- coding: utf-8 -*-\n" + script_content
-            with open(script_file, "w", encoding="utf-8") as handle:
+            with open(script_file, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(script_content)
 
             effective_extra_args = list(extra_args or [])

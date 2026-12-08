@@ -3,7 +3,9 @@
 Copied (plan §9.0, copy-first) from the old tool, ``adapters/codesys4_materializer.py`` at the
 commit pinned in ``docs/reference-pins.md``. Changes: imports; typing (``adapter`` is the copied
 ``Codesys35Adapter``); ``materialize`` takes ``inventory_path`` and passes it to the build
-validation, which writes the object inventory of the check record there (plan §3.3).
+validation, which writes the object inventory of the check record there (plan §3.3). Fix
+(phase 4 clean-room review): the manifest is written with LF line endings (CRLF under Windows
+text defaults before; mt4plc writes no CR, phase 1).
 """
 
 from __future__ import annotations
@@ -196,7 +198,7 @@ class Codesys4Materializer:
         }
         self.manifest_path(output).write_text(
             json.dumps(manifest, indent=2),
-            encoding="utf-8",
+            encoding="utf-8", newline="\n",
         )
         return MaterializationResult(
             project_path=output,
