@@ -76,7 +76,7 @@ class CliTool:
         output_dir: Path,
         nusmv_timeout: int,
         log_path: Path,
-    ) -> PlcverifRunResult:  # pragma: no cover - runs the real tool (plan 6.2: excluded)
+    ) -> PlcverifRunResult:
         cli = PlcverifCli(self.plcverif, timeout_seconds=nusmv_timeout + JOB_TIMEOUT_MARGIN_S)
         return cli.run(
             job_id=job_id,
@@ -119,10 +119,13 @@ def report_path(job_dir: Path, job_id: str) -> Path:
 
 
 def failed_to_build(mutant_id: str, target: str, error: str) -> MutantAnalysis:
-    """The analysis of a mutant whose source set could not be built (no PLCverif run)."""
-    item = {"status": "live", "rows": 0, "error": error, "returncode": None}
-    outcome, detail, construct = classify(item, None, None)
-    return MutantAnalysis(mutant_id, target, outcome, None, detail, construct)
+    """The analysis of a mutant whose source set could not be built (no PLCverif run).
+
+    Without a run there is no status, no rows, no log and no sources: the classifier gets only the
+    error (its rule for a missing log), and its construct is always empty then.
+    """
+    outcome, detail, _ = classify({"error": error}, None)
+    return MutantAnalysis(mutant_id, target, outcome, None, detail)
 
 
 def analyse(
@@ -146,10 +149,11 @@ def analyse(
         files = write_source_set(source_set, job_dir)
     except ValueError as error:  # the target FB has no inputs and no outputs
         return failed_to_build(mutant_id, target, str(error))
-    status = "live"
+    # What the classifier reads (outcomes.classify): "status" only when equivalent, "error" when
+    # the run failed. The exit code is not passed: a failed run always has its error text, which
+    # the classifier reads first (it uses the exit code only for a missing log without an error).
+    item: dict[str, object] = {}
     rows_found: tuple[CounterexampleRow, ...] = ()
-    error_text: str | None = None
-    returncode: int | None = None
     start = clock()
     try:
         result = tool.run(
@@ -159,30 +163,24 @@ def analyse(
             nusmv_timeout=nusmv_timeout,
             log_path=job_dir / f"{mutant_id}.cli.log",
         )
-        returncode = result.exit_code
         if not result.success:
-            error_text = f"PLCverif exited with code {result.exit_code}"
+            item["error"] = f"PLCverif exited with code {result.exit_code}"
         else:
             report = report_path(job_dir, mutant_id)
             verdict = parse_verification_result(report.read_text(encoding=ENCODING))
             if verdict == "satisfied":
-                status = "equivalent"
+                item["status"] = "equivalent"
             elif verdict == "violated":
                 rows_found = parse_counterexample_file(report, test_name=mutant_id, sut_name=target)
     except PlcverifCliError as error:
         if TIMED_OUT not in str(error):
             raise  # PLCverif is missing or cannot start: no mutant can be analysed
-        error_text = str(error)
+        item["error"] = str(error)
     except (PlcverifResultError, OSError) as error:
-        error_text = str(error)
+        item["error"] = str(error)
     runtime_s = round(clock() - start, 2)
     log_text, scl = read_mutant_dir(str(job_dir))
-    item = {
-        "status": status,
-        "rows": len(rows_found),
-        "error": error_text,
-        "returncode": returncode,
-    }
+    item["rows"] = len(rows_found)
     outcome, detail, construct = classify(item, log_text, scl)
     return MutantAnalysis(mutant_id, target, outcome, runtime_s, detail, construct, rows_found)
 

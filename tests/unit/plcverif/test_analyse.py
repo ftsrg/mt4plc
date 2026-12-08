@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from mt4plc.plans import PlanRow
+from mt4plc.plcverif import analyse as analyse_module
 from mt4plc.plcverif.analyse import (
     CliTool,
     MutantAnalysis,
@@ -69,6 +70,8 @@ class Recorded:
     exit_code: int = 0
     error: str | None = None
     write_report: bool = True
+    report_folder: Path | None = None  # the report from another recorded job than the log
+    report_extra: str = ""  # text added to the end of the report
     calls: list[tuple[str, list[str], int]] = field(default_factory=list)  # id, files, timeout
 
     def run(
@@ -88,8 +91,9 @@ class Recorded:
             (log,) = self.folder.glob("*.cli.log")
             shutil.copyfile(log, log_path)
             if self.write_report:
-                (report,) = self.folder.glob("*.report.html")
-                shutil.copyfile(report, report_path(output_dir, job_id))
+                (report,) = (self.report_folder or self.folder).glob("*.report.html")
+                text = report.read_bytes() + self.report_extra.encode("utf-8")
+                report_path(output_dir, job_id).write_bytes(text)
         return PlcverifRunResult(
             success=self.exit_code == 0,
             exit_code=self.exit_code,
@@ -181,9 +185,43 @@ def test_a_target_without_interface_is_a_source_generation_error(tmp_path: Path)
     bare = SourceSet("B", "B_Mut_m_1", "FUNCTION_BLOCK B\nEND_FUNCTION_BLOCK", "x", ())
     tool = Recorded(EQUIVALENT)
     result = analyse(tool, bare, mutant_id="m_1", job_dir=tmp_path, nusmv_timeout=60)
-    assert result.outcome == "source_generation_error"
-    assert result.detail == "PLCverif comparison requires I/O declarations for B"
-    assert (result.runtime_s, tool.calls) == (None, [])
+    assert result == MutantAnalysis(
+        "m_1",
+        "B",
+        "source_generation_error",
+        None,
+        "PLCverif comparison requires I/O declarations for B",
+        "",
+    )
+    assert tool.calls == []
+
+
+def test_an_unknown_verdict_with_a_clean_log_is_other_error(tmp_path: Path) -> None:
+    # R2's report says "Unknown"; R1's equivalent log has no Error: line, no timeout, no
+    # NumberFormatException: classifier rule 9 with no error, whose detail is str(None)
+    result = _analyse(Recorded(EQUIVALENT, report_folder=TIMEOUT), tmp_path)
+    assert (result.outcome, result.detail, result.construct) == ("other_error", "None", "")
+
+
+def test_a_failed_run_with_a_clean_log_reports_its_exit_code(tmp_path: Path) -> None:
+    result = _analyse(Recorded(EQUIVALENT, exit_code=3, write_report=False), tmp_path)
+    assert (result.outcome, result.detail) == ("other_error", "PLCverif exited with code 3")
+
+
+def test_a_failed_run_without_log_is_a_source_generation_error(tmp_path: Path) -> None:
+    # no log: classifier rule 7, the detail is the error
+    result = _analyse(Recorded(None, exit_code=3), tmp_path)
+    assert (result.outcome, result.detail) == (
+        "source_generation_error",
+        "PLCverif exited with code 3",
+    )
+
+
+@pytest.mark.usefixtures("windows_text_defaults")
+def test_the_report_is_read_as_utf8(tmp_path: Path) -> None:
+    # "Á" is C3 81 in UTF-8; 0x81 has no character in cp1252, Windows' default
+    tool = Recorded(EQUIVALENT, report_extra="<!-- Á -->")
+    assert _analyse(tool, tmp_path).outcome == "equivalent"
 
 
 def test_failed_to_build() -> None:
@@ -209,6 +247,46 @@ def test_to_json() -> None:
 def test_the_real_tool_keeps_its_paths() -> None:
     tool = CliTool(Path("plcverif-clic.exe"), Path("NuSMV.exe"))
     assert (tool.plcverif, tool.nusmv) == (Path("plcverif-clic.exe"), Path("NuSMV.exe"))
+
+
+def test_the_real_tool_runs_the_campaign_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    # PlcverifCli replaced: the job is the campaign's (entry aggr, the NuSMV binary and timeout),
+    # with an outer timeout of the NuSMV timeout plus 120 s
+    made: list[tuple[Path, int]] = []
+    runs: list[dict[str, object]] = []
+    result = PlcverifRunResult(True, 0, "", "", ("p",), Path("out"))
+
+    class FakeCli:
+        def __init__(self, binary_path: Path, timeout_seconds: int) -> None:
+            made.append((binary_path, timeout_seconds))
+
+        def run(self, **kwargs: object) -> PlcverifRunResult:
+            runs.append(kwargs)
+            return result
+
+    monkeypatch.setattr(analyse_module, "PlcverifCli", FakeCli)
+    tool = CliTool(Path("plcverif-clic.exe"), Path("NuSMV.exe"))
+    files = [Path("a.scl"), Path("test.scl")]
+    got = tool.run(
+        job_id="m_1",
+        source_files=files,
+        output_dir=Path("job"),
+        nusmv_timeout=60,
+        log_path=Path("job/m_1.cli.log"),
+    )
+    assert got is result
+    assert made == [(Path("plcverif-clic.exe"), 180)]
+    assert runs == [
+        {
+            "job_id": "m_1",
+            "source_files": files,
+            "output_dir": Path("job"),
+            "nusmv_binary": Path("NuSMV.exe"),
+            "entry_pou": "aggr",
+            "nusmv_timeout": 60,
+            "log_path": Path("job/m_1.cli.log"),
+        }
+    ]
 
 
 # ---------------------------------------------------------------------- plans
