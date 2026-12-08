@@ -1822,7 +1822,9 @@ class TestFbHelperDeclarations:
         assert "Valve : FB_Valve;" not in pump
 
     @staticmethod
-    def _main_with(tmp_path: Path, declaration: str) -> tuple[Codesys4ProjectLayout, str]:
+    def _project_with(
+        tmp_path: Path, declaration: str, methods: dict[str, str] | None = None
+    ) -> tuple[Codesys4ProjectLayout, Mutant]:
         main = (
             "FUNCTION_BLOCK FB_Main\nVAR_INPUT\n    x : INT;\nEND_VAR\nVAR_OUTPUT\n    y : INT;\n"
             f"END_VAR\nVAR\n    {declaration}\nEND_VAR\n\ny := x;\nEND_FUNCTION_BLOCK\n"
@@ -1833,9 +1835,16 @@ class TestFbHelperDeclarations:
                 "FB_Main.fb.st": main,
                 "TS_Main.fb.st": TestHelperMutants.FILES["TS_Main.fb.st"],
                 "FB_Help.fb.st": TestHelperMutants.FB_HELP,
+                **{f"FB_Main.fb.st^/{name}": text for name, text in (methods or {}).items()},
             },
         )
-        m = mutant("m_000000bb", "FB_Help", "FB_Help.fb.st", 9, 8, "+", "-")
+        return layout, mutant("m_000000bb", "FB_Help", "FB_Help.fb.st", 9, 8, "+", "-")
+
+    @classmethod
+    def _main_with(
+        cls, tmp_path: Path, declaration: str, methods: dict[str, str] | None = None
+    ) -> tuple[Codesys4ProjectLayout, str]:
+        layout, m = cls._project_with(tmp_path, declaration, methods)
         generate_native_artifacts(
             layout, layout.project_root, "FB_Main", "TS_Main", [], [("FB_Help", [m])]
         )
@@ -1862,21 +1871,97 @@ class TestFbHelperDeclarations:
         assert re.search(r":\s*FB_Help_HMut_m_000000bb\s*;", copy, re.I) is not None
 
     @pytest.mark.parametrize(
-        "declaration",
+        ("declaration", "expected"),
         [
-            "h : FB_Help := (n := 1);",
-            "arr : ARRAY [0..1] OF FB_Help;",
-            "p : POINTER TO FB_Help;",
-            "r : REFERENCE TO FB_Help;",
+            # fix M2: `name : H := <init>;`
+            ("h : FB_Help := (n := 1);", r"h\s*:\s*{H}\s*:=\s*\(n := 1\)\s*;"),
+            ("h:FB_Help:=(n := 1);", r"h\s*:\s*{H}\s*:=\s*\(n := 1\)\s*;"),
+            ("h : fb_help  := (n := 1) ;", r"h\s*:\s*{H}\s*:=\s*\(n := 1\)\s*;"),
+            # `name : ARRAY [..] OF H;`
+            ("arr : ARRAY [0..1] OF FB_Help;", r"arr\s*:\s*ARRAY\s*\[0\.\.1\]\s*OF\s+{H}\s*;"),
+            (
+                "arr : ARRAY [0..1, 0..2] OF FB_Help;",
+                r"arr\s*:\s*ARRAY\s*\[0\.\.1,\s*0\.\.2\]\s*OF\s+{H}\s*;",
+            ),
+            ("arr:array[0..1] of fb_help;", r"arr\s*:\s*array\s*\[0\.\.1\]\s*of\s+{H}\s*;"),
+            ("arr : ARRAY [0..1] OF\tFB_Help ;", r"arr\s*:\s*ARRAY\s*\[0\.\.1\]\s*OF\s+{H}\s*;"),
+            # `name : ARRAY [..] OF H := <init>;`
+            (
+                "arr : ARRAY [0..1] OF FB_Help := [(n := 1), (n := 2)];",
+                r"arr\s*:\s*ARRAY\s*\[0\.\.1\]\s*OF\s+{H}\s*:=\s*\[\(n := 1\), \(n := 2\)\]\s*;",
+            ),
         ],
     )
-    def test_the_declaration_forms_that_keep_the_original(
+    def test_the_declaration_forms_with_an_initial_value_or_an_array(
+        self, tmp_path: Path, declaration: str, expected: str
+    ) -> None:
+        _, copy = self._main_with(tmp_path, declaration)
+        pattern = expected.replace("{H}", "FB_Help_HMut_m_000000bb")
+        assert re.search(pattern, copy, re.I) is not None, copy
+        assert re.search(r"\bFB_Help\b", copy, re.I) is None
+
+    @pytest.mark.parametrize(
+        "declaration", ["p : POINTER TO FB_Help;", "r : REFERENCE TO FB_Help;"]
+    )
+    def test_a_pointer_or_reference_is_not_replaced_but_an_instance_beside_it_is(
         self, tmp_path: Path, declaration: str
     ) -> None:
-        # contract quirk (kept): such a helper's mutants are never evaluated by that copy
-        _, copy = self._main_with(tmp_path, declaration)
-        assert flat(declaration) in copy
-        assert "_HMut_" not in copy
+        _, copy = self._main_with(tmp_path, f"{declaration}\n    h : FB_Help;")
+        assert flat(declaration) in copy  # they hold no instance of their own
+        assert re.search(r"h\s*:\s*FB_Help_HMut_m_000000bb\s*;", copy) is not None
+
+    @pytest.mark.parametrize(
+        "declaration",
+        [
+            "p : POINTER TO FB_Help;",
+            "r : REFERENCE TO FB_Help;",
+            "p : POINTER TO FB_Help;\n    r : REFERENCE TO FB_Help;",
+            "n : INT;",  # no use of the helper at all
+        ],
+    )
+    def test_an_fb_helper_with_no_declaration_to_redirect_is_an_error(
+        self, tmp_path: Path, declaration: str
+    ) -> None:
+        layout, m = self._project_with(tmp_path, declaration)
+        with pytest.raises(Codesys4MutationError) as caught:
+            generate_native_artifacts(
+                layout, layout.project_root, "FB_Main", "TS_Main", [], [("FB_Help", [m])]
+            )
+        text = " ".join(str(caught.value).split())
+        assert text.startswith(
+            "The function block helper FB_Help is not declared in FB_Main or its "
+            "METHODs/PROPERTYs in a form the harness can redirect"
+        )
+        assert text.endswith("so its mutants cannot be evaluated")
+
+    def test_a_declaration_in_a_methods_local_variables_is_enough(self, tmp_path: Path) -> None:
+        # FB_Main's own text declares nothing of the helper; its METHOD `Go` does
+        method = "METHOD Go : INT\nVAR\n    local : FB_Help;\nEND_VAR\n\nGo := 1;\nEND_METHOD\n"
+        layout, copy = self._main_with(tmp_path, "n : INT;", {"Go.meth.st": method})
+        assert "FB_Help" not in copy  # nothing to replace in the FB's own text
+        go = flat(read(layout, "Mutants/FB_Main_Mut_m_000000bb.fb.st^/Go.meth.st"))
+        assert "local : FB_Help_HMut_m_000000bb;" in go
+        assert re.search(r"\bFB_Help\b", go) is None
+        # the original METHOD is untouched
+        assert "local : FB_Help;" in flat(read(layout, "FB_Main.fb.st^/Go.meth.st"))
+
+    def test_a_declaration_in_a_propertys_local_variables_is_enough(self, tmp_path: Path) -> None:
+        prop = "PROPERTY_GET Level : INT\nVAR\n    local : FB_Help;\nEND_VAR\n\nLevel := 1;\nEND_PROPERTY\n"  # noqa: E501
+        layout, _ = self._main_with(tmp_path, "n : INT;", {"Level.prop.st": prop})
+        level = flat(read(layout, "Mutants/FB_Main_Mut_m_000000bb.fb.st^/Level.prop.st"))
+        assert "local : FB_Help_HMut_m_000000bb;" in level
+
+    def test_forms_in_the_methods_follow_the_same_rules(self, tmp_path: Path) -> None:
+        method = (
+            "METHOD Go : INT\nVAR\n    a : FB_Help := (n := 1);\n    b : ARRAY [0..1] OF FB_Help;\n"
+            "    c : POINTER TO FB_Help;\n    d : REFERENCE TO FB_Help;\nEND_VAR\n\nGo := 1;\nEND_METHOD\n"  # noqa: E501
+        )
+        layout, _ = self._main_with(tmp_path, "n : INT;", {"Go.meth.st": method})
+        go = flat(read(layout, "Mutants/FB_Main_Mut_m_000000bb.fb.st^/Go.meth.st"))
+        assert "a : FB_Help_HMut_m_000000bb := (n := 1);" in go
+        assert "b : ARRAY [0..1] OF FB_Help_HMut_m_000000bb;" in go
+        assert "c : POINTER TO FB_Help;" in go
+        assert "d : REFERENCE TO FB_Help;" in go
 
     def test_a_function_helper_replaces_calls_but_not_member_calls(self, tmp_path: Path) -> None:
         main = "FUNCTION_BLOCK FB_Main\nVAR_INPUT\n    x : INT;\nEND_VAR\nVAR_OUTPUT\n    y : INT;\nEND_VAR\nVAR\n    g : FB_Other;\nEND_VAR\n\ny := Fn_Inc(x) + g.Fn_Inc(x);\nEND_FUNCTION_BLOCK\n"  # noqa: E501
@@ -2049,3 +2134,103 @@ class TestHelpersThatCannotBeRenamed:
                 layout, layout.project_root, "FB_Main", "TS_Main", [], [("FB_Bad", [m])]
             )
         assert "mismatch" not in str(caught.value).lower()
+
+
+# --------------------------------------------------------------------- helpers in children (M1)
+
+
+OPEN_WITH_CALLS = """\
+METHOD Open : BOOL
+VAR_INPUT
+    Pct : INT;
+END_VAR
+
+Open := (Fn_Clamp(Pct, 0, 100) = Pct) AND (Fn_Clamp (Pct, 0, 100) >= 0) AND (g.Fn_Clamp(Pct, 0, 100) = 0);
+END_METHOD
+"""  # noqa: E501
+
+ISOPEN_WITH_CALL = """\
+PROPERTY_GET IsOpen : BOOL
+
+IsOpen := Fn_Clamp(Position, 0, 100) > 0;
+END_PROPERTY
+"""
+
+
+class TestFunctionHelperInTheChildren:
+    """Fix M1: `H` is replaced in T's own text and in each METHOD/PROPERTY file of T copied into
+    `T_Mut_<id>.fb.st^/` (FUNCTION `H`: its calls `H(`, not member calls `x.H(`)."""
+
+    @pytest.fixture
+    def valve(self, r6: Codesys4ProjectLayout) -> Codesys4ProjectLayout:
+        base = r6.application_root / "FB_Valve.fb.st^"
+        (base / "Open.meth.st").write_bytes(OPEN_WITH_CALLS.encode("utf-8"))
+        (base / "IsOpen.prop.st").write_bytes(ISOPEN_WITH_CALL.encode("utf-8"))
+        generate_native_artifacts(
+            r6, r6.project_root, "FB_Valve", "TS_Valve", [M_B9], [("Fn_Clamp", [M_CLAMP])]
+        )
+        return r6
+
+    def test_calls_in_a_method_file_use_the_helpers_copy(
+        self, valve: Codesys4ProjectLayout
+    ) -> None:
+        hid = M_CLAMP.id
+        text = flat(read(valve, f"Mutants/FB_Valve_Mut_{hid}.fb.st^/Open.meth.st"))
+        # any spacing before `(` is allowed; arguments are kept
+        assert re.search(rf"Fn_Clamp_HMut_{hid}\(Pct, 0, 100\) = Pct", text)
+        assert re.search(rf"Fn_Clamp_HMut_{hid}\s*\(Pct, 0, 100\) >= 0", text)
+        # a member call is not a call of the function
+        assert "g.Fn_Clamp(Pct, 0, 100) = 0" in text
+        assert len(re.findall(r"\bFn_Clamp\b", text)) == 1
+
+    def test_calls_in_a_property_file_use_the_helpers_copy(
+        self, valve: Codesys4ProjectLayout
+    ) -> None:
+        hid = M_CLAMP.id
+        text = flat(read(valve, f"Mutants/FB_Valve_Mut_{hid}.fb.st^/IsOpen.prop.st"))
+        assert f"IsOpen := Fn_Clamp_HMut_{hid}(_mut_Position, 0, 100) > 0;" in text
+        assert re.search(r"\bFn_Clamp\b", text) is None
+
+    def test_the_targets_own_text_is_still_redirected(self, valve: Codesys4ProjectLayout) -> None:
+        hid = M_CLAMP.id
+        call = body_lines(read(valve, f"Mutants/FB_Valve_Mut_{hid}.fb.st^/Call.meth.st"))
+        assert f"_mut_Position := Fn_Clamp_HMut_{hid}(_mut_Cmd, 0, 100);" in call
+
+    def test_another_mutants_copy_keeps_the_original_calls(
+        self, valve: Codesys4ProjectLayout
+    ) -> None:
+        text = flat(read(valve, f"Mutants/FB_Valve_Mut_{B9}.fb.st^/Open.meth.st"))
+        assert "_HMut_" not in text
+        assert len(re.findall(r"\bFn_Clamp\b", text)) == 3
+
+    def test_the_originals_and_the_wrapper_are_not_redirected(
+        self, valve: Codesys4ProjectLayout
+    ) -> None:
+        assert flat(read(valve, "FB_Valve.fb.st^/Open.meth.st")) == flat(OPEN_WITH_CALLS)
+        wrapper = flat(read(valve, "FB_Valve_Wrapper.fb.st^/Open.meth.st"))
+        assert "_HMut_" not in wrapper
+
+    def test_a_function_helper_the_target_never_calls_is_no_error(self, tmp_path: Path) -> None:
+        main = (
+            "FUNCTION_BLOCK FB_Main\nVAR_INPUT\n    x : INT;\nEND_VAR\nVAR_OUTPUT\n    y : INT;\n"
+            "END_VAR\n\ny := x;\nEND_FUNCTION_BLOCK\n"
+        )
+        function = "FUNCTION Fn_Inc : INT\nVAR_INPUT\n    x : INT;\nEND_VAR\n\nFn_Inc := x + 1;\nEND_FUNCTION\n"  # noqa: E501
+        layout = make_project(
+            tmp_path,
+            {
+                "FB_Main.fb.st": main,
+                "TS_Main.fb.st": TestHelperMutants.FILES["TS_Main.fb.st"],
+                "Fn_Inc.fn.st": function,
+            },
+        )
+        m = mutant("m_000000e1", "Fn_Inc", "Fn_Inc.fn.st", 6, 13, "+", "-")
+        target = generate_native_artifacts(
+            layout, layout.project_root, "FB_Main", "TS_Main", [], [("Fn_Inc", [m])]
+        )
+        assert target.mutant_ids == ("m_000000e1",)
+        copy = read(layout, "Mutants/FB_Main_Mut_m_000000e1.fb.st^/Call.meth.st")
+        assert "_mut_y := _mut_x;" in body_lines(copy)  # the copy is unchanged
+        assert "Fn_Inc_HMut_m_000000e1 := x - 1;" in flat(
+            read(layout, "Mutants/Fn_Inc_HMut_m_000000e1.fn.st")
+        )
