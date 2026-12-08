@@ -22,16 +22,24 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from mt4plc.errors import ToolFailure
 from mt4plc.model import MutantResult, MutantStatus
 from mt4plc.textfile import ENCODING
 
 _SUITE = re.compile(r"(?:^|\.)fbTestSuite(?:Real|Mutant_(m_[0-9a-f]{8}))_T([0-9]+)$")
 _MUTANT_OBJECT = re.compile(r"(?i)_H?Mut_(m_[0-9a-f]{8})(?![0-9a-f])")
 # c4-cli locations: "<path> (<line>, <column>, length: <n>)" (line 1-based, column 0-based), and
-# "Related position <path>". c4-cli wraps its output at exactly WRAP columns.
-_POSITION = re.compile(r"(?P<path>\S.*?) \((?P<line>\d+), (?P<col>\d+), length: \d+\)\s*$")
+# "Related position <path>". c4-cli wraps its output at WRAP columns: at a blank where it can
+# (the blank stays at the end of the line), inside a word longer than a line otherwise.
+_POSITION = re.compile(r"(?P<path>\S.*?)\s*\((?P<line>\d+),\s*(?P<col>\d+),\s*length:\s*\d+\)\s*$")
+_POSITION_END = re.compile(r"\(\d+,\s*\d+,\s*length:\s*\d+\)\s*$")
+_PATH_START = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
 _RELATED = "Related position "
 WRAP = 80
+MAX_LOCATION_LINES = 12  # a location path of up to about 900 characters
+# "Build complete -- <n> errors, <m> warnings": c4-cli's own count.
+_SUMMARY = re.compile(r"(?i)Build complete -- (\d+) errors?, (\d+) warnings?")
+_NOT_AN_ERROR = "will be reported in future versions"
 _CODE_GENERATOR = re.compile(r"Code generator:\s*([^,\s]+),\s*Version=([0-9][0-9.]*[0-9])")
 
 
@@ -138,52 +146,97 @@ class Diagnostic:
         return f"{name} line {where.group('line')}: {self.message}"
 
 
-def _logical_lines(output: str) -> list[str]:
-    """c4-cli's lines with its wrapping undone (it wraps at exactly ``WRAP`` columns)."""
-    lines: list[str] = []
-    previous = 0
-    for raw in output.splitlines():
-        if lines and previous == WRAP:
-            lines[-1] += raw
-        else:
-            lines.append(raw)
-        previous = len(raw)
-    return lines
+def _location_end(lines: Sequence[str], start: int) -> int | None:
+    """The index after the location that starts at ``lines[start]``, or ``None`` if none does.
+
+    A location starts on a line that begins with a drive (``C:\\``) or ``\\\\`` and takes the
+    following lines until the text joined so far ends with ``(<line>, <column>, length: <n>)``.
+    No line length is assumed: c4-cli word-wraps, and breaks a word longer than a line anywhere.
+    """
+    if not _PATH_START.match(lines[start]):
+        return None
+    joined = ""
+    for end in range(start, min(len(lines), start + MAX_LOCATION_LINES)):
+        line = lines[end]
+        if end > start and (_PATH_START.match(line) or line.startswith(_RELATED)):
+            return None
+        joined += line
+        if _POSITION_END.search(joined):
+            return end + 1
+    return None
 
 
-def _is_location(line: str) -> bool:
-    return bool(_POSITION.search(line)) or line.startswith(_RELATED)
+def _locations(lines: Sequence[str], start: int) -> tuple[list[str], int]:
+    """The locations starting at ``lines[start]`` (each joined to one line), and the next index."""
+    found: list[str] = []
+    index = start
+    while index < len(lines):
+        if lines[index].startswith(_RELATED):
+            found.append(lines[index])
+            index += 1
+            continue
+        end = _location_end(lines, index)
+        if end is None:
+            break
+        found.append("".join(lines[index:end]))
+        index = end
+    return found, index
+
+
+def _continues(line: str, following: str) -> bool:
+    """Whether ``following`` is the wrapped rest of ``line`` (its first word did not fit)."""
+    first_word = following.split(" ", 1)[0]
+    return len(line.rstrip()) + 1 + len(first_word) > WRAP
 
 
 def diagnostics(output: str) -> tuple[Diagnostic, ...]:
-    """The diagnostics in c4-cli's output: each message line directly followed by locations.
+    """The diagnostics in c4-cli's output: each message directly followed by its locations.
 
-    Lines that no location follows (progress, summaries, versions) are not diagnostics.
+    Lines that no location follows (progress, summaries, versions) are not diagnostics. A location
+    may span several lines (:func:`_location_end`); a ``Related position <path>`` line is a
+    location too. The message is the line before the first location, joined with the lines before
+    it that wrap into it (never reaching back into the previous diagnostic).
     """
-    lines = _logical_lines(output)
+    lines = output.splitlines()
     found: list[Diagnostic] = []
+    floor = 0  # the first line after the previous diagnostic's locations
     index = 0
     while index < len(lines):
-        line = lines[index]
-        follow = index + 1
-        while follow < len(lines) and _is_location(lines[follow]):
-            follow += 1
-        if follow > index + 1 and not _is_location(line):
-            found.append(Diagnostic(line.strip(), tuple(lines[index + 1 : follow])))
-            index = follow
-        else:
+        locations, after = _locations(lines, index)
+        if not locations:
             index += 1
+            continue
+        if index > floor:
+            first = index - 1
+            while first > floor and _continues(lines[first - 1], lines[first]):
+                first -= 1
+            message = "".join(lines[first:index]).strip()
+            found.append(Diagnostic(message, tuple(locations)))
+        floor = index = after
     return tuple(found)
 
 
 def gate_errors(output: str) -> tuple[dict[str, tuple[str, ...]], tuple[str, ...]]:
-    """Mutant id -> its diagnostics, and the diagnostics in no mutant (the c4-cli gate).
+    """Mutant id -> its errors, and the errors in no mutant (the c4-cli gate).
 
-    A diagnostic belongs to every mutant whose generated object one of its locations points into.
+    An error belongs to every mutant whose generated object one of its locations points into.
+    c4-cli prints no severity on a message line, so a diagnostic is taken as an error unless it
+    says it "will be reported in future versions" (a warning, as in the copied classifier). When
+    the output has c4-cli's ``Build complete -- <n> errors`` line, the errors read must be exactly
+    ``<n>``; otherwise warnings cannot be told from errors and :class:`ToolFailure` is raised, so
+    that a warning in code that every mutant copy shares never marks them all ``compile_error``.
     """
+    errors = [d for d in diagnostics(output) if _NOT_AN_ERROR not in d.message]
+    summary = _SUMMARY.search(output)
+    if summary is not None and int(summary.group(1)) != len(errors):
+        raise ToolFailure(
+            f"c4-cli reported {summary.group(1)} errors and {summary.group(2)} warnings, but "
+            f"{len(errors)} messages with a location were read; warnings cannot be told from "
+            "errors"
+        )
     by_mutant: dict[str, list[str]] = {}
     unmapped: list[str] = []
-    for diagnostic in diagnostics(output):
+    for diagnostic in errors:
         ids = diagnostic.mutant_ids
         if not ids:
             unmapped.append(str(diagnostic))

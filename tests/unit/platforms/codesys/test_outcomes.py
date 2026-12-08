@@ -6,11 +6,13 @@ Expected values are read off the recorded logs by hand (``tests/fixtures/codesys
 
 from __future__ import annotations
 
+import textwrap
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
 
+from mt4plc.errors import ToolFailure
 from mt4plc.model import MutantResult, MutantStatus
 from mt4plc.platforms.codesys.outcomes import (
     RunTarget,
@@ -128,6 +130,146 @@ def test_code_generator_reads_the_wrapped_version_line() -> None:
         "CODESYS.C4.Codex86-64.Ap.Codex86-64.Impl 3.5.22.30"
     )
     assert code_generator(_read("c4cli_r4_gate_type_errors.log")) is None
+
+
+# Review fix H1: c4-cli word-wraps; no line length may be assumed.
+R6_GATE = (
+    {
+        "m_ed131edd": (
+            "Cannot convert type 'UDINT' to type 'TIME'",
+            "Cannot convert type 'TIME' to type 'UDINT'",
+        )
+    },
+    (),
+)
+
+
+def _rewrapped_r6_gate(name_length: int) -> str:
+    """The recorded R6 gate log for a user name of ``name_length`` characters, wrapped anew.
+
+    In the recorded log each location is one 80-character line and its rest (checked by hand);
+    the wrapping model is ``textwrap`` at 80 columns, breaking words longer than a line.
+    """
+    physical = _read("c4cli_r6_gate_type_errors.log").splitlines()
+    logical: list[str] = []
+    joining = False
+    for line in physical:
+        if joining:
+            logical[-1] += line
+        else:
+            logical.append(line)
+        joining = len(line) == 80
+    out: list[str] = []
+    for line in logical:
+        renamed = line.replace("\\Users\\xxxxx\\", "\\Users\\" + "x" * name_length + "\\")
+        out.extend(textwrap.wrap(renamed, width=80, break_on_hyphens=False) or [""])
+    return "\n".join(out)
+
+
+@pytest.mark.parametrize("name_length", range(5, 41))
+def test_rewrapped_r6_gate_maps_the_time_mutant_for_any_user_name(name_length: int) -> None:
+    log = _rewrapped_r6_gate(name_length)
+    assert gate_errors(log) == R6_GATE
+    assert [str(d) for d in diagnostics(log)] == [
+        "Call.meth.st line 12: Cannot convert type 'UDINT' to type 'TIME'",
+        "Call.meth.st line 12: Cannot convert type 'TIME' to type 'UDINT'",
+        "Call.meth.st line 12: Cannot convert type 'TIME' to type 'UDINT'",
+    ]
+
+
+@pytest.mark.parametrize("total", [80, 160, 240])
+def test_a_location_of_exactly_80_k_characters_ends_there(total: int) -> None:
+    tail = "Mutants\\FB_Mut_m_0000000a.fb.st^\\Call.meth.st (3, 0, length: 2)"
+    location = "C:\\" + "w" * (total - 3 - len(tail) - 1) + "\\" + tail
+    assert len(location) == total
+    wrapped = [location[i : i + 80] for i in range(0, total, 80)]
+    output = "\n".join(
+        [
+            "Generate code...",
+            "Cannot convert type 'BOOL' to type 'INT' ",
+            *wrapped,
+            "Identifier 'x' not defined ",
+            "C:\\w\\Mutants\\FB_Mut_m_0000000b.fb.st^\\Call.meth.st (4, 0, length: 1)",
+            "Build complete -- 2 errors, 0 warnings : No download possible",
+        ]
+    )
+    assert gate_errors(output) == (
+        {
+            "m_0000000a": ("Cannot convert type 'BOOL' to type 'INT'",),
+            "m_0000000b": ("Identifier 'x' not defined",),
+        },
+        (),
+    )
+
+
+def test_a_location_whose_position_is_wrapped_inside_is_one_location() -> None:
+    output = (
+        "Identifier 'x' not defined \n"
+        "C:\\w\\Mutants\\FB_Mut_m_0000000a.fb.st^\\Call.meth.st (12, \n"
+        "0, length: \n"
+        "11)\n"
+    )
+    found = diagnostics(output)
+    assert [str(d) for d in found] == ["Call.meth.st line 12: Identifier 'x' not defined"]
+    assert found[0].mutant_ids == frozenset({"m_0000000a"})
+
+
+def test_a_wrapped_message_is_joined_and_progress_lines_stay_out() -> None:
+    first = "Program name, function or function block instance expected instead of "
+    second = "'a_rather_long_instance_name.Member' "
+    output = "\n".join(
+        [
+            "Generate code...",
+            first,
+            second,
+            "C:\\w\\PLC_PRG.prg.st (18, 0, length: 4)",
+        ]
+    )
+    assert [d.message for d in diagnostics(output)] == [(first + second).strip()]
+
+
+def test_recorded_conversion_errors_are_five_errors_in_no_mutant() -> None:
+    # The phase 4 review probe (SOURCE.md): implicit narrowing conversions are errors in c4-cli.
+    log = _read("c4cli_r6_conversion_errors.log")
+    assert [d.message for d in diagnostics(log)] == [
+        "Cannot convert type 'DINT' to type 'INT'",
+        "Cannot convert type 'INT' to type 'BYTE'",
+        "Cannot convert type 'REAL' to type 'INT'",
+        "Cannot convert type 'Unknown type: 'noSuchVariable'' to type 'INT'",
+        "Identifier 'noSuchVariable' not defined",
+    ]
+    by_mutant, unmapped = gate_errors(log)
+    assert by_mutant == {}
+    assert len(unmapped) == 5  # "Build complete -- 5 errors, 0 warnings"
+
+
+# Review fix H2: only errors count, and c4-cli's error count must match.
+def test_a_message_reported_in_future_versions_is_not_an_error() -> None:
+    output = (
+        "An error will be reported in future versions: implicit conversion \n"
+        "C:\\w\\Mutants\\FB_Mut_m_0000000a.fb.st^\\Call.meth.st (3, 0, length: 2)\n"
+        "Build complete -- 0 errors, 1 warnings : Ready for download\n"
+    )
+    assert gate_errors(output) == ({}, ())
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "Build complete -- 1 errors, 1 warnings : No download possible",
+        "Build complete -- 3 errors, 0 warnings : No download possible",
+    ],
+)
+def test_an_error_count_that_does_not_match_is_a_tool_failure(summary: str) -> None:
+    output = (
+        "Implicit conversion may lose data \n"
+        "C:\\w\\FB.fb.st (3, 0, length: 2)\n"
+        "Cannot convert type 'BOOL' to type 'INT' \n"
+        "C:\\w\\Mutants\\FB_Mut_m_0000000a.fb.st^\\Call.meth.st (3, 0, length: 2)\n"
+        f"{summary}\n"
+    )
+    with pytest.raises(ToolFailure, match="warnings cannot be told from errors"):
+        gate_errors(output)
 
 
 # ---------------------------------------------------------------------- xUnit
