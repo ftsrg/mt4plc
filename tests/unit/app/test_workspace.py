@@ -234,9 +234,118 @@ def test_render_hands_the_project_to_the_renderer(env: Env) -> None:
     ws = open_workspace(env.config, services)
     ws.render(PLAN, TARGET, Session("fake", "c"), path="plans/conveyor.csv")
     assert spy.projects == [ws.project]
-    # Rendered once per plan id: the second call reads the files back.
+    # Rendered every time (the output depends on the project, not only on the plan id).
     ws.render(PLAN, TARGET, Session("fake", "c"), path="plans/conveyor.csv")
-    assert len(spy.projects) == 1
+    assert len(spy.projects) == 2
+
+
+class _ProjectDependentRenderer(FakeRenderer):
+    """Renders a file whose text depends on a setting that stands for the FB's interface."""
+
+    def __init__(self) -> None:
+        self.interface = "TIME"
+
+    def render(self, plan: TestPlan, target: Target, project: Project) -> RenderedTests:
+        rendered = super().render(plan, target, project)
+        files = {
+            name: f"{text}(* Ramp : {self.interface} *)\n" for name, text in rendered.files.items()
+        }
+        return RenderedTests(files=files, manifest=rendered.manifest)
+
+
+def test_a_changed_interface_renders_the_plan_again(env: Env) -> None:
+    renderer = _ProjectDependentRenderer()
+    platforms = {**env.services.platforms, "fake": dataclasses.replace(FAKE, renderer=renderer)}
+    ws = open_workspace(env.config, dataclasses.replace(env.services, platforms=platforms))
+    first, session = ws.render(PLAN, TARGET, Session("fake", "c"), path="plans/conveyor.csv")
+    (name,) = first.files
+    assert first.files[name].endswith("(* Ramp : TIME *)\n")
+    renderer.interface = "INT"
+    second, _ = ws.render(PLAN, TARGET, session, path="plans/conveyor.csv")
+    assert second.files[name].endswith("(* Ramp : INT *)\n")
+    # What is stored, and so what the run's staleness hash is made of, is the new rendering.
+    stored = ws.load_rendered(PLAN.id)
+    assert stored is not None
+    assert stored.files == second.files
+    assert rendered_hash(stored) != rendered_hash(first)
+    assert ws.pou_hash(first.manifest.test_fb) == rendered_hash(stored)
+
+
+def test_an_unchanged_rendering_does_not_rewrite_the_store(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _workspace(env)
+    ws.render(PLAN, TARGET, Session("fake", "c"), path="plans/conveyor.csv")
+
+    def fail(self: Workspace, rendered: RenderedTests) -> str:
+        raise AssertionError("the store was written again")
+
+    monkeypatch.setattr(Workspace, "save_rendered", fail)
+    _, session = ws.render(PLAN, TARGET, Session("fake", "c"), path="plans/conveyor.csv")
+    record = session.plan(PLAN.id)
+    assert record is not None
+    assert record.rendered is not None
+    assert (
+        record.rendered.manifest
+        == f".mt4plc/rendered/{PLAN.id.removeprefix('sha256:')}/manifest.json"
+    )
+
+
+def test_a_failed_save_leaves_no_half_written_store(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _workspace(env)
+
+    def boom(src: object, dst: object) -> None:
+        raise OSError(errno.ENOSPC, "no space left")
+
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError, match="no space left"):
+        ws.save_rendered(_rendered(FILES))
+    monkeypatch.undo()
+    root = env.root / ".mt4plc" / "rendered"
+    assert list(root.iterdir()) == []  # neither the plan's folder nor the hidden staging one
+    assert ws.load_rendered(f"sha256:{HEX}") is None
+    assert ws.all_rendered() == []
+
+
+def test_a_leftover_staging_folder_is_not_a_rendered_plan(env: Env) -> None:
+    ws = _workspace(env)
+    ws.save_rendered(_rendered({"a.st": "a\n"}))
+    staging = env.root / ".mt4plc" / "rendered" / f".{HEX}.new"
+    staging.mkdir()
+    (staging / "manifest.json").write_bytes(
+        (env.root / ".mt4plc" / "rendered" / HEX / "manifest.json").read_bytes()
+    )
+    assert [r.manifest.test_fb for r in ws.all_rendered()] == ["TS_X"]
+    # Saving again replaces a stale staging folder.
+    ws.save_rendered(_rendered({"a.st": "b\n"}))
+    assert not staging.exists()
+    loaded = ws.load_rendered(f"sha256:{HEX}")
+    assert loaded is not None
+    assert dict(loaded.files) == {"a.st": "b\n"}
+
+
+def test_the_store_works_below_a_folder_that_makes_paths_longer_than_260(
+    tmp_path: Path, platforms: dict[str, object]
+) -> None:
+    pad = "d" * max(1, 150 - len(str(tmp_path)))
+    root = tmp_path / pad
+    root.mkdir()
+    from tests.unit.app.conftest import make_services
+
+    config = write_project(root, PLAN_TOML, plan=True)
+    ws = open_workspace(config, make_services(platforms, []))  # type: ignore[arg-type]
+    long_name = "x" * 90 + ".st"
+    manifest = dataclasses.replace(MANIFEST, plan_id=f"sha256:{HEX}")
+    rendered = RenderedTests({f"sub/{long_name}": "a\n"}, manifest)
+    relative = ws.save_rendered(rendered)
+    assert len(str(root / relative)) + len(f"files/sub/{long_name}") > 260
+    assert relative == f".mt4plc/rendered/{HEX}/manifest.json"
+    loaded = ws.load_rendered(f"sha256:{HEX}")
+    assert loaded is not None
+    assert dict(loaded.files) == {f"sub/{long_name}": "a\n"}
+    assert [r.manifest.test_fb for r in ws.all_rendered()] == ["TS_X"]
 
 
 def test_render_keeps_the_recorded_origin_and_records_the_file_it_read(env: Env) -> None:
