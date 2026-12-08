@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -31,7 +32,7 @@ from mt4plc.model.source import sha256_text
 from mt4plc.plans import Manifest, ManifestFormatError, PlanFormatError, TestPlan, read_csv
 from mt4plc.platforms.base import PLATFORMS, RenderedTests, ResolveError, TestRef
 from mt4plc.sysinfo import host_name, pid_alive, unlock_file, wait_lock_file
-from mt4plc.textfile import ENCODING
+from mt4plc.textfile import ENCODING, long_path
 
 if TYPE_CHECKING:
     from mt4plc.config import Config, Target
@@ -244,7 +245,8 @@ class Workspace:
         return self.state_dir / RENDERED_DIR / plan_id.removeprefix("sha256:")
 
     def load_rendered(self, plan_id: str) -> RenderedTests | None:
-        directory = self.rendered_dir(plan_id)
+        shown = self.rendered_dir(plan_id) / MANIFEST_FILE
+        directory = long_path(self.rendered_dir(plan_id))  # the store's paths pass 260 characters
         manifest_path = directory / MANIFEST_FILE
         if not manifest_path.is_file():
             return None
@@ -257,23 +259,21 @@ class Workspace:
                 for name in manifest.files
             }
         except (OSError, ValueError, ManifestFormatError) as error:
-            raise UsageError(f"{manifest_path} is not a valid rendered plan: {error}") from None
+            raise UsageError(f"{shown} is not a valid rendered plan: {error}") from None
         return RenderedTests(files=files, manifest=manifest)
 
     def all_rendered(self) -> list[RenderedTests]:
-        root = self.state_dir / RENDERED_DIR
+        root = long_path(self.state_dir / RENDERED_DIR)
         if not root.is_dir():
             return []
-        found = (self.load_rendered(p.name) for p in sorted(root.iterdir()) if p.is_dir())
+        # A folder whose name starts with "." is a store being written (save_rendered).
+        names = sorted(p.name for p in root.iterdir() if p.is_dir() and p.name[0] != ".")
+        found = (self.load_rendered(name) for name in names)
         return [r for r in found if r is not None]
 
-    def save_rendered(self, rendered: RenderedTests) -> str:
-        """Write a rendered plan; returns the manifest path relative to the config folder."""
-        directory = self.rendered_dir(rendered.manifest.plan_id)
-        for name, text in rendered.files.items():
-            path = directory / "files" / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding=ENCODING, newline="")
+    @staticmethod
+    def stored_form(rendered: RenderedTests) -> RenderedTests:
+        """``rendered`` as the store keeps it: the manifest lists its files in path order."""
         manifest = Manifest(
             plan_id=rendered.manifest.plan_id,
             renderer=rendered.manifest.renderer,
@@ -282,34 +282,59 @@ class Workspace:
             semantics=rendered.manifest.semantics,
             files=tuple(sorted(rendered.files)),
         )
-        manifest_path = directory / MANIFEST_FILE
-        manifest_path.write_text(
-            json.dumps(manifest.to_json(), indent=2) + "\n",
-            encoding=ENCODING,  # pragma: no mutate - json.dumps escapes non-ASCII: text is ASCII
-            newline="\n",
-        )
+        return RenderedTests(files=rendered.files, manifest=manifest)
+
+    def save_rendered(self, rendered: RenderedTests) -> str:
+        """Write a rendered plan; returns the manifest path relative to the config folder.
+
+        The plan is written to a hidden folder next to its final one and moved into place, so a
+        failure (a full disk, a path the system refuses) leaves the previous store, or none, and
+        never a half-written one.
+        """
+        stored = self.stored_form(rendered)
+        final = long_path(self.rendered_dir(rendered.manifest.plan_id))
+        staging = final.with_name(f".{final.name}.new")
+        shutil.rmtree(staging, ignore_errors=True)
+        try:
+            for name, text in stored.files.items():
+                path = staging / "files" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding=ENCODING, newline="")
+            (staging / MANIFEST_FILE).write_text(
+                json.dumps(stored.manifest.to_json(), indent=2) + "\n",
+                encoding=ENCODING,  # pragma: no mutate - json.dumps escapes non-ASCII: ASCII text
+                newline="\n",
+            )
+            shutil.rmtree(final, ignore_errors=True)
+            os.replace(staging, final)
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+        manifest_path = self.rendered_dir(rendered.manifest.plan_id) / MANIFEST_FILE
         return manifest_path.relative_to(self.config.root).as_posix()
 
     def render(
         self, plan: TestPlan, target: Target, session: Session, *, path: str
     ) -> tuple[RenderedTests, Session]:
-        """Render ``plan`` for ``target`` (once per plan id) and record it in the session.
+        """Render ``plan`` for ``target`` and record it in the session.
 
         ``path`` is the file the plan was read from, as recorded in the session. The origin
         recorded at import is kept; a plan never imported gets ``plan.origin``.
         """
         if plan.target.upper() != target.fb.upper():
             raise ConfigError(f"the plan is for {plan.target}, but the target is {target.fb}")
-        rendered = self.load_rendered(plan.id)
-        if rendered is None:
-            rendered = self.platform.renderer.render(plan, target, self.project)
-            manifest_path = self.save_rendered(rendered)
-        else:
+        # Rendering depends on the project (the FB's interface gives the variable types), not only
+        # on the plan, so it is done every time and the store is rewritten when it differs.
+        stored = self.load_rendered(plan.id)
+        rendered = self.stored_form(self.platform.renderer.render(plan, target, self.project))
+        if stored == rendered:
             manifest_path = (
                 (self.rendered_dir(plan.id) / MANIFEST_FILE)
                 .relative_to(self.config.root)
                 .as_posix()
             )
+        else:
+            manifest_path = self.save_rendered(rendered)
         known = session.plan(plan.id)
         record = PlanRecord(
             id=plan.id,

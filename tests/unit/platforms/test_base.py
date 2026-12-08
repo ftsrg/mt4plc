@@ -11,7 +11,6 @@ import pytest
 from mt4plc.config import Target
 from mt4plc.errors import EXIT_USAGE
 from mt4plc.model import CheckRecord
-from mt4plc.plans import PlanRow, TestPlan
 from mt4plc.platforms.base import (
     PLANNED,
     PLATFORMS,
@@ -104,12 +103,7 @@ def test_codesys_parts_arrive_in_later_phases() -> None:
     """Each stub names the phase that implements it (plan §5: renderer 3, runner 4)."""
     project = FakeProject({"a.st": "FUNCTION_BLOCK A\nEND_FUNCTION_BLOCK\n"})
     target = Target("A", test="TS_A")
-    plan = TestPlan((PlanRow("c1", "s1", "i", "A.x", "1"),))
     calls: list[tuple[Callable[[], object], str]] = [
-        (
-            lambda: CODESYS.renderer.render(plan, target, project),
-            "the CoUnit renderer arrives in phase 3",
-        ),
         (
             lambda: CODESYS.runner.check(target, TestRef("TS_A"), project),
             "the codesys runner arrives in phase 4",
