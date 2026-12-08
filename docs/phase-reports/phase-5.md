@@ -231,3 +231,283 @@ gate FAILED
 The commits from 8849e37 to the report commit, in order: fixtures, the four copies, `Project.declarations`,
 `config/env`, `session.with_analysis`, `plcverif/sources`, `plcverif/analyse`, `app/verify`, `cli`,
 contracts, TODO, extra tests, this report.
+
+## Triage
+
+The triager (Claude Opus 5.5) ran the mutation gate and triaged the survivors. The first
+`nox -s gates` run was on 6ed8ea1, with mutmut capped at 2 workers (`MT4PLC_MUTATE_JOBS=2`).
+6ed8ea1 is 7fe9104 plus the harness contract text. It ran for 30 minutes and exited 0.
+- Tests: 1336 passed, 1 skipped, 2 xfailed.
+- Branch coverage: 100 % for `plcverif` (the clean-room suites closed the 83 % gap) and 99.92 % for
+  `app`.
+- Import contracts and the ANTLR sync check passed.
+- Mutation: every package passed the 85 % gate, but there were **193 survivors**:
+
+| Package | Score | Survivors |
+|---|---|---|
+| config | 96.64 % (killed 432) | 15, all in `config/env.py` |
+| app | 97.35 % (killed 1839) | 50, all in `app/verify.py` |
+| plcverif | 91.11 % (killed 1293, timeout 8) | 107 survived, plus 20 `no tests` (`CliTool.run`, `# pragma: no cover`) |
+| platforms | 99.90 % (killed 943, timeout 20) | 1, in `CodesysProject.declarations` |
+| model, analysis, mutation, plans, report | 100 % | 0 |
+
+Every survivor was triaged:
+
+| Where | Survivors | Outcome |
+|---|---|---|
+| `config/env.py` | 15 | 6 killed by new tests, 9 removed by simplifying the code |
+| `platforms/codesys/project.py` `declarations` | 1 | killed by a new test |
+| `plcverif/analyse.py` | 23 + 20 `no tests` | 24 killed by new tests (20 in `CliTool.run`), 19 removed by simplifying the code |
+| `plcverif/sources.py` | 18 | 8 killed by new tests, 10 removed by simplifying the code |
+| `app/verify.py` | 50 | 47 killed by new tests, 3 removed by simplifying the code |
+| copied `plcverif/{cli,results,outcomes,harness}.py` | 66 | 40 need clean-room tests (contract clauses added); 26 are equivalent, and an exclusion or a simplification is **proposed** to the author. The copied files are unchanged. |
+
+The re-derivation of each expected value is in the test's comment. The sources are the module
+docstrings, the contracts, the fixture reports (`tests/fixtures/reference`), or hand calculation.
+No expected value was taken from a run of the code. The spot checks applied each mutant by hand
+and ran the new test against it.
+
+### Killed by a new test (non-copied code)
+
+| Mutants | Test |
+|---|---|
+| `env.parse_dotenv`: `continue` -> `break` after a non-matching line | `"not a line\nQ=1\n"` gives `{"Q": "1"}` |
+| `env.parse_dotenv`: `"'\""` -> `"XX'\"XX"` | `R=XyX` stays `XyX` |
+| `env.parse_dotenv`: `.rstrip()` -> `.lstrip()` | `S=value   # c` gives `value` |
+| `env.parse_dotenv`: `split` -> `rsplit` | `T=a # b # c` gives `a` (the first ` #`) |
+| `env.lookup`: `encoding=None`; `continue` -> `break` on a missing file | the dotenv file is read as UTF-8 under Windows defaults (`Prüfung`); without a project dotenv file, the repo root's file is still read |
+| `CodesysProject.declarations`: `split("/")[:-1]` -> `[:+1]` | `Lib/Nested.fn.st^/Local.alias`: a `^` folder that is not the first folder still excludes the file |
+| `CliTool.run` (20, previously `no tests`) | `PlcverifCli` replaced by a recorder. The job is the campaign's: binary, outer timeout = NuSMV timeout + 120 s (180), entry `aggr`, NuSMV binary, every keyword passed on. **The `# pragma: no cover` on `CliTool.run` is removed**: it is now covered. The subprocess call itself stays in `plcverif/cli.py`. |
+| `analyse`: `failed_to_build(None, ...)` / `(..., None, ...)` in the no-interface branch | the whole `MutantAnalysis` is compared |
+| `analyse`: the exit-code error text -> `None` | a failed run with a clean log gives `other_error`, `PLCverif exited with code 3`; with no log, `source_generation_error` with the same detail |
+| `analyse`: the initial error `None` -> `""` (now no initial value) | an `Unknown` verdict with a clean log gives `other_error`, detail `"None"` (contract rule 9) |
+| `analyse`: the report read with `encoding=None` | the report holds `U+00C1` (byte `0x81`, undefined in cp1252) under Windows defaults: still `equivalent` |
+| `sources.write_source_set`: `parents` (3), `encoding` (2), `newline` (2), `rstrip` -> `lstrip` | a dependency `deep/er/X.scl` with `über` and leading and trailing blank lines, under Windows defaults: the exact bytes |
+| `verify.EmittedPlan.to_json` keys (10) | `outcome.to_json()["plans"]` compared in full |
+| `verify._analyse_one`: `declarations=` dropped; `target.fb` -> `None` on a build error | a spy on `comparison_set` gets the fake project's `TYPE` block; the targets of unbuildable mutants |
+| `verify.write_plan`: `mkdir` (6), `encoding` (2), `newline` (2) | `write_plan` twice into a missing `a/b/` folder under Windows defaults: the exact UTF-8, LF bytes |
+| `verify.verify_plcverif`: `<= 0` -> `<= 1` | `nusmv_timeout_s=1` is accepted |
+| `run_lock("verify plcverif")` spelling (2) | the tool reads `run.lock` during a job: `command` is `verify plcverif` |
+| `shutil.rmtree(None, ...)` | a stale `v0001/old/old.cli.log` is gone after the run |
+| `stage(..., "plcverif")` (3) | the `stage_started` / `stage_finished` events name `plcverif`, and the mutant results come after the start |
+| `runtime_s=None` / dropped (2) | the session's runtimes equal the outcome's, none `None` |
+| keeping `rendered` on a re-emitted plan (6) | emit, set `rendered` in `session.json`, emit again: the same plan id keeps its rendering |
+| summary items `"live"` (2), `"nusmv_timeout_s"` (2), `newline` (2), `indent` (3) | `summary.json` bytes: `[\n  {\n    "mutant": `, LF only, `status` and `nusmv_timeout_s` per item |
+| `_plans`: `continue` -> `break` | FB_Conveyor (first in the config) has no counterexample, FB_Pump has one: FB_Pump's plan is still made |
+
+### Removed by simplifying the code (equivalent mutants whose logic was redundant)
+
+None of these simplifications changes behaviour. The new code's mutants are spot-checked as killed.
+
+- `config/env.parse_dotenv`:
+  - The check for blank and `#` lines is gone (mutants `and`, `rstrip`, `"XX#XX"`). The
+    `KEY=VALUE` pattern needs an identifier first, so it already rejects those lines.
+  - `raw.split(" #", 1)[0]` is now `raw.partition(" #")[0]` (mutants: maxsplit dropped, `2`).
+- `config/env.lookup`: `get(name, "")` is now `get(name)` (4 mutants: `None` and a dropped
+  default). The value is only tested for truth.
+- `plcverif/analyse.failed_to_build` (11 mutants): without a run, the classifier needs only
+  `error`.
+  - `status` was not `equivalent`, `rows` was 0, and `returncode` was `None`. Each is the same
+    as a missing key.
+  - `scl_files=None` was the default.
+  - The construct is always `""` when there is no log.
+  - It now calls `classify({"error": error}, None)` and keeps the outcome and the detail.
+- `plcverif/analyse.analyse` (8 mutants):
+  - `status = "live"` was only compared with `"equivalent"`.
+  - The return code never reached a classifier rule. A failed run always sets its error text,
+    and the classifier reads the error first.
+  - The item is now a dict: `status` is set only when the verdict is equivalent, `error` only
+    when there is an error, and `rows` always.
+- `plcverif/sources`:
+  - `_code_parts` (`position = None`): now `re.split` with one capturing group.
+  - `_reachable`: the second check, `hit[0].upper() not in pous`, was redundant (mutants
+    `lower`, `hit[1]`). The identifiers looked up are already new and upper case, and the
+    `Resolver` (now documented) returns the same name in its declared spelling.
+  - `_on_paths_to` and `_declarations`: the `changed = False/True` fixpoint loops became
+    worklists (mutants `None`, `False`, `pool =`).
+- `app/verify`:
+  - `_select` passed `mutant` and `owners` to `Selection.matches` with only a status filter set
+    (mutants `None`). The status part of `matches` is now `Selection.matches_status` (moved, not
+    changed), and `matches` ends with it.
+  - The resolver cache was keyed by `name.upper()` (mutant `lower`). It is now keyed by the name
+    as asked.
+
+### Copied code: contract clauses that need clean-room tests
+
+The copied modules' tests come from the clean-room tester (§6.0). For the 40 killable survivors,
+the contracts now state the behaviour that each mutant changes. Each clause was checked against
+the code.
+
+| Module | Mutants | Contract clause |
+|---|---|---|
+| `results` | `_TableParser`: `"th"` -> `"XXthXX"` / `"TH"` in `handle_starttag` and `handle_endtag` (4) | RES-T1: `<th>` cells are read like `<td>` |
+| `results` | header `len(row) >= 3` -> `> 3`, `>= 4` | RES-T2: a 3-cell header counts (gives "no states", not "missing its header") |
+| `results` | row skip `len(row) < 3` -> `<= 3`, `< 4` | RES-T3: a 3-cell input row is read |
+| `results` | repeated header `row[1]` -> `row[2]`, `"variable"` -> `"XXvariableXX"` / `"VARIABLE"` | RES-T4: a row with `Variable` in its second cell is skipped, even if its first cell starts with `INPUT` |
+| `results` | `_row = None` -> `""` in `__init__` and after `</tr>` | RES-T5: a `<td>` outside a `<tr>` is ignored, without error |
+| `results` | `parse_counterexample_file` default `sut_name` `"XXsutXX"` / `"SUT"` | RES-T6: the default is `sut` |
+| `cli` | `run` does not pass `pattern_id`, `pattern_params` (2) | CLI-T1: every keyword reaches `build_command` |
+| `cli` | timeout log: `mkdir(parents, exist_ok)` (6), `encoding` / `newline` (4) | CLI-T2: the timeout log creates its folders and is UTF-8 with LF |
+| `cli` | `completed.stdout or ""` -> `"XXXX"` | CLI-T3: a `None` stdout/stderr is empty |
+| `outcomes` | `" ".join(spec)` -> `"XX XX"` | OUT-T1: messages are joined by one space before `Line: <n>` (quirk) |
+| `outcomes` | `txt + " " + error` -> `"XX XX"` | OUT-T2: the log and the error are joined by one space for rule 4 (quirk) |
+| `outcomes` | `read_mutant_dir`: log `encoding=None` / dropped; `.scl` `encoding=None` / dropped, `errors=None` / dropped / `"XXreplaceXX"` / `"REPLACE"` (8) | OUT-T3: both are UTF-8 with replacement on any platform |
+| `harness` | rule 3 `[A-Za-z_]` -> `[a-za-z_]` (no case flag on rule 3) | HAR-T1: `Speed : INT := 5;` is rewritten |
+| `harness` | `_interface_variables`: `split(":=", 1)` -> `rsplit` | HAR-T2: the type ends at the first `:=` (`s : STRING := 'a:=b';` has type `STRING`) |
+
+### Copied code: equivalent mutants, proposed to the author (not applied)
+
+§9.0 allows no pragma or simplification in copied code. These 26 stay as survivors; the gate
+passes with them (`plcverif` 95.24 %). For each, the author can choose an exclusion (a pragma plus
+a row in `docs/mutation-exclusions.md`) or the simplification, as an approved change to the copy.
+
+| # | Mutant(s) | Why no input can tell it apart | Proposal |
+|---|---|---|---|
+| P1 | `results.parse_verification_result`: the pattern spelled `result:` or `<TD ...RESULT:...<B>` (2) | the pattern is compiled with `re.IGNORECASE` | exclusion |
+| P2 | `results.parse_counterexample_html`: `not beginnings or not endings or len(...) != len(...)` -> `not beginnings and not endings or ...` | when exactly one is empty, the lengths differ; when both are empty, both forms are true | simplification: `if not beginnings or len(beginnings) != len(endings):` |
+| P3 | `results.parse_counterexample_html`: `rsplit(".", maxsplit=1)[-1]` -> no maxsplit, `maxsplit=2` (2) | the last segment is the same for every `maxsplit >= 1` and for `-1` | simplification: `variable.rpartition(".")[2]` |
+| P4 | `results.parse_counterexample_file`: `pou_name=pou_name` -> `None` / dropped (2) | `pou_name` has no effect (contract: "accepted but has no effect") | simplification: do not pass it on (keep the parameter), or exclusion |
+| P5 | `cli._text`: `decode("utf-8", ...)` -> `decode(errors=...)`, `"UTF-8"` (2) | `bytes.decode` defaults to UTF-8 whatever the locale; codec names are case-insensitive (exclusions 3 to 5) | simplification: `value.decode(errors="replace")`; its `errors` mutants stay killable by the contract's "with replacement". `_text` is the builder's own helper in the copied file. |
+| P6 | `outcomes.classify`: `txt = cli_log_text or ""` -> `or "XXXX"` | none of the rules 3 to 6 matches `XXXX`, and the `cli_log_text is None` checks read the argument, not `txt` | exclusion |
+| P7 | `outcomes.classify`: `detail = ""` -> `None`, `"XXXX"` (2) | `detail` is reassigned in rule 3 before it is returned, and every other return uses its own literal: a dead store | simplification: delete `detail = ""` |
+| P8 | `outcomes.classify`: `" ".join(dash)` -> `"XX XX".join(dash)` | `\((\d+):\d+\)` has no space, so a match never spans a separator; the first match is the same | exclusion |
+| P9 | `outcomes.classify`: `str(error or "")` -> `or "XXXX"` | the rule 4 pattern ends in `seconds`; `XXXX` can neither end nor complete a match | exclusion |
+| P10 | `outcomes.classify`: `or [""]` -> `or ["XXXX"]` in rule 6 | rule 6 is reached only when the log contains `NumberFormatException`, so `findall` is never empty | simplification: `re.findall(...)[-1][:200]` |
+| P11 | `outcomes.read_mutant_dir`: `encoding="UTF-8"` spelling for the log and the `.scl` files (2) | codec names are case-insensitive (exclusions 3 to 5) | exclusion |
+| P12 | `harness`: `"INPUT"` / `"OUTPUT"` -> lower case in `export_comparison_sources` (2) | `_interface_variables` uses `(?is)`, so the section name matches in any case | exclusion |
+| P13 | `harness.normalize_plcverif_source` rules 1 and 2: `[A-Za-z_]` -> `[a-za-z_]` / `[A-ZA-Z_]`, the name in lower case (4) | both are compiled with `re.IGNORECASE` | exclusion |
+| P14 | `harness._interface_variables`: `split(":=", 1)` -> no maxsplit, `2` (2); `[A-Za-z_]` -> `[a-za-z_]` under `(?im)` (1) | `[0]` is the same for every `maxsplit`; the class is case-insensitive | exclusion, or simplification `partition(":=")[0]` (its `rpartition` mutant is killed by HAR-T2) |
+
+**The builder's do-not-mutate idea for `plcverif/cli.py` (plan §6.3): not supported. Proposal:
+do not add it.**
+- `cli.py` has 15 survivors. 13 are killable without PLCverif: CLI-T1 to CLI-T3, with
+  `subprocess.run` replaced, as the contract already describes.
+- The other 2 are the `_text` spellings (P5).
+- `plcverif/cli.py` has 100 % branch coverage from the clean-room tests, so nothing in it needs
+  the real tool except the `subprocess.run` call. A do-not-mutate entry would drop about 100
+  mutants that the tests kill today.
+- This gate change was not applied.
+
+### Gate changes for the author
+
+- **Proposal, applied already: `docs/mutation-exclusions.md` row 13.** The builder put
+  `# pragma: no mutate - json.dumps escapes non-ASCII: text is ASCII` on the `encoding=ENCODING`
+  line of the `summary.json` write in `app/verify.py`, without a row in the exclusions file. The
+  triager added row 13 (8c56292).
+  - **Reason:** `json.dumps` with its default `ensure_ascii=True` writes only ASCII, even when
+    the classifier details hold non-ASCII text. Every encoding Python can choose is an ASCII
+    superset, so `encoding=None` and a dropped argument write the same bytes. This is the
+    argument of rows 7 to 9.
+  - The `newline="\n"` argument on the next line stays mutated and is tested
+    (`test_the_summary_file`).
+  - **The author decides whether the pragma and row 13 stay.** If they do not, the alternative
+    is to drop the pragma and kill the two mutants with a test that makes the encoding matter.
+    No such test is possible while the text is ASCII.
+- **Tightening, applied: the `# pragma: no cover` on `plcverif/analyse.py` `CliTool.run` is
+  removed.** The method is tested with `PlcverifCli` replaced.
+- No threshold, snapshot or fixture was changed. No new pragma was added.
+
+### Quirks recorded in the contracts (kept, copy-first)
+
+- `plcverif.harness.md` rule 3, written down at the coordinator's request (6ed8ea1):
+  - **(a)** A whitespace-only type or value counts as not empty: `x :  := 5;` gives `x :  ;`,
+    `x : INT := ;` gives `x : INT;`. Only truly empty parts are refused: `x : INT :=;` and
+    `x ::= 5;` are unchanged.
+  - **(b)** The whitespace around `:=` may span line breaks, and the declaration is then joined
+    into one line:
+    - `x : INT :=\n5;` gives `x : INT;`, and `x : INT\n:= 5;` gives `x : INT;`;
+    - in CRLF text, `\r\n` inside the declaration goes;
+    - unchanged: `x : INT :=\n;` and `x :\n:= 5;`.
+  - **(c)** A value is cut at its first `;`: `s : STRING := 'a;b';` gives `s : STRING;b';`. This
+    is the latent bug that was already reported; it is now marked as a quirk.
+- `plcverif.outcomes.md`:
+  - OUT-T1: a `Line: <n>` number can come from two `Error:` messages joined by a space.
+  - OUT-T2: the job-timeout message can be split between the log and the error.
+
+### mutmut stale statistics (tooling note)
+
+- The final gate run (below) left 3 survivors in the new `Selection.matches_status`
+  (`stale_ok = None`, `or`, `not in`).
+- `tests/unit/app/test_selection.py::test_status_filter` kills all three. I checked this by
+  applying each mutant by hand.
+- mutmut's incremental statistics had mapped the new method only to the tests that had changed
+  (`test_verify.py`). They did not include the unchanged tests that reach it through
+  `Selection.matches`.
+- I moved the clone's stale `mutants/mutmut-stats.json` aside, so that mutmut collected fresh
+  statistics, and reran `nox -s mutate -- app` (result below). No gate setting was touched.
+- Recommendation (TODO candidate): `tools/mutate_wsl.sh` could drop the stats file when a
+  function is new, or on every full run. As it stands, a method extracted from a tested one can
+  look untested.
+
+## Final gates
+
+`uv run nox -s gates` on 00c809d (mutmut capped at 2 workers) exited 0 after 31 minutes:
+
+```
+1361 passed, 1 skipped, 2 xfailed in 68.20s      (the 2 xfails are the phase 3 / 4 contract marks)
+Required test coverage of 90% reached. Total coverage: 99.42%
+
+branch coverage per package (gate 95 %)
+ok    config     100.00 %
+ok    model      100.00 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.92 %
+ok    report     100.00 %
+ok    plcverif   100.00 %
+gate passed
+ANTLR sync check OK (8 files, ANTLR 4.13.2)
+
+mutation score per package (gate 85 %)
+ok    config     100.00 % (killed 429)
+ok    model      100.00 % (killed 1225)
+ok    analysis   100.00 % (killed 68, timeout 1)
+ok    mutation   100.00 % (killed 135)
+ok    plans      100.00 % (killed 209)
+ok    app         99.84 % (killed 1880, survived 3)   (stale mutmut statistics, see the Triage section)
+ok    report     100.00 % (killed 185)
+ok    plcverif    95.24 % (killed 1316, survived 66, timeout 6)
+ok    platforms  100.00 % (killed 944, timeout 20)
+gate passed
+```
+
+After fresh mutmut statistics (the stale `mutmut-stats.json` moved aside in the WSL clone),
+`uv run nox -s mutate -- app` on 00c809d exited 0 after 6 minutes:
+
+```
+mutation score per package (gate 85 %)
+ok    app        100.00 % (killed 1883)
+gate passed
+```
+
+- Survivors left: 66, all in the copied `plcverif` modules (`cli` 15, `results` 22, `outcomes`
+  18, `harness` 11).
+  - 40 need the clean-room tests of the contract clauses RES-T1..6, CLI-T1..3, OUT-T1..3 and
+    HAR-T1..2.
+  - 26 are equivalent, proposals P1–P14 above.
+  - Once the clean-room tests are in, `plcverif` should be at about 98 % (26 survivors out of
+    about 1390 mutants).
+- Mutation exclusions: 12 -> 13 rows. Row 13 is a proposal for the author (see "Gate changes for
+  the author").
+- Pragmas: none new. One `# pragma: no cover` was removed (`CliTool.run`).
+- No threshold or snapshot was changed.
+- Tests: 1336 -> 1361 passed (25 new tests and cases).
+- Triage commits:
+  - 6ed8ea1: harness quirks in the contract.
+  - 5d57bc4: `config/env`.
+  - 37d4023: codesys `declarations`.
+  - c200106: `plcverif/analyse`.
+  - 6ea59b3: `plcverif/sources`.
+  - 960cbed: `app/verify` and `Selection.matches_status`.
+  - 8c56292: exclusion row 13.
+  - dfe8ad1, 00c809d: contract clauses.
+  - This report.
+- Review points for the checkpoint:
+  - row 13;
+  - P1–P14;
+  - the do-not-mutate proposal (not supported);
+  - the harness and outcomes quirks;
+  - `Selection.matches_status`, a new public method in shared `app/selection.py`;
+  - the `Resolver` note in `sources.py`: the declared name equals the asked identifier except
+    for case. `_reachable` now relies on it.
