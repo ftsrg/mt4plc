@@ -139,6 +139,48 @@ classes are exercised on recorded outputs:
 - `source_generation_error`: METHOD mutants, unbuildable sources, and a target without
   inputs/outputs.
 
+## Clean-room tests: contract corrections
+
+The clean-room tester's suites (d4389e1) had 5 failing tests out of 1261. The tester committed with
+`SKIP=unit-tests` so the failures would be on record. I decided each case from the code and the
+campaign history, and did not change the tester's files.
+
+1. **R3 `summary.json` details** (`test_outcomes.py::test_recorded_r3_parse_errors_match_the_recorded_summary`).
+   The fixture is the cause, not the contract. R3's `summary.json` was written on 2026-10-31 at
+   21:07 by campaign commit `e979302`'s classifier. That classifier's rule 3 kept only the `Error:`
+   messages and derived the construct only from `Line: <n>`. The pinned `1152c24` version
+   (2026-11-01 01:43, "parse-error capture") added the `- ...` lines and the `(line:col)`
+   fallback. The contract now says which `summary.json` fields can be compared with the classifier,
+   and `R3_ft_avg/SOURCE.md` has a matching note.
+2. **`parse_verification_result`** (`test_only_the_bold_text_of_the_next_cell_counts`). The contract
+   was too broad. It now says the code's rule: the label cell holds only `Result:`, and the next
+   cell must start with `<b>`. Real reports always have this shape, so this is not a bug.
+3. **Short rows** (`test_kept_row_shorter_than_header`). The contract was wrong. It now gives the
+   exact rule: a row needs only the columns it is read from (input rows the Beginning columns,
+   kept output rows the End columns). It includes the 5-cell versus 6-cell example.
+
+I also filled the tester's other gaps from the code, and checked each against it:
+- **cli**: the binary check runs first; the output folder is created before arguments are checked;
+  the exact `subprocess.run` arguments (no `cwd`, no shell); an existing log is overwritten.
+- **results**: how cell text is read; the direction match ignores case; an empty value is kept as
+  `""`; duplicate rows are not removed; the `<b>Result:</b>` label does not match.
+- **harness**: which lines stay empty; whitespace and dotted names in the rewrites; a `;` inside an
+  initial value; CR characters are kept.
+- **outcomes**: `Error: ` must start the line; one `NumberFormatException` match per line; rules 7
+  and 9 keep the last 300 characters (`"None"` when there is no error); `read_mutant_dir` with
+  several logs is unspecified (glob order); `splitlines` line counting.
+
+**Latent bug found in copied code (reported, not fixed; a fix would be a §9.0 change).**
+`normalize_plcverif_source` rule 3 cuts an initial value at its first `;`, so
+`s : STRING := 'a;b';` becomes `s : STRING;b';`, which is broken ST. None of R1–R3's PLCverif
+sources trigger it. The contract now describes the behaviour as it is.
+
+**Process note: the clean room was exposed briefly.** The first test run of `results.py` printed a
+few lines of `results.py` in a pytest traceback, including the regex in
+`parse_verification_result`. The clean-room tester says its inputs and expected values were
+written before that. The test of the `Result:` shape (case 2) was then decided against the
+corrected contract.
+
 ## Open questions (in `TODO.md`, phase 5 section)
 
 - `Project.declarations` (provisional).
