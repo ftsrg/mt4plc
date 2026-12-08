@@ -118,6 +118,9 @@ is a fix beyond §9.0, listed in the module's docstring and contract:
     now logged and treated as a failed command (the systray fallback still runs).
 15. **materializer** (3f0ac7d): a manifest that is valid JSON but not an object raised
     `AttributeError`; it now means rebuild, like other damaged manifests.
+16. **materializer, manifest not UTF-8** (1365a48, second clean-room review): bytes such as
+    `ff fe 00 01` raised `UnicodeDecodeError` (a `ValueError` the copied `except (OSError,
+    JSONDecodeError)` did not catch); now `except (OSError, ValueError)`, so it means rebuild.
 
 ## Interfaces changed
 
@@ -261,6 +264,23 @@ sleep on failure); scriptengine (marker form and writer, `profile_name` / `scrip
 an output, unknown target/suite/helper, robocopy failing to start, non-Windows copy, accepted
 helper declaration forms); materializer (`source_hash` scope, damaged manifest, `object_count`).
 
+**Second review** (after the testers realigned, dc73a19): four pending findings.
+
+| Finding | Decision | Evidence |
+|---|---|---|
+| conversion: blank lines around `END_PROPERTY` are collapsed (contract said the line break stays) | (a), the copied behaviour kept as a quirk | `re.sub(r"(?im)^\s*END_PROPERTY\s*$", "", body)`: `^\s*` and `\s*$` also take the whitespace-only lines before and after, so the texts around are joined by exactly `\n\n`. Harmless for the 3.5 accessor text; the contract was mine and wrong. |
+| scriptengine: the coding line is added although the script declares it (2 cases) | (a) | The copied check looks at the first two lines **after** `import traceback` and the error hook were prepended, so it never sees the script's own declaration; the line is always added. Changing it would leave the script's declaration on line 7 or later, where it has no effect (PEP 263). |
+| materializer: a non-UTF-8 manifest raises | (b) 16. | `UnicodeDecodeError` was not caught. |
+
+Gaps answered in the contracts: conversion (object declaration/implementation of the
+`PROPERTY P : T` + `GET`/`SET` layout; the header line is not part of the implementation of a
+`PROPERTY_GET P` accessor; branch `179->178` is reachable: an `END_<other kind>` line before the
+matching terminator stays in the body); layout (`taskGroups: null` is an error; line 253 is dead
+through the public interface); scriptengine (`_kill_tree` with `taskkill` failing or the process
+gone; the `extra_args` of `run_campaign_in_project`); harness (text from a CRLF source is written
+as LF; "found <n>" is 0 after discovery); materializer (the exact `source_hash` input).
+No CODESYS run was needed: no fix changes what the harness or the Script Engine job does.
+
 **Process notes.**
 - One tester printed rendered Script Engine scripts through the public API (`ScriptBuilder`),
   which shows template body text: a partial exposure of copied code to the clean room. The
@@ -300,6 +320,19 @@ test. Expected values come from the contracts, the recorded outputs (`SOURCE.md`
   fails like R5's (added to the "Runtime faults" item).
 
 ## Gates
+
+**After the second clean-room review** (e585ad5): `uv run nox -s tests` exit 1; coverage
+98.75 %, import-linter and the pragma check pass; `1881 passed, 2 skipped, 1 deselected,
+1 xfailed, 3 failed`. The 3 failures are the second-review findings decided (a), whose contracts
+now describe the kept behaviour (the testers align them); the materializer finding passes:
+
+```text
+FAILED tests/pending_findings/test_conversion_findings.py::test_end_property_lines_are_emptied_but_their_line_breaks_stay
+FAILED tests/pending_findings/test_scriptengine_findings.py::test_no_coding_line_is_added_when_one_of_the_first_two_lines_declares_it[# -*- coding: utf-8 -*-\nx = 1\n]
+FAILED tests/pending_findings/test_scriptengine_findings.py::test_no_coding_line_is_added_when_one_of_the_first_two_lines_declares_it[#!/usr/bin/env python\n# coding: utf-8\nx = 1\n]
+= 3 failed, 1881 passed, 2 skipped, 1 deselected, 1 xfailed in 175.59s (0:02:55) =
+Required test coverage of 90% reached. Total coverage: 98.75%
+```
 
 **After the clean-room findings** (HEAD after the report commit, 2026-12-08): `uv run nox -s
 tests` exit 1; coverage 98.31 % (gate 90 % reached), import-linter and the pragma check pass,
