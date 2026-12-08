@@ -5,7 +5,8 @@ pass, then builds it. The 3.5 project is created from scratch (no base project i
 
 Source: the old tool, `adapters/codesys4_materializer.py` at the pinned commit. Changes: imports;
 `materialize` takes `inventory_path` (passed to the build, which writes the object inventory of
-the check record, plan §3.3).
+the check record, plan §3.3); fixes after the clean-room review: the manifest is written with LF,
+and a manifest that is JSON but not an object means rebuild.
 
 ## Interface
 
@@ -21,22 +22,33 @@ the check record, plan §3.3).
 - `.materialize(adapter, layout, output_project, conversion_log_path, build_log_path,
   inventory_path) -> MaterializationResult`:
   1. `prepare`.
-  2. **Reuse**: when `output_project` exists and its manifest (`<output_project stem>
-     .manifest.json` next to it) has `manifest_version == 2` and the same `source_hash`, nothing
-     runs; the result has `reused=True` and `object_count` from the manifest.
+  2. **Reuse**: when `output_project` is a file and its manifest (`<output_project stem>
+     .manifest.json` next to it) is a file holding a JSON object with `manifest_version == 2`
+     and the same `source_hash`, nothing runs; the result has `reused=True` and
+     `object_count = int(manifest["object_count"])`, or the number of records when the key is
+     missing. Quirk (kept, copy-first): `object_count` is not checked against the records; a
+     string such as `"5"` gives 5, and a value `int()` rejects (`"abc"`, `null`) raises
+     `ValueError` / `TypeError` from `materialize`.
+     **A damaged manifest means rebuild**, never an error: unreadable, not valid JSON, or valid
+     JSON that is not an object (fixed after the clean-room review: a list raised
+     `AttributeError`), a missing or different `manifest_version` or `source_hash`.
   3. Else removes the tool-owned files of a previous project (`<stem>.project`, `<stem>-*.opt`,
      `<stem>.~u`, `<stem>.manifest.json` in that folder; nothing else), runs the script with
      `adapter._run_script(project_path=output, script_content=script, step_name="materialize")`,
      then `adapter.validate_project_build(output, build_log_path, inventory_path)` (errors
      propagate), and writes the manifest: `manifest_version`, `project_path`, `source_hash`,
-     `object_count`, `conversion_log_path`, `build_log_path`.
+     `object_count` (the number of records), `conversion_log_path`, `build_log_path` (JSON with
+     indent 2, UTF-8, LF line endings, no final newline). When the script or the build fails, no
+     manifest is written, so the next call rebuilds.
 - `.manifest_path(output_project) -> Path` (class method): the path above.
 - `MaterializationResult` (frozen): `project_path`, `conversion_log_path`, `object_count`,
   `reused=False`.
 
-`source_hash` covers the device fields, library ids, placeholders and task groups (as JSON with
-sorted keys) and, per record in order, the source's relative path and the file's bytes. Any change
-to those makes a new materialization.
+`source_hash` is the SHA-256 hex digest of: the device fields, library ids, placeholders and
+task groups (as JSON with sorted keys), then, per record in order, the source's relative path
+(UTF-8) and the file's bytes. Any change to those makes a new materialization. Nothing else is
+covered: other files of the project (e.g. other keys of the JSON files), the mt4plc version and
+the script templates do not change the hash (`MANIFEST_VERSION` is raised by hand for that).
 
 `adapter` is a `scriptengine.Codesys35Adapter` or a stand-in with `_run_script(project_path=...,
 script_content=..., step_name=...)` and `validate_project_build(project, messages, inventory)`.

@@ -8,7 +8,10 @@ program for all targets of a run, scheduled in the project's task.
 Source: the old tool, `adapters/codesys4_mutation.py` (harness part) and `core/manager.py`
 (`_schedule_native_runner`) at the pinned commit. Approved changes (plan §3.3a, TODO.md Decided
 2026-12-07): several targets in one `MUT_RUNNER`; user METHODs and PROPERTYs carried and mutated;
-helper copies named `<helper>_HMut_<id>`.
+helper copies named `<helper>_HMut_<id>`. Fixes after the clean-room review (phase 4 report):
+generated files are written with LF line endings (were CRLF on Windows); an FB helper's
+declaration `h : H;` is replaced whatever the spacing around the colon (the copied pattern needed
+a word character right before `:`, so such helpers' mutants were never evaluated).
 
 ## Interface
 
@@ -16,12 +19,18 @@ helper copies named `<helper>_HMut_<id>`.
   `output_root` (must not exist: `FileExistsError`) without `.bootapp`, `.compileContexts`,
   `.intermediate` and `.library-cache`; then copies `.library-cache` separately (robocopy on
   Windows, which handles paths near 260 characters; robocopy exit code >= 8 is a
-  `RuntimeError`). Returns the new root (no `\\?\` prefix).
+  `RuntimeError` with robocopy's output; robocopy that cannot be started (`OSError`) is a
+  `RuntimeError("Unable to copy the CODESYS library cache")` with the `OSError` as cause; on other
+  systems `shutil.copytree`). No `.library-cache` in the source: nothing is copied. Returns the
+  new root (no `\\?\` prefix).
 - `generate_native_artifacts(layout, project_root, target_name, suite_name, mutants,
   auxiliary_mutants=None) -> RunnerTarget`: writes the harness of one target into
   `<project_root>/Application.iecapp^` (the layout is of the same project). `mutants` are mt4plc
   `Mutant`s located in `target_name` (its file or one of its METHOD/PROPERTY files);
-  `auxiliary_mutants` is a sequence of `(helper POU name, its mutants)`.
+  `auxiliary_mutants` is a sequence of `(helper POU name, its mutants)`. `target_name`,
+  `suite_name` and every helper name must be the object name of exactly one **top-level** source
+  file of the layout (a METHOD with that name does not count); otherwise
+  `Codesys4MutationError("Expected exactly one top-level native source for <name>, found <n>")`.
 - `write_runner(project_root, targets: Sequence[RunnerTarget])`: writes `MUT_RUNNER.prg.st`.
 - `schedule_runner(project_root)`: in `Application.iecapp^/TaskConfiguration.json`, the first task
   of the first group calls only `MUT_RUNNER`, every other task calls nothing (JSON rewritten
@@ -34,7 +43,15 @@ helper copies named `<helper>_HMut_<id>`.
 
 ## Generated objects for target `T` with test suite `S`
 
-All files are UTF-8, `\n` line endings. `I = interface_name_for(T)`.
+All files are UTF-8, `\n` line endings (also on Windows). `I = interface_name_for(T)`.
+
+**Terminators.** The generated FB texts (wrapper, mutant copies `T_Mut_<id>`, shadow suite) and
+the interface's user METHOD signatures end with `END_FUNCTION_BLOCK` / `END_METHOD` and a newline:
+the text is stripped of trailing whitespace and the terminator is appended unless it already ends
+with it (case-insensitive). Helper copies (`H_HMut_<id>`) and copied METHOD/PROPERTY files are
+written as they are (they keep the user's own terminators); the other generated files (`.prop`,
+`.prop.st`, `Call`, `FB_Init`, the wrapper's forwarding METHOD/PROPERTY files, `MUT_RUNNER`,
+`I.itf`) are written with their terminators.
 
 - **Interface** `I.itf` (`INTERFACE I` / `END_INTERFACE`) and `I.itf^/`:
   - per VAR_INPUT / VAR_OUTPUT variable `v : type` of `T` (not VAR_IN_OUT): `v.prop` with
@@ -49,7 +66,9 @@ All files are UTF-8, `\n` line endings. `I = interface_name_for(T)`.
     `END_PROPERTY` per accessor the file has.
 - **Wrapper** `T_Wrapper.fb.st`: `FUNCTION_BLOCK T_Wrapper IMPLEMENTS I` with empty VAR_INPUT /
   VAR_OUTPUT and `VAR fbReal : T; END_VAR`; in `T_Wrapper.fb.st^/`: per interface variable `v`,
-  `v.prop.st` whose GET reads `fbReal.v` and whose SET writes `fbReal.v` (empty SET for outputs);
+  `v.prop.st` whose GET reads `fbReal.v` and whose SET writes `fbReal.v`; for a VAR_OUTPUT `v`
+  the SET accessor is present (the interface declares one) but its body is an empty line
+  (`PROPERTY_SET v : type`, empty line, `END_PROPERTY`);
   `Call.meth.st` calling `fbReal();`; `FB_Init.meth.st`; per user METHOD `m` a `m.meth.st` with
   the interface signature and the body `m := fbReal.m(<in> := <in>, <out> => <out>, ...);` (or
   `fbReal.m(...);` without a return type); per user PROPERTY `p` a `p.prop.st` forwarding each
@@ -68,9 +87,14 @@ All files are UTF-8, `\n` line endings. `I = interface_name_for(T)`.
 - **Helper mutants** (`auxiliary_mutants`): per `(H, mutants)` and mutant `m`: a renamed copy
   `Mutants/H_HMut_<id>.fn.st` (FUNCTION; the function's result variable renamed too) or
   `.fb.st` (FB, with its METHOD/PROPERTY files copied into `H_HMut_<id>.fb.st^/`, the mutated one
-  mutated), and a copy `Mutants/T_Mut_<id>` of `T` (as above, unmutated) whose calls `H(` (FUNCTION)
-  or declarations `: H;` (FB) use `H_HMut_<id>`. A FUNCTION/FB declaration that cannot be renamed
-  is a `Codesys4MutationError`.
+  mutated), and a copy `Mutants/T_Mut_<id>` of `T` (as above, unmutated) whose calls `H(` (FUNCTION;
+  not member calls `x.H(`) or declarations `: H;` (FB; any spacing around `:` and before `;`,
+  case-insensitive, e.g. `h : H;`, `h:H;`, `buff :	delay;`) use `H_HMut_<id>`. A FUNCTION/FB
+  declaration that cannot be renamed is a `Codesys4MutationError`.
+  Quirk (kept, copy-first): only that exact declaration form is replaced; `h : H := (...);`,
+  `ARRAY [..] OF H;` or a pointer/reference to `H` keep `H`, so mutants of such a helper are never
+  evaluated by that copy. Helper mutants reach only `T`'s own calls/declarations (TODO.md Decided
+  2026-12-07: an FB instance nested in another helper still uses the original).
 - **Shadow suite** `S_Shadow.fb.st`: `S`'s text with its header replaced by `FUNCTION_BLOCK
   S_Shadow EXTENDS coUnit.FB_TestSuite` and `: T;` replaced by `: I;`; its METHOD files are copied
   into `S_Shadow.fb.st^/` with `sut()` replaced by `sut.Call()`.
@@ -95,6 +119,12 @@ that target `fbMutant_<id>_T<k> : <target>_Mut_<id>`, `fbTestSuiteMutant_<id>_T<
 `CoUnit.GVL_coUnit.coUnitRunner.AllTestSuitesFinished`; 11 copies the results; 12 sets the flags
 from `NumberOfFailedTests` by suite name. `CoUnit.RUN();` is called every cycle. A mutant
 evaluated by two targets appears once per target.
+
+Quirk (kept, copy-first): state 12 matches a suite by `FIND(<suite name>, '<instance name>') > 0`,
+so with 10 or more targets `fbTestSuiteReal_T1` also matches `..._T10` ... `..._T19` (and a
+mutant's `_T1` its `_T1x`), and those PLC-side flags can be wrong. The flags are diagnostics
+only: mt4plc takes every verdict from the xUnit report, matching suite names exactly
+(`outcomes.evaluate`).
 
 ## Observed
 

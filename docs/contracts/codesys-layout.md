@@ -4,7 +4,9 @@ Reads a CODESYS 4 project folder (`<name>.fbsdev`) as the copied conversion, mat
 harness need it: its source files with object metadata, its device, libraries and tasks. It does
 not give mutation positions (that is `project.py`, the `Project` protocol).
 
-Source: the old tool, `adapters/codesys4_project.py` at the pinned commit. Changes: typing only.
+Source: the old tool, `adapters/codesys4_project.py` at the pinned commit. Changes: typing; one
+fix after the clean-room review (a `TaskConfiguration.json` that is not an object is a
+`Codesys4ProjectError`).
 
 ## Interface
 
@@ -36,29 +38,54 @@ included) whose suffix is `.st`, `.itf`, `.meth`, `.prop` or `.alias`, except in
 - `object_name` / `object_kind` come from the file name: the suffixes `.alias`, `.prg.st`,
   `.fb.st`, `.fn.st`, `.itf.st`, `.meth.st`, `.prop.st`, `.itf`, `.meth`, `.prop` give the kinds
   `alias`, `prg`, `fb`, `fn`, `itf`, `meth`, `prop`, `itf`, `meth`, `prop`; the name is the file
-  name without the suffix. Any other `.st` file has kind `unknown` and its stem as name.
+  name without the suffix. Any other `.st` file has kind `unknown` and its stem (the name without
+  the last suffix only) as name: `Globals.gvl.st` -> name `Globals.gvl`, kind `unknown`.
+- Two source files with the same object name under the same parent are an error **whatever their
+  kinds** (`X.fb.st` and `X.fn.st`, or `X.prg.st` and `X.st`, side by side).
 - `parent_object_name`: for a file inside a `<file>^` folder, the object name of `<file>`
   (`FB_Valve.fb.st^/Open.meth.st` -> parent `FB_Valve`); `None` for a top-level object.
-- `declarations`: for `.alias`, `(("TYPE", name),)` from a `TYPE <name> :` line (empty if none);
+- `declarations`: for `.alias`, `(("TYPE", name),)` from the **first** `TYPE <name> :` line
+  (empty if none; further `TYPE` lines are ignored, no error);
   otherwise every `PROGRAM|FUNCTION_BLOCK|FUNCTION|INTERFACE|METHOD|PROPERTY <name>` header at the
   start of a line (case-insensitive kind, upper-cased in the result). More than one is an error.
 - `folder_path`: the folders between the application folder and the file.
 - Text is read as UTF-8 with an optional BOM.
 
-**Device** (`Devices/DeviceTree.json`): `deviceName`, `identification.type` (int),
-`identification.id`, `identification.version`. A missing key or a wrong type is an error.
+**JSON files** (`DeviceTree.json`, `Libraries.json`, `TaskConfiguration.json`) are read as UTF-8
+**without** a BOM. Quirk (kept, copy-first): a file starting with a UTF-8 BOM does not parse and is
+a `Codesys4ProjectError` (CODESYS 4 writes these files without one). Malformed JSON, or a top-level
+value that is not an object, is a `Codesys4ProjectError` for each of the three files. A missing
+file is not an error: no `DeviceTree.json` gives `None` for all device fields (the materializer
+then refuses the project), no `Libraries.json` no libraries or placeholders, no
+`TaskConfiguration.json` `task_groups == ()`.
 
-**Libraries** (`Libraries.json`, `references` object): every reference with
-`"$type": "ManagedLibrary"` gives its `libraryId` (a non-empty string, else an error), in order;
-every `"$type": "Placeholder"` gives `(placeholder, resolution)`; the only known resolution is
-`Standard` -> `"Standard, * (System)"`; any other placeholder is an error.
+**Device** (`Devices/DeviceTree.json`): a missing `deviceName`, `identification`,
+`identification.type`, `.id` or `.version` key is an error, and so is a `type` that `int()`
+rejects (e.g. `"abc"`, `null`, an object). Quirk (kept, copy-first): the values are converted,
+not type-checked: `device_name` is `deviceName` as it is (any JSON value, `null` and numbers
+included; the materializer then refuses a `None` name); `device_type = int(type)` (so `"4096"` ->
+4096, `1.5` -> 1, `true` -> 1); `device_id = str(id)` and `device_version = str(version)` (so `7`
+-> `"7"`).
 
-**Tasks** (`TaskConfiguration.json`): `taskGroups` is a list of objects with a non-empty
-`groupName` and a `tasks` object; each task has `type` in `Cyclic`, `Freewheeling`, `Event`,
-`ExternalEvent`, `Status`, `ParentSynchron`, integer `interval` (microseconds, > 0, a whole number
-of milliseconds) and `priority` (> 0), `calls` (a list of non-empty names, default empty), and
-optional `watchdogEnable` (default false), `watchdogTime` and `watchdogSensitivity` (integers
->= 0, default 0). Anything else is an error. Each group becomes
+**Libraries** (`Libraries.json`, `references` object; missing `references`: no libraries): every
+reference with `"$type": "ManagedLibrary"` gives its `libraryId` (a non-empty string, else an
+error), in order; every `"$type": "Placeholder"` gives `(placeholder, resolution)`; the only known
+resolution is `Standard` -> `"Standard, * (System)"`; any other placeholder is an error. A
+reference with any other or no `$type` is ignored. `references` that is not an object (`null`
+included), or a reference that is not an object, is an error.
+
+**Tasks** (`TaskConfiguration.json`): `taskGroups` (missing: no groups, `task_groups == ()`) is a
+list of objects with a non-empty string `groupName`; `tasks` is an object of tasks (missing:
+the group has no tasks, quirk kept, copy-first); each task has `type` in `Cyclic`,
+`Freewheeling`, `Event`, `ExternalEvent`, `Status`, `ParentSynchron`, integer `interval`
+(microseconds, > 0, a whole number of milliseconds) and `priority` (> 0), `calls` (a list of
+non-empty strings, default empty), and optional `watchdogTime` and `watchdogSensitivity`
+(integers >= 0, default 0). Anything else is an error (JSON `true`/`false` pass as the integers
+1/0 there, a Python `bool` being an `int`). Quirk (kept, copy-first):
+`watchdogEnable` is not type-checked; `watchdog_enable` is its truth value (`bool(value)`,
+default false), so `"yes"` gives `True` and `0` / `""` give `False`. A `TaskConfiguration.json`
+whose top level is not an object (`[]`, `null`) is a `Codesys4ProjectError` (fixed after the
+clean-room review; it raised `AttributeError`). Each group becomes
 `{"name": <groupName>, "tasks": {<task>: {"type", "interval_ms", "priority", "calls" (tuple),
 "watchdog_enable", "watchdog_time", "watchdog_sensitivity"}}}`.
 

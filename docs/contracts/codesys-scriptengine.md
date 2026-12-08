@@ -11,11 +11,19 @@ commit. Changes: imports; the PLC login
 comes from the environment of the CODESYS child process (`MT4PLC_CODESYS_USER`,
 `MT4PLC_CODESYS_PASSWORD`), never from the script text; secrets are redacted from errors; only the
 started process tree is killed (approved change: never `taskkill /IM CODESYS.exe`); the build
-script writes the object inventory; the run script finds the device by a recursive search.
+script writes the object inventory; the run script finds the device by a recursive search. Fixes
+after the clean-room review (phase 4 report): one-pass template substitution, an empty project
+path is refused, the job's output is drained while waiting, the job script is written with LF.
 
 ## `ScriptBuilder`
 
-Each method returns the full script text; it raises `ValueError` when a required path is empty.
+Each method returns the full script text; it raises `ValueError` when a required path is empty:
+`project_path` and `conversion_log_path` (materialize); `proj_path`, `messages_path` and
+`inventory_path` (validate build); `proj_path`, `result_path` and `remote_result_path` (run
+campaign; the empty `proj_path` check was added after the clean-room review: before it, a script
+was rendered). Placeholders in a template are substituted in one pass: a value that
+itself contains a placeholder name (e.g. a library id `__OBJECTS__`) is inserted literally,
+never substituted again (fixed after the clean-room review).
 
 - `build_materialize_project_script(project_path, conversion_log_path, device_name, device_type,
   device_id, device_version, library_ids, library_placeholders, task_groups, objects)`:
@@ -56,16 +64,45 @@ Each method returns the full script text; it raises `ValueError` when a required
 
 ## `Codesys35Adapter(binary_path, env=None, secrets=(), on_log=<ignore>)`
 
-- `_run_script(project_path, script_content, ..., step_name)`: writes the script to a temp file
-  (`mt4plc_codesys_<step>__*.py`), adds a completion marker and an error hook, and runs
-  `CODESYS.exe --profile="<profile>" --project=<path> --runscript=<script> --noUI` through the
-  shell with environment `env`. The profile is the only `*.profile.xml` in `<CODESYS>\..\Profiles`
-  (several or none: `RuntimeError`). It waits for the marker or the process end, up to
-  `SCRIPT_TIMEOUT_SECONDS` (900); on timeout it kills the process tree it started (`taskkill /F
-  /T /PID <pid>`) and raises `RuntimeError`. A non-zero script result raises
-  `RuntimeError("CODESYS script failed with exit code <n>. CODESYS output: ...")` including the
-  script's traceback. Every message has each value in `secrets` replaced by `***`. Temp files are
-  removed.
+- `_run_script(project_path, script_content, script_args=None, profile_name=None,
+  extra_args=None, step_name="script") -> subprocess.CompletedProcess[str]`:
+  - **Script file.** Writes the script to a temp file `mt4plc_codesys_<step>__*.py` (`<step>` =
+    `step_name` with every character other than a letter, digit, `_` or `-` replaced by `_`,
+    `_` stripped from both ends; empty -> `script`), UTF-8 with LF line endings. It prepends
+    `import traceback` and an error hook, and a `# -*- coding: utf-8 -*-` line unless one of the
+    first two lines already declares it. In the script, `except Exception:` followed by
+    `exit_code = 1` additionally writes the traceback to a temp error file.
+  - **Completion marker.** The temp path `mt4plc_codesys_done_*.marker` does not exist at the
+    start. The generated job itself writes it, just before ending: before each
+    `    system.exit(code)` the line writes `str(code)`, before `system.exit(0)` it writes `0`,
+    before `    system.exit(1)` it writes `1` (text replacement in the script; the three
+    templates end through these calls). A script without such a call never writes the marker.
+  - **Command.** `[binary, "--profile", <profile>, "--project=<project>", "--runscript=<script>",
+    ("--scriptargs", json.dumps(script_args)) if script_args, *extra_args]`, with `--noUI`
+    appended to `extra_args` unless present (so every run is headless). Paths without the
+    `\\?\` prefix. Headless, the command is one string (`subprocess.list2cmdline`) with the
+    profile written `--profile="<profile>"` and run through the shell, with environment `env`.
+  - **Profile.** `profile_name` given (even `""`): used as is; `""` leaves out `--profile`.
+    `None`: the folder `Profiles` next to the folder holding the binary (`Path(binary_path)
+    .resolve().parent.parent / "Profiles"`, i.e. `<CODESYS>\..\Profiles` for
+    `<CODESYS>\Common\CODESYS.exe`) must hold exactly one `*.profile.xml`; the profile name is
+    its file name without `.profile.xml`. None or several: `RuntimeError("Headless CODESYS
+    execution requires an explicit profile ...")` before anything is started.
+  - **Waiting.** It reads the process's stdout and stderr continuously while waiting (fixed after
+    the clean-room review: they were read only at the end, so a job writing more than the pipe
+    buffer blocked until the timeout). It checks every 0.25 s: marker present -> the process tree
+    is killed if still running, and the result code is the marker's integer (empty -> 0); process
+    ended without a marker -> its exit code is the result; `SCRIPT_TIMEOUT_SECONDS` (900) passed
+    -> it kills the process tree it started (`taskkill /F /T /PID <pid>`) and raises
+    `RuntimeError("CODESYS script did not signal completion within 900 seconds. ...")` with the
+    output.
+  - **Result.** Code 0: `CompletedProcess(command, 0, stdout, stderr)`. Non-zero:
+    `RuntimeError("CODESYS script failed with exit code <n>.")`, followed by `CODESYS output:` and
+    stdout/stderr plus the script's traceback (from the error file) when there is any output.
+    Every message has each value in `secrets` replaced by `***`. The script, marker and error
+    temp files are removed in every case.
+  - `validate_project_build` passes no `profile_name`, `script_args` or `extra_args`;
+    `run_campaign_in_project` passes its own `profile_name` and `extra_args`.
 - `validate_project_build(project_path, messages_path, inventory_path)`: runs the build script;
   the "no completion messages" error is accepted when the CODESYS output says
   `Build complete -- 0 errors` (or `Compile complete -- 0 errors`) and has no `Build: Error:` /
