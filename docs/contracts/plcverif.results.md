@@ -35,8 +35,17 @@ def merge_traces(rows: Sequence[CounterexampleRow]) -> tuple[CounterexampleRow, 
 
 ## `parse_verification_result`
 
-The function finds the first table row whose label cell reads `Result:` and returns the bold text
-in the next cell. Internal whitespace is collapsed, and the text is casefolded.
+The function looks for the first place in the HTML where a `<td ...>` cell contains only
+`Result:` (case-insensitive, surrounding whitespace allowed, no tags inside the cell) and is
+followed, after optional whitespace, by a second `<td ...>` cell whose content **starts** with
+`<b>` (whitespace allowed before and after the tag). The verdict is the text after that `<b>`,
+up to the next `<`. Internal whitespace is collapsed and the text is casefolded.
+
+Real PLCverif reports always have this shape: `<td class="lnheader">Result:</td><td ...><b>Violated</b></td>`.
+Shapes that do **not** match, and so give "missing its verification result":
+- a label with markup, such as `<td><b>Result:</b></td>`;
+- a next cell whose bold text is not at its start, such as `<td>verdict: <b>Satisfied</b></td>`
+  (text before the `<b>`).
 
 | Report shows | Returns / raises |
 | --- | --- |
@@ -48,7 +57,10 @@ in the next cell. Internal whitespace is collapsed, and the text is casefolded.
 
 ## `parse_counterexample_html`
 
-The input is the report's counterexample table. The header row is the first row whose second cell
+The input is the report's counterexample table. Every `<tr>` of the HTML becomes a row and every
+`<td>`/`<th>` a cell. A cell's text is all the text inside it, including text in nested tags such
+as `<small><i>INPUT BOOL</i></small>`. Whitespace runs are collapsed to one space and the text is
+stripped. Character references (`&amp;`) are decoded. An empty cell gives `""`. The header row is the first row whose second cell
 is `Variable` (case-insensitive) and that has at least 3 cells. Header cells that start with
 `Beginning of Cycle` are input columns (`i`); cells that start with `End of Cycle` are output
 columns (`o`). The k-th Beginning column and the k-th End column together form state `state<k-1>`.
@@ -56,14 +68,19 @@ columns (`o`). The k-th Beginning column and the k-th End column together form s
 A row below the header is turned into test rows as follows:
 
 - Rows with fewer than 3 cells, and repeated header rows, are skipped.
-- The first cell gives the direction. Rows whose first cell starts with `INPUT` become input rows.
+- The first cell gives the direction, compared case-insensitively (`INPUT BOOL`, `input bool` and
+  `Input` all count). Rows whose first cell starts with `INPUT` become input rows.
   Rows whose first cell starts with `OUTPUT` are kept only when the variable (after the
   `instance.` prefix is removed) starts with `original.`. All other rows are skipped, for example
   `LOCAL ...` rows, the mutant's outputs, and `instance.outputs_match`.
 - The variable becomes `<sut_name>.<last dotted segment>`. For example,
   `instance.original.y0` becomes `sut.y0`, and `instance.x0` becomes `sut.x0`.
 - Values are stripped. `true` and `false` (in any case) become `TRUE` and `FALSE`. Every other
-  value is kept as it is, for example `0`, `19` and `3.5`.
+  value is kept as it is, for example `0`, `19` and `3.5`. An empty cell gives the value `""`; the
+  row is still produced.
+- Rows are not de-duplicated. If two kept table rows give the same variable name (the same row
+  twice, or two variables with the same last segment), each produces its own rows, so the result
+  holds the same (state, direction, variable) more than once.
 - An input row produces one test row per state, using that state's Beginning column. An output row
   produces one test row per state, using that state's End column.
 
@@ -78,8 +95,18 @@ Errors:
 | no header row | `PlcverifResultError("PLCverif counterexample table is missing its header")` |
 | no Beginning or no End columns, or different numbers of each | `PlcverifResultError("PLCverif counterexample table has no states")` |
 | an INPUT/OUTPUT row with an empty variable | `PlcverifResultError("PLCverif counterexample contains an unnamed variable")` |
-| a kept row is shorter than the header | `PlcverifResultError("PLCverif counterexample row has fewer values than its header")` |
+| a kept row lacks a column it needs (see below) | `PlcverifResultError("PLCverif counterexample row has fewer values than its header")` |
 | no rows kept | `PlcverifResultError("PLCverif counterexample table contains no I/O variables")` |
+
+**Short rows.** A row is not checked against the header's length. Only the columns the row is read
+from must exist: an input row needs every `Beginning of Cycle` column, and a kept output row needs
+every `End of Cycle` column. So with the header `["", "Variable", B1, E1, B2, E2]` (6 cells, the
+Beginning columns at index 2 and 4, the End columns at 3 and 5):
+- a 5-cell INPUT row passes (it uses columns 2 and 4);
+- a 5-cell kept OUTPUT row raises (it needs column 5).
+
+Rows with fewer than 3 cells are skipped without error, and so are rows that are not kept (for
+example a short `LOCAL` row, or a short output row of the mutant).
 
 A report with a `Satisfied` verdict has no counterexample table, so parsing it raises the
 "missing its header" error.

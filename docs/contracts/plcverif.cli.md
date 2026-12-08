@@ -70,15 +70,20 @@ Errors are raised as `ValueError`, in this order of checking:
 ## `run`
 
 1. If `binary_path` is not an existing file, it raises
-   `PlcverifCliError("PLCverif CLI not found: <binary_path>")` and does nothing else.
+   `PlcverifCliError("PLCverif CLI not found: <binary_path>")` and does nothing else. This check
+   comes first: with a missing binary *and* invalid arguments, the error is this one, not a
+   `ValueError`.
 2. `output_dir` is expanded (`~`), resolved to an absolute path and created, with parents.
-3. It runs the `build_command` argv, using the resolved output dir, with
-   `timeout=timeout_seconds`. It does not use a shell, and it decodes the output as UTF-8 with
-   `errors="replace"`. The argument checks above apply first, so a `ValueError` is raised before
-   any process starts.
-4. When `log_path` is given, the log is written as UTF-8 with LF line endings, and its parent
-   folders are created. The log is these lines joined by `"\n"` (there is no trailing newline after
-   the stderr text):
+3. It builds the argv with `build_command`, using the resolved output dir. Invalid arguments raise
+   the `ValueError`s above here: after step 2, so **the output folder has already been created**,
+   but before any process starts and before any log is written.
+4. It runs the argv with `subprocess.run(argv, capture_output=True, text=True, encoding="utf-8",
+   errors="replace", timeout=timeout_seconds, check=False)`. There is no shell and no `cwd`
+   argument: the process inherits the caller's working directory. Its environment is the
+   caller's.
+5. When `log_path` is given, the log is written as UTF-8 with LF line endings, and its parent
+   folders are created. An existing file at `log_path` is overwritten (not appended to). The log
+   is these lines joined by `"\n"` (there is no trailing newline after the stderr text):
 
    ```
    Command: <subprocess.list2cmdline(argv)>
@@ -93,13 +98,13 @@ Errors are raised as `ValueError`, in this order of checking:
 
    Recorded examples: `tests/fixtures/reference/*/plcverif/<uuid>/mutant-*.cli.log`. They were
    written by the old tool and have the same format.
-5. If the process does not finish within `timeout_seconds`, the log (when asked for) has the
+6. If the process does not finish within `timeout_seconds`, the log (when asked for) has the
    second line `Timed out after <timeout_seconds> seconds` and holds whatever partial
    stdout/stderr the process had produced (as text; bytes are decoded as UTF-8 with replacement).
    It then raises `PlcverifCliError("PLCverif job timed out after <timeout_seconds> seconds")`.
-6. If the process cannot be started (`OSError`), it raises
+7. If the process cannot be started (`OSError`), it raises
    `PlcverifCliError("Unable to start PLCverif CLI: <error>")`. In that case no log is written.
-7. Otherwise it returns `PlcverifRunResult`, with `success = (exit code == 0)`. A non-zero exit
+8. Otherwise it returns `PlcverifRunResult`, with `success = (exit code == 0)`. A non-zero exit
    code is not an exception. PLCverif reports a parse failure with exit code 0 and an
    `ERROR` result in its report (see `R3_ft_avg/plcverif/5d4dbbcd-.../mutant-5d4dbbcd.cli.log`,
    which shows `Exit code: 0`).

@@ -63,11 +63,18 @@ BEGIN
 END_FUNCTION_BLOCK
 ```
 
-The file ends with a newline after `END_FUNCTION_BLOCK`. Two edge cases:
+The file ends with a newline after `END_FUNCTION_BLOCK`. The template's lines are always all
+present; a list with no items gives one **empty line** in its place (the line is kept, not
+removed). The edge cases:
 
-- If there are no outputs, `outputs_match := TRUE;` and the output-only lines are empty.
-- If there are no inputs, the `VAR_INPUT` block has one empty line, and the calls are
-  `original();` and `mutant();`.
+- No outputs: `outputs_match := TRUE;`. Three empty lines appear: in the `VAR` block between
+  `  mutant : <mutant_name>;` and `END_VAR`, after `  original(...);`, and after `  mutant(...);`.
+- No inputs: the `VAR_INPUT` block is `VAR_INPUT`, one empty line, `END_VAR`, and the calls are
+  `  original();` and `  mutant();`.
+
+Line endings: the original and mutant texts are written as given apart from the trailing
+whitespace (`rstrip`) and the final `"\n"`. CR characters inside them are **not** removed, so a
+CRLF text keeps `\r\n` on every line but the last. (mt4plc's caller normalizes to LF first.)
 
 The renaming of the mutant FB inside `mutant_source` is the caller's job.
 
@@ -75,17 +82,26 @@ The renaming of the mutant FB inside `mutant_source` is the caller's job.
 
 This applies three regex rewrites, in order:
 
-1. `BIT_OF_DWORD(<ident>, 0)` (case-insensitive, any spacing) becomes
-   `((<ident> AND DWORD#1) <> DWORD#0)`. Other bit numbers are left alone.
-2. `SHR(<ident>, 1)` (case-insensitive) becomes `(<ident> / DWORD#2)`. Other shift counts are left
-   alone.
+1. `BIT_OF_DWORD(<ident>, 0)` (case-insensitive) becomes `((<ident> AND DWORD#1) <> DWORD#0)`.
+   Whitespace (spaces, tabs, newlines) is allowed after `(`, around `,` and before `)`, but not
+   between `BIT_OF_DWORD` and `(`. `<ident>` is a plain identifier (`[A-Za-z_]\w*`): a dotted name
+   (`a.b`), an array element or an expression is not rewritten. Other bit numbers are left alone.
+   The spelling of `<ident>` is kept.
+2. `SHR(<ident>, 1)` (case-insensitive) becomes `(<ident> / DWORD#2)`, with the same rules for
+   whitespace and `<ident>`. Other shift counts are left alone.
 3. A declaration line `<ident> : <type> := <value>;<rest>` becomes `<ident> : <type>;<rest>`. The
-   initial value is dropped and the rest of the line (such as a comment) is kept. Only lines where
-   the identifier starts the line (after indentation) and the value contains no `;` or newline
-   are changed. Assignments such as `x := 1;` are not changed, because they have no
-   `: <type>`.
+   rule works per line (`^`/`$` at line boundaries):
+   - the line starts (after optional indentation) with a plain identifier, then `:`, then the
+     type, then `:=`;
+   - `<type>` and `<value>` are taken up to the **first `;`** on the line; neither may be empty;
+   - everything from that first `;` to the end of the line (`<rest>`, e.g. a comment) is kept;
+   - whitespace before `:=` is dropped with the value; the type keeps its own spacing.
 
-All other text is returned unchanged.
+   So a value that itself contains `;` is cut at that `;`: `s : STRING := 'a;b';` becomes
+   `s : STRING;b';`. Assignments such as `x := 1;` are not changed (no `: <type>`), nor are lines
+   without a `;`. A trailing `\r` (CRLF text) is part of `<rest>` and is kept.
+
+All other text is returned unchanged; line endings are not changed.
 
 ## Fixtures
 

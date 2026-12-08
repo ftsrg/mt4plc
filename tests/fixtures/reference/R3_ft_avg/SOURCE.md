@@ -33,6 +33,15 @@ The mutated working copies live in `<c4-ws>/human_plcbead_FT_AVG_enhanced/mutati
 - Campaign `latest.json` and `report.html` (not copied): `latest.json` has absolute personal paths in its `environment` block. `gen_expected.py` reads it and writes only its mutant list and the run's settings (`skip_division_mod_mutants`, `excluded_mutant_ids`) into `expected.toml`, never a path.
 - PLCverif `adapter_stdout.txt`, `*.cli.log`, `*.report.html`, `dependencies/` (where present) and the analysis' `summary.json` (as `plcverif/summary.json`): **copied in phase 5** by `tests/fixtures/reference/copy_plcverif_logs.py`, which replaces the user profile folder by `<USERPROFILE>` (author decision 2026-12-07) and refuses any file that still names the user or the computer. Every other byte is as recorded (line endings kept). Still left out: `*.smv.script` (a NuSMV command script, not needed) and, as large generated intermediates, `*.verif.cfa-final`, `*.verif.cfd-*`, `*.verif.cfi-original` and their `.dot` files.
 
+## `plcverif/summary.json`: fields written by an older classifier
+
+The analysis' `summary.json` was written on 2026-10-31 at 21:07, by the campaign classifier of commit
+`e979302`. That is older than the pinned `1549d98` version, whose `plcverif_outcomes.py` dates from `1152c24`
+(2026-11-01, "parse-error capture"). For the three `parse_error` items, `detail` holds only the
+`Error:` message and `construct` is empty. The pinned classifier adds the `- ...` lines and finds the
+construct from `(line:col)`. `outcome` and the `source_generation_error` details are comparable;
+the parse errors' `detail` and `construct` are not. See `docs/contracts/plcverif.outcomes.md`.
+
 ## Check that the copy builds
 
 A copy outside the repo built with `c4-cli library restore` then `c4-cli bootapp compile`: `Build complete -- 0 errors, 0 warnings` (phase 0 report has the timings).
