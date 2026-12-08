@@ -138,6 +138,6 @@ Each clause sharpens a rule above. Checked against the code.
 - **OUT-T3, both kinds of file are read as UTF-8 with replacement.** In `read_mutant_dir`, the
   log and every `.scl` file are decoded as UTF-8 whatever the platform's default encoding is, and
   invalid bytes become U+FFFD instead of an error: an `a.scl` holding the bytes `x\xff y` reads as
-  `"x� y"`, and a `.scl` file holding `é` in UTF-8 (`\xc3\xa9`) reads as `"é"` also
+  `"x� y"` (Python notation), and a `.scl` file holding `é` in UTF-8 (`\xc3\xa9`) reads as `"é"` also
   when the default encoding is cp1252. (The module uses the built-in `open`, not `Path.open`, so
   a test of the default encoding has to replace `open` in the module, or the locale encoding.)
