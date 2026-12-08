@@ -22,11 +22,12 @@ starts on a pragma line, including "drop this argument" mutants.
 | 9 | `app/runlock.py` `_create`, `encoding=ENCODING` | same | The lock record is `json.dump(asdict(holder))`: pure ASCII, as in 7. |
 | 10 | `app/check.py` `init`, the `ws.config.config_hash` argument of the fresh `Session` | `None` | `init` hands the session to `save_session`, which replaces `config_hash` by `config.config_hash` (`with_config_hash`) before anything is written or returned. The constructor argument is overwritten before it can be seen. |
 | 11 | `platforms/base.py` `PlatformRegistry.__getitem__`, `location.partition(":")` | `rpartition(":")` | A registry location is `"<module>:<attribute>"`, which has exactly one colon; module names and attribute names cannot contain one. `partition` and `rpartition` split a string with one separator identically. The pragma also covers the `":"` literal on that line, which tests would kill (a wrong separator fails to import the CODESYS platform). |
+| 13 | `app/verify.py` `verify_plcverif`, `summary.json` `encoding=ENCODING` (phase 5, added by the builder; row added by the triager; **proposal: the author decides**) | `encoding=None`, argument dropped | The text written is `json.dumps(items, indent=2)` with its default `ensure_ascii=True` plus `"\n"`: pure ASCII, whatever the classifier details contain (non-ASCII is escaped as `\uXXXX`), as in 7. The `newline="\n"` argument next to it stays mutated and is tested under Windows defaults (`test_the_summary_file`). |
 
 Row 12 (the default `baseline: bool = True` of the stub `CodesysRunner.check`) was removed in
 phase 4: the stub is replaced by `platforms/codesys/runner.py`, whose `check` reads `baseline`, and
 `tests/unit/platforms/codesys/test_runner.py` calls it without the argument and expects the baseline
-run, so the `False` mutant is killed. No pragma is left there.
+run, so the `False` mutant is killed. No pragma is left there. Row 13 keeps its number.
 
 ## Not a pragma: the `ENCODING` constant
 

@@ -1,0 +1,3 @@
+TYPE oscat_delay_buf :
+	ARRAY [0..31]   OF REAL;
+END_TYPE

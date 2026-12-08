@@ -5,7 +5,8 @@ POUs (``FUNCTION_BLOCK`` / ``FUNCTION`` / ``PROGRAM`` ... ``END_...``). A ``METH
 ``END_METHOD`` block is a child of the ``FUNCTION_BLOCK`` before it in the file
 (``Project.children``) and is never resolved by name. ``VAR_INPUT``, ``VAR_OUTPUT``,
 ``VAR_IN_OUT`` and ``VAR`` sections declare ``name : TYPE;``. The body is everything after
-the last ``END_VAR`` (or after the header) up to the ``END_...`` line.
+the last ``END_VAR`` (or after the header) up to the ``END_...`` line. A ``TYPE`` ...
+``END_TYPE`` block (whole lines) is a declaration (``Project.declarations``), not a POU.
 
 Tests: a test FB's body holds lines ``TEST <name> CHECKS <var>[, <var>...];``. A line
 ``BASELINE FAIL;`` makes its unmutated run fail.
@@ -71,6 +72,7 @@ _END_VAR = re.compile(r"\s*END_VAR\b")
 _DECL = re.compile(r"\s*(\w+)\s*:\s*([^;:=]+?)\s*(?::=[^;]*)?;")
 _TEST = re.compile(r"\s*TEST\s+(\w+)\s+CHECKS\s*([\w\s,]*);")
 _BASELINE_FAIL = re.compile(r"\s*BASELINE\s+FAIL\s*;")
+_TYPE_BLOCK = re.compile(r"(?ims)^[ \t]*TYPE\b.*?^[ \t]*END_TYPE\b[^\n]*")
 
 
 class FakeFormatError(ValueError):
@@ -183,6 +185,13 @@ class FakeProject:
 
     def interface(self, ref: SourceRef) -> PouInterface:
         return self._find(ref).interface
+
+    def declarations(self) -> tuple[str, ...]:
+        return tuple(
+            match.group(0)
+            for path in sorted(self.files)
+            for match in _TYPE_BLOCK.finditer(self.files[path])
+        )
 
     def working_copy(self, dest: Path) -> FakeProject:
         for path, text in self.files.items():

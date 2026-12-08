@@ -173,6 +173,9 @@ class Session:
     def with_run(self, run: RunRecord) -> Session:
         return dataclasses.replace(self, runs=(*self.runs, run))
 
+    def with_analysis(self, analysis: AnalysisRecord) -> Session:
+        return dataclasses.replace(self, analyses=(*self.analyses, analysis))
+
 
 # ====================================================================== serialization
 

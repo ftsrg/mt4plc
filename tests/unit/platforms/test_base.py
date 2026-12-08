@@ -10,7 +10,6 @@ import pytest
 from mt4plc.config import Target
 from mt4plc.errors import EXIT_USAGE, UsageError
 from mt4plc.model import CheckRecord
-from mt4plc.plans import PlanRow, TestPlan
 from mt4plc.platforms.base import (
     PLANNED,
     PLATFORMS,
@@ -97,16 +96,6 @@ def test_require_check() -> None:
             "no valid check for the current sources; run `mt4plc check` first"
         )
         assert info.value.exit_code == EXIT_USAGE
-
-
-def test_codesys_parts_arrive_in_later_phases() -> None:
-    """The stub names the phase that implements it (plan §5: renderer 3)."""
-    project = FakeProject({"a.st": "FUNCTION_BLOCK A\nEND_FUNCTION_BLOCK\n"})
-    target = Target("A", test="TS_A")
-    plan = TestPlan((PlanRow("c1", "s1", "i", "A.x", "1"),))
-    with pytest.raises(NotImplementedError) as info:
-        CODESYS.renderer.render(plan, target, project)
-    assert str(info.value) == "the CoUnit renderer arrives in phase 3"
 
 
 def test_codesys_runner_refuses_other_projects_and_unprepared_runs() -> None:

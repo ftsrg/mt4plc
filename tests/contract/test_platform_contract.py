@@ -4,19 +4,20 @@
   raise ``UnknownName``;
 * position round-trip: every mutant position points at its original token in the text the
   project returned, and apply then undo gives the text back byte for byte;
+* ``declarations()`` (phase 5, provisional) gives the data types outside the POUs, never a POU,
+  the same each time; a project without data types gives none;
 * every plan case maps to at least one rendered test in the manifest;
 * ``prepare`` refuses to run without a valid check.
 
-CODESYS runs on the R6 fixture. Its project reader is there (phase 2); its renderer arrives in
-phase 3, so those cases are strict xfails on ``NotImplementedError`` until then (a pass would fail
-the xfail and remind whoever implements it to drop the mark). Its runner (phase 4) drives the real
-tools, so the runner cases on ``codesys`` carry the ``codesys`` marker: they run with
-``pytest -m codesys`` under ``tools/codesys_lock.py``.
+CODESYS runs on the R6 fixture. Its project reader (phase 2), renderer (phase 3) and runner
+(phase 4) are there. The runner drives the real tools, so the runner cases on ``codesys`` carry
+the ``codesys`` marker: they run with ``pytest -m codesys`` under ``tools/codesys_lock.py``.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -37,20 +38,11 @@ if TYPE_CHECKING:
     from mt4plc.platforms.base import Platform, Project
 
 R6 = Path(__file__).parents[1] / "fixtures" / "reference" / "R6_handmade" / "mt4plc.toml"
-# Cases whose codesys part arrives in a later phase: platform name -> reason.
-RENDERER_NOT_YET = {"codesys": "phase 3: the CoUnit renderer"}
 # The platforms again, with the codesys case marked as needing the real tools (for runner cases).
 WITH_TOOLS = [
     pytest.param("fake", id="fake"),
     pytest.param("codesys", id="codesys", marks=pytest.mark.codesys),
 ]
-
-
-def _not_yet(request: pytest.FixtureRequest, config: Config, pending: dict[str, str]) -> None:
-    reason = pending.get(config.platform.name)
-    if reason is not None:
-        mark = pytest.mark.xfail(raises=NotImplementedError, strict=True, reason=reason)
-        request.applymarker(mark)
 
 
 @pytest.fixture(params=[pytest.param("fake", id="fake"), pytest.param("codesys", id="codesys")])
@@ -118,6 +110,47 @@ def test_position_round_trip(config: Config, tmp_path: Path) -> None:
     assert copy.source_hash() == project.source_hash()
 
 
+R3 = Path(__file__).parents[1] / "fixtures" / "reference" / "R3_ft_avg" / "mt4plc.toml"
+# A data type in a source file of its own, for the fake platform.
+FAKE_TYPE = "TYPE T_Buffer :\nSTRUCT\n    Size : INT;\nEND_STRUCT\nEND_TYPE\n"
+_TYPE_NAME = re.compile(r"(?i)^\s*TYPE\s+(\w+)")
+
+
+@pytest.fixture(params=[pytest.param("fake", id="fake"), pytest.param("codesys", id="codesys")])
+def declared(
+    request: pytest.FixtureRequest, tmp_path: Path, platforms: Mapping[str, Platform]
+) -> tuple[Config, set[str]]:
+    """A project with one data type outside every POU, and that type's name."""
+    if request.param == "fake":
+        config_path = write_project(tmp_path)
+        (tmp_path / "src" / "types.st").write_bytes(FAKE_TYPE.encode())
+        return load_config(config_path, platforms), {"T_BUFFER"}
+    return load_config(R3, platforms), {"OSCAT_DELAY_BUF"}  # its .alias object
+
+
+def test_declarations_are_the_sources_that_are_no_pous(declared: tuple[Config, set[str]]) -> None:
+    """``Project.declarations()`` (phase 5, provisional): the data types, not the POUs."""
+    config, names = declared
+    _, project = _open(config)
+    found = project.declarations()
+    assert isinstance(found, tuple)
+    assert all(isinstance(text, str) for text in found)
+    assert project.declarations() == found  # the same texts in the same order each time
+    typed = {m.group(1).upper() for text in found if (m := _TYPE_NAME.match(text))}
+    assert typed == names
+    pou_texts = {
+        project.read(project.resolve(name)).pou_text()
+        for target in config.targets
+        for name in target.mutated_pous
+    }
+    assert not pou_texts & set(found)  # no POU is a declaration
+
+
+def test_a_project_without_data_types_has_no_declarations(config: Config) -> None:
+    _, project = _open(config)  # the fake sample and R6 have none
+    assert project.declarations() == ()
+
+
 def _plan_for(project: Project, fb: str) -> TestPlan:
     """A two-case plan over the target's own interface (platform-neutral)."""
     interface = project.interface(project.resolve(fb))
@@ -131,10 +164,7 @@ def _plan_for(project: Project, fb: str) -> TestPlan:
     return TestPlan(tuple(rows))
 
 
-def test_every_plan_case_maps_to_a_rendered_test(
-    config: Config, request: pytest.FixtureRequest
-) -> None:
-    _not_yet(request, config, RENDERER_NOT_YET)
+def test_every_plan_case_maps_to_a_rendered_test(config: Config) -> None:
     platform, project = _open(config)
     target = config.targets[0]
     plan = _plan_for(project, target.fb)

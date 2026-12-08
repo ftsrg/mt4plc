@@ -11,6 +11,7 @@ from mt4plc.app.plans import plan_import, plan_merge, plan_render
 from mt4plc.app.reporting import report
 from mt4plc.app.run import RunOutcome, run
 from mt4plc.app.selection import Selection
+from mt4plc.app.verify import VerifyOutcome, verify_plcverif
 from mt4plc.app.workspace import Services
 
 __all__ = [
@@ -23,6 +24,7 @@ __all__ = [
     "RunOutcome",
     "Selection",
     "Services",
+    "VerifyOutcome",
     "check",
     "exclude",
     "generate_mutants",
@@ -33,4 +35,5 @@ __all__ = [
     "plan_render",
     "report",
     "run",
+    "verify_plcverif",
 ]

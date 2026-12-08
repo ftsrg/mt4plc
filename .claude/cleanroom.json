@@ -1,4 +1,22 @@
 {
   "_comment": "Implementation files the clean-room-tester subagent may not read (plan §6.0). The orchestrator updates this per work package; globs are matched case-insensitively against forward-slash paths.",
-  "forbidden": []
+  "forbidden": [
+    "src/mt4plc/platforms/codesys/counit.py",
+    "src/mt4plc/platforms/codesys/renderer.py",
+    "src/mt4plc/plcverif/cli.py",
+    "src/mt4plc/plcverif/results.py",
+    "src/mt4plc/plcverif/harness.py",
+    "src/mt4plc/plcverif/outcomes.py",
+    "src/mt4plc/plcverif/analyse.py",
+    "src/mt4plc/plcverif/sources.py",
+    "src/mt4plc/platforms/codesys/layout.py",
+    "src/mt4plc/platforms/codesys/c4cli.py",
+    "src/mt4plc/platforms/codesys/conversion.py",
+    "src/mt4plc/platforms/codesys/results.py",
+    "src/mt4plc/platforms/codesys/plcservice.py",
+    "src/mt4plc/platforms/codesys/scriptengine.py",
+    "src/mt4plc/platforms/codesys/materializer.py",
+    "src/mt4plc/platforms/codesys/harness.py",
+    "src/mt4plc/platforms/codesys/templates/"
+  ]
 }

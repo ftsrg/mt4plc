@@ -6,10 +6,12 @@ from mt4plc.plans.plan import (
     PlanRow,
     TestPlan,
     merge,
+    origin_text,
     parse_origin,
     read_csv,
     write_csv,
 )
+from mt4plc.plans.values import array_elements, normalize_value
 
 __all__ = [
     "Manifest",
@@ -17,7 +19,10 @@ __all__ = [
     "PlanFormatError",
     "PlanRow",
     "TestPlan",
+    "array_elements",
     "merge",
+    "normalize_value",
+    "origin_text",
     "parse_origin",
     "read_csv",
     "write_csv",

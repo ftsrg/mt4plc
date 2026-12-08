@@ -145,7 +145,6 @@ def test_a_codesys_project_folder_that_is_missing_exit_2(cli: Cli, tmp_path: Pat
 @pytest.mark.parametrize(
     ("argv", "message"),
     [
-        (["verify", "plcverif"], "phase 5"),
         (["report", "--html"], "phase 6"),
         (["run", "--plan", "sha256:ab"], "phase 3"),
     ],
@@ -155,6 +154,62 @@ def test_later_phases_exit_2(cli: Cli, config: str, argv: list[str], message: st
     result = cli(*argv, "--config", config)
     assert result.code == 2
     assert message in result.err
+
+
+def test_verify_with_nothing_selected_exits_0(cli: Cli, config: str) -> None:
+    _ready(cli, config)
+    result = cli("verify", "plcverif", "--config", config)  # default --mutants live: none yet
+    assert result.code == 0, result.err
+    assert result.out == "no mutant matches --mutants live; nothing analysed\n"
+    data = cli("verify", "plcverif", "--json", "--config", config).json()
+    assert (data["analysis"], data["mutants"]) == (None, [])
+
+
+def test_verify_text_output(cli: Cli, config: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mt4plc.app import verify
+    from tests.unit.app.test_verify import Scripted
+
+    monkeypatch.setattr(verify, "tool_from_env", lambda *_: Scripted())
+    _ready(cli, config)
+    result = cli("verify", "plcverif", "--mutants", "all", "--config", config)
+    assert result.code == 0, result.err
+    head, plan, details = result.out.splitlines()
+    # counts: tests/unit/app/test_verify.py::test_verify_all_mutants
+    assert head == (
+        "plcverif analysis v0001 (NuSMV timeout 60 s): 12 mutants: "
+        "1 equivalent, 7 counterexample, 4 nusmv_timeout"
+    )
+    assert plan.startswith("plan sha256:")
+    assert plan.endswith(" for FB_Conveyor: 1 cases, not written (use --emit-plan)")
+    assert details == "details: .mt4plc/work/v0001"
+
+
+def test_verify_without_tool_paths_exits_4(
+    cli: Cli, config: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MT4PLC_PLCVERIF", raising=False)
+    monkeypatch.delenv("MT4PLC_NUSMV", raising=False)
+    _ready(cli, config)
+    result = cli("verify", "plcverif", "--mutants", "all", "--config", config)
+    assert result.code == 4
+    assert "MT4PLC_PLCVERIF is not set" in result.err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [["--mutants", "some"], ["--nusmv-timeout", "x"]],
+)
+def test_verify_option_errors_exit_2(cli: Cli, config: str, argv: list[str]) -> None:
+    assert cli("verify", "plcverif", *argv, "--config", config).code == 2
+
+
+def test_verify_options() -> None:
+    args = build_parser().parse_args(["verify", "plcverif"])
+    assert (args.mutants, args.nusmv_timeout, args.emit_plan) == ("live", 60, False)
+    args = build_parser().parse_args(
+        ["verify", "plcverif", "--mutants", "all", "--nusmv-timeout", "300", "--emit-plan"]
+    )
+    assert (args.mutants, args.nusmv_timeout, args.emit_plan) == ("all", 300, True)
 
 
 # ====================================================================== output channels
@@ -360,7 +415,28 @@ def test_plan_commands(cli: Cli, config: str, tmp_path: Path) -> None:
     out = tmp_path / "merged.csv"
     merged = cli("plan", "merge", str(plan), str(plan), "-o", str(out))
     assert merged.code == 0
-    assert merged.out.startswith(f"wrote {out}: 6 rows, plan sha256:")
+    assert merged.out.startswith(f"wrote {out}: 2 cases, 6 rows, plan sha256:")
+    plan_id = str(imported["id"])
+    assert merged.out.endswith(f"\nimport it with --origin merge:{plan_id}\n")
+    as_json = cli("plan", "merge", str(plan), str(plan), str(plan), "-o", str(out), "--json").json()
+    assert as_json == {
+        "id": plan_id,
+        "rows": 6,
+        "cases": 2,
+        "output": str(out),
+        "origin": {"source": "merge", "plans": plan_id},
+    }
+
+
+def test_plan_merge_into_a_missing_folder_exits_2(cli: Cli, tmp_path: Path) -> None:
+    from tests.support import PLAN_CSV
+
+    plan = tmp_path / "p.csv"
+    plan.write_text(PLAN_CSV, encoding="utf-8", newline="\n")
+    out = tmp_path / "missing" / "m.csv"
+    result = cli("plan", "merge", str(plan), str(plan), "-o", str(out))
+    assert result.code == 2
+    assert f"cannot write {out}" in result.err
 
 
 # ====================================================================== pieces
@@ -387,6 +463,7 @@ def test_every_command_takes_the_common_options() -> None:
         ["mutants", "exclude", "m_1", "--reason", "r"],
         ["plan", "import", "f"],
         ["plan", "merge", "a", "b", "-o", "c"],
+        ["plan", "merge", "a", "b", "c", "d", "-o", "e"],
         ["plan", "render", "p"],
         ["run"],
         ["verify", "plcverif"],
