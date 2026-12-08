@@ -58,6 +58,28 @@ Phase 3:
       when `test0`, `test1` exist), so the merged plan has unique case names. Options: (a) as built;
       (b) renumber every case `test0..testN`; (c) refuse. Recommendation: (a): names of cases that
       are kept stay stable, so manifests and kills keep pointing at the same case.
+      Review fix: the names of all input cases are reserved first, so a renamed case never takes
+      the name of a later case that keeps its own (`merge(A=[test1], B=[test1, test0])` gives
+      `test1, test2, test0`; B's `test0` is not renamed).
+- [ ] **Rendered tests: when they are rendered again** (provisional). The rendering depends on the
+      project (the FB's interface gives the variable types and the `VAR_IN_OUT` arguments), not only
+      on the plan id. As built: `Workspace.render` renders every time (`plan render`, `check`, `run`
+      via `test_ref`) and rewrites the store when the result differs from what is stored, so
+      `rendered_hash` (and the run's staleness check) follows the interface. Options: (a) as built;
+      (b) key the store on plan id + renderer version + a hash of the FB interface, render only on a
+      miss; (c) render once and trust the store. Recommendation: (a) until rendering is slow
+      (it is a few milliseconds for R1-R6); (b) if the store has to be shared between projects.
+- [ ] **Rendered store: path length** (provisional). The store lives at
+      `.mt4plc/rendered/<64 hex>/files/<project-relative path>`; below the config folder that is 149
+      characters for R6 and 183 for R1, over MAX_PATH (260) from a config folder of 77-111
+      characters, and long paths are off on this machine. As built: every read and write goes through
+      `textfile.long_path` (the `\\?\` form; Windows only), and `save_rendered` writes into a hidden
+      staging folder and moves it into place. Options: (a) as built; (b) also shorten the layout (the
+      first 8 hex digits of the id as the folder name, with the full id in the manifest, as the
+      campaign's suite names do); (c) refuse a config folder whose store would pass 260. The plain
+      path is still shown to the user and recorded in the session; tools that open the files
+      (c4-cli, an editor) get the same limit as anywhere else on this machine. Recommendation: (a);
+      (b) if a tool that cannot use the extended form has to read the store.
 - [ ] **Test method names** (provisional; `codesys/renderer.py`). Plan case `testN` becomes the method
       `TestN` (the campaign's name, so the rendered suites equal the recorded R1–R5 ones); a case
       not starting with `test` gets `Test_` in front; a name over 24 characters, or one that clashes

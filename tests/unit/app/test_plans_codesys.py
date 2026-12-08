@@ -9,6 +9,7 @@ from pathlib import Path
 from mt4plc import app
 from mt4plc.plans import TestPlan, origin_text, read_csv
 from mt4plc.platforms.base import PLATFORMS
+from mt4plc.textfile import long_path
 from tests.support import PLAN_CSV
 from tests.unit.app.conftest import Env, make_services
 
@@ -84,3 +85,81 @@ def test_render_a_plan_with_the_codesys_renderer(tmp_path: Path) -> None:
     assert not list((tmp_path / "R6_handmade.fbsdev").rglob("TS_FB_Valve_*"))
     # Rendering again reuses the stored files.
     assert app.plan_render(config, services, plan=str(plan_file)).rendered == record.rendered
+
+
+def test_a_changed_interface_renders_the_plan_again(tmp_path: Path) -> None:
+    # The rendered text depends on the FB's interface (plan §3.4): after FB_Valve gets a
+    # VAR_IN_OUT, the stored suite passes it to the call (contract counit.md, "A state block").
+    shutil.copytree(R6 / "R6_handmade.fbsdev", tmp_path / "R6_handmade.fbsdev")
+    (tmp_path / "plans").mkdir()
+    plan_file = tmp_path / "plans" / "valve.csv"
+    plan_file.write_text(VALVE_PLAN, encoding="utf-8", newline="\n")
+    config = tmp_path / "mt4plc.toml"
+    config.write_text(
+        '[project]\nplatform = "codesys"\npath = "R6_handmade.fbsdev"\n\n'
+        '[[target]]\nfb = "FB_Valve"\nplan = "plans/valve.csv"\n\n'
+        '[codesys]\ngateway = "Gateway-1"\ndevice = "0001"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    services = make_services(PLATFORMS, [])
+    app.init(config, services)
+    plan = TestPlan(read_csv(VALVE_PLAN))
+    suite = f"TS_FB_Valve_{plan.short_id}"
+    hex_id = plan.id.removeprefix("sha256:")
+    method_file = (
+        tmp_path
+        / ".mt4plc"
+        / "rendered"
+        / hex_id
+        / "files"
+        / f"Application.iecapp^/{suite}.fb.st^/Test1.meth.st"
+    )
+    app.plan_render(config, services, plan=str(plan_file))
+    before = method_file.read_text(encoding="utf-8")
+    assert "sut();\n" in before
+    valve = tmp_path / "R6_handmade.fbsdev" / "Application.iecapp^" / "FB_Valve.fb.st"
+    source = valve.read_bytes().decode("utf-8")
+    in_out = "VAR_IN_OUT\r\n    Buf : INT;\r\nEND_VAR\r\nVAR_OUTPUT\r\n"
+    edited = source.replace("VAR_OUTPUT\r\n", in_out, 1)
+    assert edited != source
+    valve.write_bytes(edited.encode("utf-8"))
+    app.plan_render(config, services, plan=str(plan_file))
+    after = method_file.read_text(encoding="utf-8")
+    assert "sut();\n" not in after
+    assert "sut(BUF := " in after
+
+
+def test_render_below_a_folder_that_pushes_the_store_past_260_characters(tmp_path: Path) -> None:
+    # R6 needs 149 characters below the config folder (.mt4plc/rendered/<64 hex>/files/...): with
+    # a folder of 130 the longest stored file is over 260 characters, the old limit.
+    root = tmp_path / ("d" * max(1, 130 - len(str(tmp_path)) - 1))
+    root.mkdir()
+    shutil.copytree(R6 / "R6_handmade.fbsdev", root / "R6_handmade.fbsdev")
+    (root / "plans").mkdir()
+    plan_file = root / "plans" / "valve.csv"
+    plan_file.write_text(VALVE_PLAN, encoding="utf-8", newline="\n")
+    config = root / "mt4plc.toml"
+    config.write_text(
+        '[project]\nplatform = "codesys"\npath = "R6_handmade.fbsdev"\n\n'
+        '[[target]]\nfb = "FB_Valve"\nplan = "plans/valve.csv"\n\n'
+        '[codesys]\ngateway = "Gateway-1"\ndevice = "0001"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    services = make_services(PLATFORMS, [])
+    app.init(config, services)
+    plan = TestPlan(read_csv(VALVE_PLAN))
+    suite = f"TS_FB_Valve_{plan.short_id}"
+    record = app.plan_render(config, services, plan=str(plan_file))
+    assert record.rendered is not None
+    method = (
+        root
+        / ".mt4plc"
+        / "rendered"
+        / plan.id.removeprefix("sha256:")
+        / "files"
+        / f"Application.iecapp^/{suite}.fb.st^/Test1.meth.st"
+    )
+    assert len(str(method)) > 260
+    assert "sut.Cmd := 50;" in long_path(method).read_text(encoding="utf-8")

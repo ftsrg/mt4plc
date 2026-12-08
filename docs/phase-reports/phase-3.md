@@ -350,3 +350,35 @@ gate passed
   for the copied module (exclusion or approved simplification); the `_elements` size check now
   counts only the repetition before allocating (same errors, a bound of `MAX` new elements before the
   total is checked).
+
+## Review fixes
+
+Three findings of the phase 3 review, fixed after the triage. Tests: hand-derived values (§6.0); no
+change to `counit.py` or `test_counit.py`. Gates (`nox -s gates`, `nox -s mutate`) were not run (WSL
+is in use by phase 5); `nox -s tests` and pre-commit pass.
+
+1. **Rendered tests were cached on the plan id only (MEDIUM).** `Workspace.render` now renders on
+   every call and rewrites the store when the result differs (`stored_form` normalizes the manifest's
+   file list so the comparison is exact). `check`/`run` (through `test_ref`) and `rendered_hash`
+   therefore follow an interface change. Tests: `test_workspace.py::test_a_changed_interface_renders_the_plan_again`,
+   `test_an_unchanged_rendering_does_not_rewrite_the_store`; `test_plans_codesys.py::test_a_changed_interface_renders_the_plan_again`
+   (R6 copy, `VAR_IN_OUT Buf : INT` added: `sut();` becomes `sut(BUF := ...)`). I did not use the
+   `Ramp : TIME` -> `INT` repro for the R6 test: the expected INT rendering of `T#10ms` is not in the
+   contract. TODO: "Rendered tests: when they are rendered again" (provisional).
+2. **Rendered store beyond MAX_PATH (MEDIUM).** New `textfile.long_path` / `extended_path` (the
+   `\\?\` form, also for UNC; the same rule as `codesys/project.py`, which stays as it is because
+   non-codesys code may not import it). Every read and write in the store uses it. `save_rendered`
+   writes into `.<id>.new` and moves it into place with `os.replace`; on a failure the staging folder
+   is removed, so no half-written store remains, and `all_rendered` skips hidden folders. Tests:
+   `test_textfile.py` (prefix once, UNC, deep file), `test_workspace.py::test_the_store_works_below_a_folder_that_makes_paths_longer_than_260`,
+   `test_a_failed_save_leaves_no_half_written_store`, `test_a_leftover_staging_folder_is_not_a_rendered_plan`,
+   `test_plans_codesys.py::test_render_below_a_folder_that_pushes_the_store_past_260_characters` (R6,
+   longest file over 260 characters; both long-path tests fail with the prefix disabled, checked by
+   hand). Layout unchanged (TODO: "Rendered store: path length", provisional).
+3. **Merge renamed cases that clash with nothing (LOW).** `merge` reserves all input case names
+   before renaming. Tests: `test_plan.py::test_a_renamed_case_never_takes_the_name_of_a_later_kept_case`
+   (`test1` / `test1, test0` gives `test1, test2, test0`), `test_a_unique_case_of_a_later_plan_is_not_renamed`
+   (`test0`, `test0`, `test1` gives `test0, test2, test1`). The existing rename test is unchanged.
+4. **Merge into a missing folder** now raises `UsageError("cannot write <path>: <reason>")`, exit 2.
+   Tests: `test_plans.py::test_merge_into_a_missing_folder_is_a_usage_error`,
+   `test_cli.py::test_plan_merge_into_a_missing_folder_exits_2`.
