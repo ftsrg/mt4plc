@@ -21,6 +21,7 @@ from mt4plc.plcverif.sources import (
     mutant_name,
     mutated_pou_text,
     normalize,
+    reaches,
     rename,
     write_source_set,
 )
@@ -191,17 +192,26 @@ def test_a_mutant_in_a_helper_renames_the_call_path() -> None:
     )
 
 
-def test_a_mutant_in_a_pou_the_target_does_not_reach() -> None:
-    result = comparison_set(
-        target="T",
-        mutated_pou="U",
-        mutated_text=U.replace("0", "1"),
-        mutant_id="m_3",
-        resolve=resolve,
-    )
-    # the mutant copy of T is T renamed, unmutated: PLCverif proves it equivalent
-    assert result.mutant_text == T.replace("FUNCTION_BLOCK T", "FUNCTION_BLOCK T_Mut_m_3")
-    assert result.dependencies == (("dependencies/H1.scl", H1), ("dependencies/F2.scl", F2))
+def test_a_mutant_in_a_pou_the_target_does_not_reach_is_refused() -> None:
+    # The mutant copy of T would be T unchanged, and PLCverif would prove it "equivalent".
+    message = "u is not reached from the body of T: PLCverif cannot judge mutant m_3 on T"
+    with pytest.raises(SourceSetError, match=exact(message)):
+        comparison_set(
+            target="T",
+            mutated_pou="u",
+            mutated_text=U.replace("0", "1"),
+            mutant_id="m_3",
+            resolve=resolve,
+        )
+
+
+def test_reaches() -> None:
+    assert reaches("T", "T", resolve)
+    assert reaches("T", "h1", resolve)  # called by T
+    assert reaches("t", "F2", resolve)  # through H1
+    assert not reaches("T", "U", resolve)
+    assert not reaches("H1", "T", resolve)  # callers are not reached
+    assert not reaches("NOPE", "T", resolve)  # not a POU
 
 
 def _function(name: str, body: str) -> str:

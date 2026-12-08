@@ -11,7 +11,9 @@ tests judge it:
 * ``mutant``: a renamed copy of the target FB (``<fb>_Mut_<mutant id>``) in which the mutant is
   applied. For a mutant in a helper POU (``mutate_helpers``) the helper is copied and renamed
   with the mutant applied, and so is every POU on a call path from the target FB to it, each copy
-  calling the renamed copies (phase 5, provisional: TODO.md);
+  calling the renamed copies (phase 5, provisional: TODO.md). A mutated POU that the target FB
+  does not reach cannot be judged on it: :func:`comparison_set` raises :class:`SourceSetError`
+  rather than compare the target with an unchanged copy of itself;
 * the dependencies: every POU the target FB reaches (any identifier of its text that names a POU,
   transitively), unchanged, plus the declarations (data types, global variables) that the
   included sources name, or that have no name.
@@ -135,6 +137,17 @@ def _reachable(target: str, resolve: Resolver) -> dict[str, tuple[str, str]]:
     return pous
 
 
+def reaches(target: str, pou: str, resolve: Resolver) -> bool:
+    """Whether ``pou`` is ``target`` or a POU that ``target`` reaches (case-insensitive).
+
+    ``False`` when ``target`` is not a POU of the project.
+    """
+    try:
+        return pou.upper() in _reachable(target, resolve)
+    except SourceSetError:
+        return False
+
+
 def _on_paths_to(mutated: str, pous: Mapping[str, tuple[str, str]]) -> set[str]:
     """The POUs (upper-case names) that reach ``mutated``, ``mutated`` included."""
     refs = {key: identifiers(text) & pous.keys() for key, (_, text) in pous.items()}
@@ -188,7 +201,13 @@ def comparison_set(
     pous = _reachable(target, resolve)
     target_key = target.upper()
     target_name = pous[target_key][0]
-    chain = _on_paths_to(mutated_pou, pous) | {target_key}
+    if mutated_pou.upper() not in pous:
+        # The mutant copy would be the target unchanged, and PLCverif would "prove" it equivalent.
+        raise SourceSetError(
+            f"{mutated_pou} is not reached from the body of {target_name}: "
+            f"PLCverif cannot judge mutant {mutant_id} on {target_name}"
+        )
+    chain = _on_paths_to(mutated_pou, pous)
     renamed = {pous[key][0]: mutant_name(pous[key][0], mutant_id) for key in chain}
     mutated = normalize(mutated_text)
 
