@@ -245,6 +245,30 @@ E11. **A lone quote.** One `'` or `"` counts as "wrapped" (it starts and ends wi
    stays `'` and `"` becomes `''`. `infer_type("'")` is `STRING`. **quirk (kept, copy-first)**:
    a lone `'` is written as an unterminated ST string.
 
+E12. **No unwrapping for a string target, even when the inside would qualify.** For target `STRING`
+   (any case) or `WSTRING`, rule 1 is skipped entirely: `format_iec_literal("' 5 '", "STRING")` is
+   `' 5 '` (the inside, stripped, is the integer `5`, but it is not unwrapped and the spaces stay), and
+   `format_iec_literal("' 5 '", "string")` is the same. For comparison, with no type `"' 5 '"` gives
+   `5`.
+
+E13. **"Wrapped" needs the same quote at both ends** (rule 1 and rule 4). With no type, `"12` stays
+   `"12`, `'12` stays `'12`, and `12"` stays `12"` (none is wrapped, so the inner `1`/`2` is never
+   looked at).
+
+E14. **"An integer" in rule 1 is the inside with all its leading `-` removed being non-empty digits**
+   (`str.lstrip("-")`, then `isdigit`). `'--5'` gives `--5`; `'X12'` stays `'X12'` (no type);
+   `'-'` stays `'-'`.
+
+E15. **Rule 4 wraps a value that is not wrapped in matching quotes, without escaping.** For target
+   `STRING`: `'abc` gives `''abc'`, `abc'` gives `'abc''`, `"abc` gives `'"abc'`, `abc"` gives
+   `'abc"'`. **quirk (kept, copy-first)**: a quote inside the value is not escaped (`$'` in ST), so
+   the result is not a valid string literal.
+
+E16. **State order with names without digits.** Such a name sorts as 0 (not as "after the others"):
+   states `{"init", "state0"}` (in this input order) are written `init` (cycle 0), then `state0`
+   (cycle 1), the input order of the tie; states `{"state1", "init"}` are written `init`, then
+   `state1`.
+
 ## Error cases
 
 None are raised on purpose. Inputs outside the described forms get the nearest rule above (an
