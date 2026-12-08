@@ -21,6 +21,10 @@ Changes (listed in the phase 4 report):
   mutant copies (their text, with the FB's variables renamed as in ``Call``), and a mutant located
   in a METHOD or PROPERTY file mutates that file in its copy. A helper FB's METHODs and PROPERTYs
   are copied into its mutant copies the same way;
+* approved change (plan §3.3a, a target FB may be another target's helper): a helper's renamed
+  mutant copy is ``<helper>_HMut_<id>`` (was ``<helper>_Mut_<id>``), so it cannot clash with the
+  harness copy ``<FB>_Mut_<id>`` of the same mutant when the helper is also a target of the run.
+  The c4-cli error classification still finds the id (it looks for ``Mut_<id>``);
 * :func:`schedule_runner` is copied from the old ``core/manager.py``
   (``_schedule_native_runner``), as a function of the project root.
 """
@@ -196,7 +200,7 @@ def generate_native_artifacts(
         is_function = _is_function_source(auxiliary_source)
         for mutant in dependency_mutants:
             safe = mutant.id
-            auxiliary_mutant_name = f"{auxiliary_name}_Mut_{safe}"
+            auxiliary_mutant_name = f"{auxiliary_name}_HMut_{safe}"
             if mutant.ref.child is None:
                 mutated_auxiliary = _mutated_source(auxiliary_source, mutant)
                 mutated_auxiliary_children = auxiliary_children
