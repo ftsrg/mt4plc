@@ -161,6 +161,25 @@ def test_verify_with_nothing_selected_exits_0(cli: Cli, config: str) -> None:
     assert (data["analysis"], data["mutants"]) == (None, [])
 
 
+def test_verify_text_output(cli: Cli, config: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mt4plc.app import verify
+    from tests.unit.app.test_verify import Scripted
+
+    monkeypatch.setattr(verify, "tool_from_env", lambda *_: Scripted())
+    _ready(cli, config)
+    result = cli("verify", "plcverif", "--mutants", "all", "--config", config)
+    assert result.code == 0, result.err
+    head, plan, details = result.out.splitlines()
+    # counts: tests/unit/app/test_verify.py::test_verify_all_mutants
+    assert head == (
+        "plcverif analysis v0001 (NuSMV timeout 60 s): 12 mutants: "
+        "1 equivalent, 7 counterexample, 4 nusmv_timeout"
+    )
+    assert plan.startswith("plan sha256:")
+    assert plan.endswith(" for FB_Conveyor: 1 cases, not written (use --emit-plan)")
+    assert details == "details: .mt4plc/work/v0001"
+
+
 def test_verify_without_tool_paths_exits_4(
     cli: Cli, config: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

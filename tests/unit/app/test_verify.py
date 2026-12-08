@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from mt4plc import app
+from mt4plc.app import verify
 from mt4plc.app.events import MUTANT_RESULT
 from mt4plc.app.runlock import RunLockBusy
 from mt4plc.app.selection import Selection
@@ -26,6 +27,7 @@ from mt4plc.app.verify import tool_from_env
 from mt4plc.errors import ToolFailure, UsageError
 from mt4plc.model import MutantStatus
 from mt4plc.model.session import session_from_json
+from mt4plc.mutation import MutationMismatch
 from mt4plc.plcverif.analyse import report_path
 from mt4plc.plcverif.cli import PlcverifRunResult
 from tests.support import exact
@@ -300,3 +302,41 @@ def test_tool_from_env_needs_files(tmp_path: Path) -> None:
         ToolFailure, match=exact(f"MT4PLC_PLCVERIF names {missing}, which is not a file")
     ):
         tool_from_env(tmp_path, environ)
+
+
+# ====================================================================== mutants it cannot compare
+
+METHOD = "METHOD M_Check : BOOL\nM_Check := Demand > 3;\nEND_METHOD\n\n"
+
+
+def test_a_method_mutant_is_a_source_generation_error(env: Env) -> None:
+    pump = env.root / "src" / "pump.st"
+    text = pump.read_bytes().decode()
+    # a METHOD of FB_Pump, between FB_Pump and TS_Conveyor (FB_Pump's lines do not move)
+    pump.write_bytes(
+        text.replace("FUNCTION_BLOCK TS_Conveyor", METHOD + "FUNCTION_BLOCK TS_Conveyor").encode()
+    )
+    _ready(env)
+    tool = Scripted()
+    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+    methods = [r for r in outcome.results if r.outcome == "source_generation_error"]
+    assert len(methods) == 2  # ROR on ">": ">=" and "<=", as for LINE10's ">"
+    for result in methods:
+        assert result.target == "FB_Pump"
+        assert result.detail == (
+            f"the PLCverif harness compares POU bodies only; {result.mutant_id} is in "
+            "FB_Pump.M_Check"
+        )
+        assert result.runtime_s is None
+    assert not {r.mutant_id for r in methods} & {job_id for job_id, _, _ in tool.calls}
+
+
+def test_a_mutant_whose_source_cannot_be_built(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    def mismatch(*_: object) -> str:
+        raise MutationMismatch("expected '>' at 10:28")
+
+    monkeypatch.setattr(verify, "mutated_pou_text", mismatch)
+    _ready(env)
+    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+    assert outcome.counts == {"source_generation_error": 12, "inconclusive": 12}
+    assert {r.detail for r in outcome.results} == {"expected '>' at 10:28"}
