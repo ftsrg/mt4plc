@@ -24,15 +24,16 @@ from mt4plc.app.events import MUTANT_RESULT, STAGE_FINISHED, STAGE_STARTED
 from mt4plc.app.runlock import RunLockBusy
 from mt4plc.app.selection import Selection
 from mt4plc.app.verify import tool_from_env
-from mt4plc.errors import ToolFailure, UsageError
+from mt4plc.errors import ConfigError, ToolFailure, UsageError
 from mt4plc.model import MutantStatus
 from mt4plc.model.session import session_from_json
 from mt4plc.mutation import MutationMismatch
 from mt4plc.plans import PlanRow, TestPlan
 from mt4plc.plcverif.analyse import report_path
-from mt4plc.plcverif.cli import PlcverifRunResult
+from mt4plc.plcverif.cli import PlcverifCliError, PlcverifRunResult
 from mt4plc.plcverif.sources import comparison_set
-from tests.support import exact
+from tests.platforms.fake import FakeProject
+from tests.support import TWO_TARGETS_TOML, exact
 from tests.unit.app.conftest import HOST, LINE10, LINE11, PID, PUMP8, PUMP9, SCALE18, Env, ids
 
 if TYPE_CHECKING:
@@ -508,3 +509,128 @@ def test_write_plan_makes_folders_and_writes_utf8_with_lf(tmp_path: Path) -> Non
     verify.write_plan(TestPlan(rows, origin={"source": "plcverif"}), path)  # folder exists
     expected = "caseé,state0,i,FB_A.x,1\ncaseé,state0,o,FB_A.y,TRUE\n"
     assert path.read_bytes() == expected.encode("utf-8")
+
+
+# ====================================================================== review fixes
+
+
+def _write_config(env: Env, text: str) -> None:
+    env.config.write_text(text, encoding="utf-8", newline="\n")
+
+
+def test_a_target_spelt_in_another_case_keeps_its_plan(env: Env) -> None:
+    # The config says fb_conveyor; the project (and so each result) says FB_Conveyor.
+    _write_config(env, TWO_TARGETS_TOML.replace('fb = "FB_Conveyor"', 'fb = "fb_conveyor"'))
+    _ready(env)
+    outcome = app.verify_plcverif(
+        env.config, env.services, mutants="all", emit_plan=True, tool=Scripted()
+    )
+    (emitted,) = outcome.plans  # the 7 counterexamples of FB_Conveyor (test_verify_all_mutants)
+    assert (emitted.target, emitted.cases, emitted.rows) == ("fb_conveyor", 1, 12)
+    short = emitted.id.removeprefix("sha256:")[:8]
+    assert emitted.path == f".mt4plc/plans/fb_conveyor_plcverif_{short}.csv"
+    session = session_from_json(_session(env))
+    (analysis,) = session.analyses
+    assert len(analysis.results) == 12
+    assert {i: analysis.results[i].plan for i in CONVEYOR_CEX} == dict.fromkeys(
+        CONVEYOR_CEX, emitted.id
+    )
+    (record,) = session.plans
+    assert record.id == emitted.id
+
+
+# Fn_Scale is a helper of both targets; FB_Conveyor (listed first) no longer calls it.
+NOT_CALLED = "Level := Speed + 1; (* fake: no-compile *)"
+
+
+def _conveyor_without_fn_scale(env: Env) -> None:
+    conveyor = env.root / "src" / "conveyor.st"
+    text = conveyor.read_bytes().replace(
+        b"Level := Fn_Scale(Speed) + 1; (* fake: no-compile *)", NOT_CALLED.encode()
+    )
+    conveyor.write_bytes(text)  # Fn_Scale stays on line 18, column 15
+
+
+def test_a_shared_helper_is_judged_on_an_owner_that_calls_it(env: Env) -> None:
+    _conveyor_without_fn_scale(env)
+    _ready(env)
+    tool = Scripted()
+    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+    targets = {r.mutant_id: r.target for r in outcome.results}
+    assert {targets[i] for i in ids(SCALE18)} == {"FB_Pump"}  # FB_Pump calls Fn_Scale
+    assert {targets[i] for i in ids(LINE10)} == {"FB_Conveyor"}  # its own target first
+    files = {job_id: names for job_id, names, _ in tool.calls}
+    helper = ids(SCALE18)[0]
+    assert files[helper][:2] == ["FB_Pump.scl", f"FB_Pump_Mut_{helper}.scl"]
+
+
+def test_a_helper_no_owner_reaches_gets_no_verdict(env: Env) -> None:
+    single = (
+        '[project]\nplatform = "fake"\npath = "src"\n\n[[target]]\nfb = "FB_Conveyor"\n'
+        'mutate_helpers = ["Fn_Scale"]\ntest = "TS_Conveyor"\n'
+    )
+    _write_config(env, single)
+    _conveyor_without_fn_scale(env)
+    _ready(env)
+    tool = Scripted()
+    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+    helpers = [r for r in outcome.results if r.mutant_id in ids(SCALE18)]
+    assert [r.outcome for r in helpers] == ["source_generation_error"] * 2
+    for r in helpers:
+        assert r.detail == (
+            "Fn_Scale is not reached from the body of FB_Conveyor: "
+            f"PLCverif cannot judge mutant {r.mutant_id} on FB_Conveyor"
+        )
+    assert not set(ids(SCALE18)) & {job_id for job_id, _, _ in tool.calls}
+    statuses = _statuses(env)
+    assert {statuses[i][0] for i in ids(SCALE18)} == {MutantStatus.NEVER_RUN}  # not equivalent
+
+
+@dataclass
+class Breaking(Scripted):
+    """Scripted, but PLCverif stops starting at call number ``fail_at`` (1-based)."""
+
+    fail_at: int = 1
+
+    def run(self, **kwargs: Any) -> PlcverifRunResult:
+        if len(self.calls) + 1 == self.fail_at:
+            self.calls.append((kwargs["job_id"], [], kwargs["nusmv_timeout"]))
+            raise PlcverifCliError("Unable to start PLCverif CLI: [WinError 2] not found")
+        return super().run(**kwargs)
+
+
+def test_a_tool_failure_mid_run_keeps_the_finished_analyses(env: Env) -> None:
+    _ready(env)
+    tool = Breaking(fail_at=3)
+    with pytest.raises(ToolFailure) as info:
+        app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+    third = tool.calls[2][0]
+    assert str(info.value) == (
+        f"PLCverif failed on mutant {third}: Unable to start PLCverif CLI: [WinError 2] not "
+        "found; the 2 mutants analysed before it are saved as v0001"
+    )
+    assert info.value.exit_code == 4
+    (analysis,) = session_from_json(_session(env)).analyses
+    assert sorted(analysis.results) == sorted(call[0] for call in tool.calls[:2])
+    assert (env.root / ".mt4plc/work/v0001/summary.json").is_file()
+
+
+def test_a_tool_failure_on_the_first_mutant_saves_nothing(env: Env) -> None:
+    _ready(env)
+    tool = Breaking(fail_at=1)
+    with pytest.raises(ToolFailure, match=r"; nothing was analysed$"):
+        app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+    assert session_from_json(_session(env)).analyses == ()
+
+
+def test_declarations_are_read_before_any_job(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    _ready(env)
+
+    def unreadable(self: object) -> tuple[str, ...]:
+        raise ConfigError("types.alias: not UTF-8")
+
+    monkeypatch.setattr(FakeProject, "declarations", unreadable)
+    tool = Scripted()
+    with pytest.raises(ConfigError, match="not UTF-8"):
+        app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+    assert tool.calls == []  # no job was run, so no result was lost

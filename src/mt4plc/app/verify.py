@@ -3,8 +3,13 @@
 * ``--mutants`` selects by derived status, ``live`` by default; ``all`` selects every mutant that
   is not excluded (provisional: the plan names only ``live``). Excluded and obsolete mutants are
   never analysed, nor are mutants of POUs no configured target owns.
-* Each mutant is analysed against the first configured target that owns its POU (provisional for
-  POUs shared by several targets, TODO.md), as described in :mod:`mt4plc.plcverif.sources`.
+* Each mutant is analysed against one target that owns its POU (provisional, TODO.md): the
+  target whose FB is the POU, else the first owner whose FB reaches the POU through its calls.
+  A POU no owner reaches (for example a helper only a METHOD or the test FB calls) gets
+  ``source_generation_error``, never a verdict. A shared POU is judged on that one target only;
+  see :mod:`mt4plc.plcverif.sources` for the comparison.
+* A PLCverif that is missing or does not start stops the command with ``ToolFailure`` (exit 4);
+  the mutants analysed before it are saved first.
 * The results are appended to the session as one ``analyses`` entry, with the hash of each
   analysed POU so that the verdict goes stale when the POU changes. An ``equivalent`` verdict
   overrides the run verdict (:func:`mt4plc.model.status.derive`).
@@ -46,12 +51,19 @@ from mt4plc.plcverif.analyse import (
     counterexample_plan,
     failed_to_build,
 )
+from mt4plc.plcverif.cli import PlcverifCliError
 from mt4plc.plcverif.outcomes import summarize
-from mt4plc.plcverif.sources import SourceSetError, comparison_set, mutated_pou_text
+from mt4plc.plcverif.sources import (
+    Resolver,
+    SourceSetError,
+    comparison_set,
+    mutated_pou_text,
+    reaches,
+)
 from mt4plc.textfile import ENCODING
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
 
     from mt4plc.app.workspace import Services, Workspace
     from mt4plc.config import Target
@@ -121,8 +133,10 @@ def tool_from_env(project_dir: Path, environ: Mapping[str, str] | None = None) -
     return CliTool(plcverif=paths[0], nusmv=paths[1])
 
 
-def _select(ws: Workspace, session: Session, mutants: str) -> list[tuple[Mutant, Target]]:
-    """The mutants to analyse, each with the target it is analysed against (the first owner)."""
+def _select(
+    ws: Workspace, session: Session, mutants: str, resolve: Resolver
+) -> list[tuple[Mutant, Target]]:
+    """The mutants to analyse, each with the target it is analysed against (see :func:`_owner`)."""
     selection = Selection() if mutants == ALL else Selection(statuses=(mutants,))
     current = verdicts(ws, session)
     chosen: list[tuple[Mutant, Target]] = []
@@ -135,11 +149,26 @@ def _select(ws: Workspace, session: Session, mutants: str) -> list[tuple[Mutant,
             and owners
             and selection.matches_status(verdict)
         ):
-            chosen.append((mutant, owners[0]))
+            chosen.append((mutant, _owner(mutant.pou, owners, resolve)))
     return chosen
 
 
-def _resolver(project: Project) -> Callable[[str], tuple[str, str] | None]:
+def _owner(pou: str, owners: Sequence[Target], resolve: Resolver) -> Target:
+    """The target a mutant of ``pou`` is judged on (provisional, TODO.md phase 5).
+
+    The target whose FB is ``pou`` itself; else the first owner (config order) whose FB reaches
+    ``pou``; else the first owner, for which the source set is refused (no owner can judge it).
+    """
+    for target in owners:
+        if target.fb.upper() == pou.upper():
+            return target
+    for target in owners:
+        if reaches(target.fb, pou, resolve):
+            return target
+    return owners[0]
+
+
+def _resolver(project: Project) -> Resolver:
     cache: dict[str, tuple[str, str] | None] = {}  # by the name as asked (sources asks upper case)
 
     def resolve(name: str) -> tuple[str, str] | None:
@@ -162,7 +191,8 @@ def _analyse_one(
     target: Target,
     job_dir: Path,
     nusmv_timeout_s: int,
-    resolve: Callable[[str], tuple[str, str] | None],
+    resolve: Resolver,
+    declarations: Sequence[str],
 ) -> MutantAnalysis:
     if mutant.ref.child is not None:
         return failed_to_build(
@@ -179,7 +209,7 @@ def _analyse_one(
             mutated_text=mutated_pou_text(source, mutant),
             mutant_id=mutant.id,
             resolve=resolve,
-            declarations=ws.project.declarations(),
+            declarations=declarations,
         )
     except (MutationMismatch, ResolveError, SourceSetError) as error:
         return failed_to_build(mutant.id, target.fb, str(error))
@@ -214,23 +244,36 @@ def verify_plcverif(
     if nusmv_timeout_s <= 0:
         raise UsageError("--nusmv-timeout must be a positive number of seconds")
     ws = open_workspace(config_path, services)
-    if not _select(ws, ws.load_session(), mutants):
+    if not _select(ws, ws.load_session(), mutants, _resolver(ws.project)):
         log(ws.on_event, f"no mutant matches --mutants {mutants}; nothing to analyse")
         return VerifyOutcome(analysis_id=None, nusmv_timeout_s=nusmv_timeout_s)
     tool = tool if tool is not None else tool_from_env(ws.config.root)
     with ws.run_lock("verify plcverif"):
         session = ws.load_session()
-        chosen = _select(ws, session, mutants)
+        resolve = _resolver(ws.project)
+        chosen = _select(ws, session, mutants, resolve)
+        declarations = ws.project.declarations()  # read once: an error here loses no result
         analysis_id = f"v{len(session.analyses) + 1:04d}"
         workdir = ws.state_dir / WORK_DIR / analysis_id
         shutil.rmtree(workdir, ignore_errors=True)  # stale logs would mislead the classifier
-        resolve = _resolver(ws.project)
         results: list[MutantAnalysis] = []
+        failure: str | None = None
         with stage(ws.on_event, "plcverif"):
             for mutant, target in chosen:
-                result = _analyse_one(
-                    ws, tool, mutant, target, workdir / mutant.id, nusmv_timeout_s, resolve
-                )
+                try:
+                    result = _analyse_one(
+                        ws,
+                        tool,
+                        mutant,
+                        target,
+                        workdir / mutant.id,
+                        nusmv_timeout_s,
+                        resolve,
+                        declarations,
+                    )
+                except PlcverifCliError as error:  # PLCverif missing or not starting: stop
+                    failure = f"PLCverif failed on mutant {mutant.id}: {error}"
+                    break
                 results.append(result)
                 ws.on_event(
                     Event(
@@ -238,9 +281,16 @@ def verify_plcverif(
                         {"mutant": mutant.id, "status": result.outcome, "tool": TOOL},
                     )
                 )
+        if not results:
+            assert failure is not None  # chosen is never empty here
+            raise ToolFailure(f"{failure}; nothing was analysed")
         plans, emitted = _plans(ws, results, analysis_id, emit_plan=emit_plan)
         # Without --emit-plan the plans are reported but not kept, so no analysis names them.
-        plan_of = {r.mutant_id: plans[r.target].id for r in results if r.rows} if emit_plan else {}
+        plan_of = (
+            {r.mutant_id: plans[r.target.upper()].id for r in results if r.rows}
+            if emit_plan
+            else {}
+        )
         hashes = ws.current_hashes(m.pou for m, _ in chosen)
         pou_of = {m.id: m.pou for m, _ in chosen}
         record = AnalysisRecord(
@@ -280,6 +330,10 @@ def verify_plcverif(
             encoding=ENCODING,  # pragma: no mutate - json.dumps escapes non-ASCII: text is ASCII
             newline="\n",
         )
+    if failure is not None:
+        raise ToolFailure(
+            f"{failure}; the {len(results)} mutants analysed before it are saved as {analysis_id}"
+        )
     counts = {k: v for k, v in summarize(items).items() if v}
     return VerifyOutcome(
         analysis_id=analysis_id,
@@ -294,15 +348,20 @@ def verify_plcverif(
 def _plans(
     ws: Workspace, results: Sequence[MutantAnalysis], analysis_id: str, *, emit_plan: bool
 ) -> tuple[dict[str, TestPlan], list[EmittedPlan]]:
-    """The counterexample plan of each target (in config order); written with ``emit_plan``."""
+    """The counterexample plan of each target (in config order); written with ``emit_plan``.
+
+    The plans are keyed by the upper-case FB name: a result names its target as the project
+    spells it, the config may spell it in another case (ST names are case-insensitive).
+    """
     plans: dict[str, TestPlan] = {}
     emitted: list[EmittedPlan] = []
     for target in ws.config.targets:
-        mine = [r for r in results if r.target == target.fb]
+        key = target.fb.upper()
+        mine = [r for r in results if r.target.upper() == key]
         plan = counterexample_plan(mine, {"source": TOOL, "job": analysis_id})
         if plan is None:
             continue
-        plans[target.fb] = plan
+        plans[key] = plan
         path: str | None = None
         if emit_plan:
             file = ws.state_dir / PLAN_DIR / f"{target.fb}_plcverif_{plan.short_id}.csv"
@@ -314,5 +373,5 @@ def _plans(
 
 def _plan_record(emitted: EmittedPlan, plans: Mapping[str, TestPlan]) -> PlanRecord:
     assert emitted.path is not None  # only written plans are recorded
-    plan = plans[emitted.target]
+    plan = plans[emitted.target.upper()]
     return PlanRecord(id=plan.id, path=emitted.path, target=plan.target, origin=dict(plan.origin))
