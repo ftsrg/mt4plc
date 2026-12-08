@@ -15,6 +15,11 @@ commit pinned in ``docs/reference-pins.md``. Changes:
 Observed here (phase 0, S3): ``sc.exe stop/start`` is denied for a non-elevated user (rc 5), and
 the systray's ``start:`` returns rc 1 although the service starts; success is judged by polling
 the service state, as below.
+
+Fix (phase 4 clean-room finding): a stop/start command that cannot be started at all (``OSError``,
+e.g. ``sc.exe`` or the systray binary missing) counts as a failed command instead of raising, so
+``restart_codesys_control_service`` falls back to the systray and returns ``False`` when the
+service does not run.
 """
 
 from __future__ import annotations
@@ -56,6 +61,14 @@ class PlcService:
             self.on_log(f"   [Virtual PLC] Warning querying service state: {ex}")
         return "UNKNOWN"
 
+    def _command(self, args: list[str]) -> subprocess.CompletedProcess[str] | None:
+        """Run one stop/start command; ``None`` when it cannot be started."""
+        try:
+            return subprocess.run(args, capture_output=True, text=True, errors="replace", check=False)
+        except OSError as ex:
+            self.on_log(f"   [Virtual PLC] Warning: could not run {args[0]}: {ex}")
+            return None
+
     def restart_codesys_control_service(self, timeout: float = 20.0, settle_delay: float = 3.0) -> bool:
         """
         Restarts the CODESYS Control Win V3 - x64 virtual PLC service before test execution.
@@ -69,11 +82,11 @@ class PlcService:
         # If not stopped, initiate stop
         if st != "STOPPED":
             self.on_log("   [Virtual PLC] Stopping service...")
-            res = subprocess.run(["sc.exe", "stop", self.plc_service_name], capture_output=True, text=True, errors="replace")
+            res = self._command(["sc.exe", "stop", self.plc_service_name])
             # If access denied (error 5) or failed, fall back to CODESYSControlSysTray.exe
-            if res.returncode != 0 or "FAILED 5" in (res.stdout + res.stderr):
+            if res is None or res.returncode != 0 or "FAILED 5" in (res.stdout + res.stderr):
                 if self.plc_systray_bin and self.plc_systray_bin.exists():
-                    subprocess.run([str(self.plc_systray_bin), "stop"], capture_output=True, text=True, check=False)
+                    self._command([str(self.plc_systray_bin), "stop"])
 
             # Wait for STOPPED status
             start_t = time.time()
@@ -87,10 +100,10 @@ class PlcService:
 
         # Start service
         self.on_log("   [Virtual PLC] Starting service...")
-        res = subprocess.run(["sc.exe", "start", self.plc_service_name], capture_output=True, text=True, errors="replace")
-        if res.returncode != 0 or "FAILED 5" in (res.stdout + res.stderr):
+        res = self._command(["sc.exe", "start", self.plc_service_name])
+        if res is None or res.returncode != 0 or "FAILED 5" in (res.stdout + res.stderr):
             if self.plc_systray_bin and self.plc_systray_bin.exists():
-                subprocess.run([str(self.plc_systray_bin), "start:"], capture_output=True, text=True, check=False)
+                self._command([str(self.plc_systray_bin), "start:"])
 
         # Wait for RUNNING status
         start_t = time.time()
