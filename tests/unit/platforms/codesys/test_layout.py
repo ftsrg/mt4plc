@@ -1148,3 +1148,39 @@ class TestSourceFileDocumentedCases:
         proj = make_project(tmp_path, {"Globals.gvl.st": "(* x *)\n"})
         sf = discover_codesys4_project(proj).source_files[0]
         assert (sf.object_name, sf.object_kind) == ("Globals.gvl", "unknown")
+
+
+class TestSecondReviewDecisions:
+    @pytest.mark.parametrize("groups", [None, {}, {"a": 1}, "x", 5, 1.5, True, False])
+    def test_task_groups_that_is_present_but_not_a_list_is_an_error(
+        self, tmp_path: Path, groups: Any
+    ) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, groups)
+        with pytest.raises(Codesys4ProjectError, match="taskGroups must be an array"):
+            discover_codesys4_project(proj)
+
+    def test_the_nearest_caret_folder_is_the_parent(self, tmp_path: Path) -> None:
+        proj = make_project(
+            tmp_path,
+            {
+                "FB.fb.st": "FUNCTION_BLOCK FB\n",
+                "FB.fb.st^/M.meth.st": "METHOD M\n",
+                "FB.fb.st^/M.meth.st^/X.st": "(* nested *)\n",
+            },
+        )
+        files = by_name(discover_codesys4_project(proj))
+        assert files["X.st"].parent_object_name == "M"
+        assert files["M.meth.st"].parent_object_name == "FB"
+        assert files["FB.fb.st"].parent_object_name is None
+
+    def test_a_plain_folder_between_the_file_and_the_caret_folder_does_not_change_the_parent(
+        self, tmp_path: Path
+    ) -> None:
+        proj = make_project(
+            tmp_path,
+            {"FB.fb.st^/Sub/M.meth.st": "METHOD M\n", "Top/Y.prg.st": "PROGRAM Y\n"},
+        )
+        files = by_name(discover_codesys4_project(proj))
+        assert files["M.meth.st"].parent_object_name == "FB"
+        assert files["Y.prg.st"].parent_object_name is None

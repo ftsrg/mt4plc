@@ -800,7 +800,7 @@ class TestPropertyOtherHeaders:
         assert len(obj.accessors) == 1
         assert obj.accessors[0].name == name
         assert obj.accessors[0].declaration == f"{keyword} P"
-        assert obj.accessors[0].implementation.endswith("x := 1;")
+        assert obj.accessors[0].implementation == "x := 1;"
         assert obj.declaration == f"{keyword} P"
         assert obj.implementation == ""
 
@@ -808,13 +808,11 @@ class TestPropertyOtherHeaders:
         obj = convert(
             "PROPERTY_GET P\nx := 1;\nEND_PROPERTY\nignored := 2;\n", name="P", kind="prop"
         )
-        assert "ignored" not in obj.accessors[0].implementation
-        assert "x := 1;" in obj.accessors[0].implementation
+        assert obj.accessors == (Codesys4AccessorSource("GET", "PROPERTY_GET P", "x := 1;"),)
 
     def test_without_end_property_the_text_runs_to_the_end(self) -> None:
         obj = convert("PROPERTY_SET P\nx := 1;\ny := 2;\n", name="P", kind="prop")
-        assert "x := 1;" in obj.accessors[0].implementation
-        assert "y := 2;" in obj.accessors[0].implementation
+        assert obj.accessors[0].implementation == "x := 1;\ny := 2;"
 
 
 class TestLastVarSection:
@@ -828,3 +826,103 @@ class TestLastVarSection:
             "FUNCTION_BLOCK F\nVAR\n a : INT;\nEND_VAR\nx := 1;\nVAR\n b : INT;\nEND_VAR"
         )
         assert obj.implementation == "y := 2;"
+
+
+class TestSecondReviewDecisions:
+    def test_the_contract_example_of_the_other_headers(self) -> None:
+        obj = convert("PROPERTY_GET P\n P := 1;\nEND_PROPERTY\n", name="P", kind="prop")
+        assert obj.accessors == (Codesys4AccessorSource("GET", "PROPERTY_GET P", "P := 1;"),)
+        assert obj.declaration == "PROPERTY_GET P"
+        assert obj.implementation == ""
+
+    def test_block_layout_declaration_is_the_stripped_header_and_implementation_is_empty(
+        self,
+    ) -> None:
+        text = "  PROPERTY P : INT  \nGET\n  P := 1;\nSET\n  x := P;\nEND_PROPERTY\n"
+        obj = convert(text, name="P", kind="prop", parent="FB")
+        assert obj.declaration == "PROPERTY P : INT"
+        assert obj.implementation == ""
+        assert [a.name for a in obj.accessors] == ["GET", "SET"]
+
+    def test_an_end_line_of_another_kind_stays_in_the_body(self) -> None:
+        """Contract example: ``END_METHOD`` inside a FUNCTION_BLOCK file; text after the matching
+        terminator is dropped."""
+        text = (
+            "FUNCTION_BLOCK F\nVAR\nEND_VAR\nx := 1;\nEND_METHOD\ny := 2;\nEND_FUNCTION_BLOCK\nz;\n"
+        )
+        obj = convert(text)
+        assert obj.declaration == "FUNCTION_BLOCK F\nVAR\nEND_VAR"
+        assert obj.implementation == "x := 1;\nEND_METHOD\ny := 2;"
+
+    @pytest.mark.parametrize(
+        ("header", "end", "other"),
+        [
+            ("PROGRAM P", "END_PROGRAM", "END_FUNCTION"),
+            ("METHOD M : INT", "END_METHOD", "END_PROPERTY"),
+            ("INTERFACE I", "END_INTERFACE", "END_METHOD"),
+        ],
+    )
+    def test_only_the_headers_own_end_keyword_ends_the_body(
+        self, header: str, end: str, other: str
+    ) -> None:
+        text = f"{header}\nx := 1;\n{other}\ny := 2;\n{end}\ntail := 3;\n"
+        obj = convert(text, kind="prg")
+        assert obj.implementation == f"x := 1;\n{other}\ny := 2;"
+
+    def test_without_the_own_terminator_the_body_runs_to_the_end(self) -> None:
+        text = "FUNCTION_BLOCK F\nx := 1;\nEND_METHOD\ny := 2;\n"
+        assert convert(text).implementation == "x := 1;\nEND_METHOD\ny := 2;"
+
+
+class TestEndPropertyQuirk:
+    """Quirk (kept, copy-first): an ``END_PROPERTY`` line plus the whitespace-only lines directly
+    before and after it becomes one empty line; the text on either side is joined by ``\n\n``."""
+
+    @staticmethod
+    def get_impl(body: list[str]) -> str:
+        text = "\n".join(["PROPERTY_GET P : INT", *body]) + "\n"
+        return convert(text, name="P", kind="prop").accessors[0].implementation
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            ["P := 1;", "END_PROPERTY", "// c"],
+            ["P := 1;", "END_PROPERTY", "", "// c"],
+            ["P := 1;", "", "END_PROPERTY", "", "", "// c"],
+            ["P := 1;", "   ", "END_PROPERTY", "\t", "  ", "// c"],
+        ],
+    )
+    def test_the_contract_examples_join_the_two_sides_with_one_empty_line(
+        self, body: list[str]
+    ) -> None:
+        assert self.get_impl(body) == "P := 1;\n\n// c"
+
+    def test_the_end_line_own_spaces_go_and_the_next_indentation_stays(self) -> None:
+        body = ["P := 1;", "  END_PROPERTY  ", "    // c"]
+        assert self.get_impl(body) == "P := 1;\n\n    // c"
+
+    def test_the_text_before_keeps_its_indentation(self) -> None:
+        body = ["    P := 1;", "END_PROPERTY", "// c"]
+        assert self.get_impl(body) == "P := 1;\n\n// c"  # the whole text is stripped
+
+    def test_blank_lines_that_are_not_next_to_it_stay(self) -> None:
+        body = ["a;", "", "b;", "END_PROPERTY", "c;", "", "d;"]
+        assert self.get_impl(body) == "a;\n\nb;\n\nc;\n\nd;"
+
+    def test_the_example_that_started_it_all(self) -> None:
+        text = (
+            "PROPERTY_GET P : INT\nP := 1;\nEND_PROPERTY\n\n(* between *)\n\n"
+            "PROPERTY_SET P : INT\nx := P;\nEND_PROPERTY\n"
+        )
+        obj = convert(text, name="P", kind="prop", parent="FB")
+        assert obj.accessors[0].implementation == "P := 1;\n\n(* between *)"
+        assert obj.accessors[1].implementation == "x := P;"
+
+    def test_an_end_property_at_the_end_leaves_nothing_after_the_strip(self) -> None:
+        assert self.get_impl(["P := 1;", "", "END_PROPERTY", ""]) == "P := 1;"
+
+    def test_two_consecutive_end_property_lines(self) -> None:
+        impl = self.get_impl(["a;", "END_PROPERTY", "END_PROPERTY", "b;"])
+        assert impl.startswith("a;\n")
+        assert impl.endswith("b;")
+        assert "END_PROPERTY" not in impl
