@@ -24,6 +24,7 @@ from mt4plc.app.events import LOG, MUTANT_RESULT, STAGE_FINISHED, STAGE_STARTED,
 from mt4plc.app.selection import STATUS_VALUES, Selection, read_ids
 from mt4plc.app.verify import DEFAULT_NUSMV_TIMEOUT_S, MUTANT_CHOICES
 from mt4plc.errors import EXIT_OK, EXIT_TOOL, EXIT_USAGE, Mt4plcError, UsageError
+from mt4plc.plans import origin_text
 from mt4plc.report import ScoreMode, report_to_json, report_to_text
 
 if TYPE_CHECKING:
@@ -176,9 +177,21 @@ def do_plan_import(args: argparse.Namespace, services: app.Services) -> tuple[ob
 
 
 def do_plan_merge(args: argparse.Namespace, services: app.Services) -> tuple[object, str]:
-    merged = app.plan_merge(Path(args.first), Path(args.second), Path(args.output))
-    data = {"id": merged.id, "rows": len(merged.rows), "output": args.output}
-    return data, f"wrote {args.output}: {len(merged.rows)} rows, plan {merged.id}\n"
+    merged = app.plan_merge([Path(f) for f in args.files], Path(args.output))
+    origin = origin_text(merged.origin)
+    data = {
+        "id": merged.id,
+        "rows": len(merged.rows),
+        "cases": len(merged.cases),
+        "output": args.output,
+        "origin": dict(merged.origin),
+    }
+    text = (
+        f"wrote {args.output}: {len(merged.cases)} cases, {len(merged.rows)} rows, "
+        f"plan {merged.id}\n"
+        f"import it with --origin {origin}\n"
+    )
+    return data, text
 
 
 def do_plan_render(args: argparse.Namespace, services: app.Services) -> tuple[object, str]:
@@ -302,9 +315,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--origin", default="human", help="llm:<model>[:<prompt>] | plcverif[:<job>] | human"
     )
     p.set_defaults(handler=do_plan_import)
-    p = sub.add_parser("merge", parents=[common], help="merge two plans, deduplicating rows")
-    p.add_argument("first")
-    p.add_argument("second")
+    p = sub.add_parser("merge", parents=[common], help="merge plans, dropping duplicate test cases")
+    p.add_argument("files", nargs="+", metavar="FILE", help="two or more plan files")
     p.add_argument("-o", "--output", required=True)
     p.set_defaults(handler=do_plan_merge)
     p = sub.add_parser("render", parents=[common], help="render a plan into the platform's tests")

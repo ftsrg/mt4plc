@@ -35,8 +35,15 @@ def _span(a: int, b: int, c: int, d: int) -> Span:
 
 @pytest.fixture
 def copy(tmp_path: Path) -> Path:
-    """A copy of R6's project folder to change."""
-    return Path(shutil.copytree(R6, tmp_path / "R6.fbsdev"))
+    """A copy of R6's committed project folder to change.
+
+    A checkout where R6 was opened in CODESYS also holds git-ignored caches (.library-cache,
+    .compileContexts); they are left out so that the tests see the fixture as committed.
+    """
+    caches = shutil.ignore_patterns(
+        ".library-cache", ".compileContexts", "*.compileinfo", "*.precompilecache", "*.opt"
+    )
+    return Path(shutil.copytree(R6, tmp_path / "R6.fbsdev", ignore=caches))
 
 
 def _app(root: Path) -> Path:

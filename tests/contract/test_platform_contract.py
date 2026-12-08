@@ -9,8 +9,8 @@
 * every plan case maps to at least one rendered test in the manifest;
 * ``prepare`` refuses to run without a valid check.
 
-CODESYS runs on the R6 fixture. Its project reader is there (phase 2); its renderer and runner
-arrive in phases 3 and 4, so those cases are strict xfails on ``NotImplementedError`` until then (a
+CODESYS runs on the R6 fixture. Its project reader (phase 2) and renderer (phase 3) are there; its
+runner arrives in phase 4, so that case is a strict xfail on ``NotImplementedError`` until then (a
 pass would fail the xfail and remind whoever implements it to drop the mark).
 """
 
@@ -39,7 +39,6 @@ if TYPE_CHECKING:
 
 R6 = Path(__file__).parents[1] / "fixtures" / "reference" / "R6_handmade" / "mt4plc.toml"
 # Cases whose codesys part arrives in a later phase: platform name -> reason.
-RENDERER_NOT_YET = {"codesys": "phase 3: the CoUnit renderer"}
 RUNNER_NOT_YET = {"codesys": "phase 4: the codesys runner"}
 
 
@@ -169,10 +168,7 @@ def _plan_for(project: Project, fb: str) -> TestPlan:
     return TestPlan(tuple(rows))
 
 
-def test_every_plan_case_maps_to_a_rendered_test(
-    config: Config, request: pytest.FixtureRequest
-) -> None:
-    _not_yet(request, config, RENDERER_NOT_YET)
+def test_every_plan_case_maps_to_a_rendered_test(config: Config) -> None:
     platform, project = _open(config)
     target = config.targets[0]
     plan = _plan_for(project, target.fb)

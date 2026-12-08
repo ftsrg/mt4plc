@@ -27,10 +27,9 @@ Phase 2 (done on branch `phase-2-core`, see `docs/phase-reports/phase-2.md`):
       the contract tests run on R6's CRLF files.
 
 Phase 2 follow-ups (open; each needs the author):
-- [ ] **CODESYS 4 property layout** (provisional): R6 has only `PROPERTY_GET IsOpen : BOOL` ...
-      `END_PROPERTY`. The reader also accepts `PROPERTY_GET` ... `PROPERTY_SET` ... `END_PROPERTY` in one
-      file (a guess) and refuses a plain `PROPERTY` header. Recommendation: the author saves one property
-      with GET and SET in CODESYS 4 so a fixture can confirm the layout.
+- [ ] **Interfaces added in phase 2** (checkpoint 2: not reviewed yet): `Project.children`,
+      `Platform.validate_target`, `PouInterface.locals`, `Mutant.file_hash`, `analysis.find_candidates`,
+      `OPERATOR_TEXTS`, `expected.toml` schema `mt4plc.expected/1` (phase 2 report, Interfaces changed).
 - [ ] **Object suffixes in the source hash**: an object saved with a suffix not seen in R1–R6 (a GVL,
       DUT or interface as something other than `*.st` / `*.alias`) would not be hashed. Phase 4 lists
       the suffixes CODESYS 4 writes for GVLs, DUTs and interfaces.
@@ -43,9 +42,76 @@ Phase 2 follow-ups (open; each needs the author):
 - [ ] `platforms/codesys` imports `mt4plc.textfile` (`ENCODING`); import-linter passes.
 
 Phase 3:
-- [ ] **`plan merge`** (author): a test case is a group of rows. Merge drops a test case when another
+- [x] **`plan merge`** (author): a test case is a group of rows. Merge drops a test case when another
       one has the same rows, in the same order, identical in every column except the id. The merged
-      plan's origin records the ids of the merged plans.
+      plan's origin records the ids of the merged plans. (Done on `phase-3-plans`; the points below
+      are what the author's sentence left open.)
+- [ ] **Merge: where the origin is recorded** (provisional). `plan merge a b [c ...] -o out` writes
+      only a CSV, so the origin `{"source": "merge", "plans": "<id>,<id>"}` lives on the returned
+      `TestPlan`; the command prints `import it with --origin merge:<ids>` and `plan import
+      --origin merge:<ids>` accepts it. Options: (a) as built; (b) `plan merge` also imports the
+      result into the session when there is one (needs a config; today merge needs none).
+      Recommendation: (a), add (b) as `--import` later if wanted.
+- [ ] **Merge: two different cases with the same name** (provisional). `test0` in both plans with
+      different rows: the later one is renamed to the smallest free `<stem><n>` (`test0` -> `test2`
+      when `test0`, `test1` exist), so the merged plan has unique case names. Options: (a) as built;
+      (b) renumber every case `test0..testN`; (c) refuse. Recommendation: (a): names of cases that
+      are kept stay stable, so manifests and kills keep pointing at the same case.
+      Review fix: the names of all input cases are reserved first, so a renamed case never takes
+      the name of a later case that keeps its own (`merge(A=[test1], B=[test1, test0])` gives
+      `test1, test2, test0`; B's `test0` is not renamed).
+- [ ] **Rendered tests: when they are rendered again** (provisional). The rendering depends on the
+      project (the FB's interface gives the variable types and the `VAR_IN_OUT` arguments), not only
+      on the plan id. As built: `Workspace.render` renders every time (`plan render`, `check`, `run`
+      via `test_ref`) and rewrites the store when the result differs from what is stored, so
+      `rendered_hash` (and the run's staleness check) follows the interface. Options: (a) as built;
+      (b) key the store on plan id + renderer version + a hash of the FB interface, render only on a
+      miss; (c) render once and trust the store. Recommendation: (a) until rendering is slow
+      (it is a few milliseconds for R1-R6); (b) if the store has to be shared between projects.
+- [ ] **Rendered store: path length** (provisional). The store lives at
+      `.mt4plc/rendered/<64 hex>/files/<project-relative path>`; below the config folder that is 149
+      characters for R6 and 183 for R1, over MAX_PATH (260) from a config folder of 77-111
+      characters, and long paths are off on this machine. As built: every read and write goes through
+      `textfile.long_path` (the `\\?\` form; Windows only), and `save_rendered` writes into a hidden
+      staging folder and moves it into place. Options: (a) as built; (b) also shorten the layout (the
+      first 8 hex digits of the id as the folder name, with the full id in the manifest, as the
+      campaign's suite names do); (c) refuse a config folder whose store would pass 260. The plain
+      path is still shown to the user and recorded in the session; tools that open the files
+      (c4-cli, an editor) get the same limit as anywhere else on this machine. Recommendation: (a);
+      (b) if a tool that cannot use the extended form has to read the store.
+- [ ] **Test method names** (provisional; `codesys/renderer.py`). Plan case `testN` becomes the method
+      `TestN` (the campaign's name, so the rendered suites equal the recorded R1–R5 ones); a case
+      not starting with `test` gets `Test_` in front; a name over 24 characters, or one that clashes
+      case-insensitively, gets the campaign's hash name `m_<md5[:8]>`. Alternative: always `m_<hash>`
+      (the campaign's names when it appended tests) or `Test_<case>` (the fake platform).
+      Recommendation: as built; the manifest maps case to method either way.
+- [ ] **Line endings of rendered CODESYS files** (provisional): LF only (mt4plc writes LF). The
+      campaign wrote CRLF (Windows default) and CODESYS 4 writes CRLF. The R1 build in the phase 3
+      report shows whether c4-cli accepts LF.
+- [ ] **Plan reader strictness** (provisional). The campaign's parsers skip a row with fewer than 5
+      fields silently; mt4plc refuses it (`line N: expected 5 fields`). The campaign also lowercases
+      the direction; mt4plc accepts only `i` / `o`. A row with an empty value or case name is refused.
+      Recommendation: keep strict (an LLM plan with a broken row should be fixed or dropped
+      knowingly); add `--lenient` only if real LLM plans need it.
+- [ ] **`run --plan <id>`** (§3.6) is still "not available yet". A target with `plan = ...` in the
+      config already renders and runs its plan. Open: whether `--plan` overrides a target's tests for
+      one run (then its tests would be the plan's rendered suite and the run records it as such).
+      Needs the runner (phase 4) to be testable on codesys. Recommendation: decide with phase 4/6.
+- [ ] **Array values** (`n(x)` repetition) are expanded when a plan is read, up to 65 536 elements
+      (larger plans are refused). The MatIEC renderer (release 2) truncates arrays to 250 elements in
+      the campaign; that belongs to that renderer, not to the plan.
+- [ ] **For phase 5**: PLCverif's counterexample CSV names the FB `sut` (`sut.x0`), not the target FB;
+      a `TestPlan` has one FB name and the renderer checks it against `target.fb`, so phase 5 must
+      write the target's name when it builds the plan.
+- [ ] **Mutation gate scope: top-level modules** (triager, phase 3). `nox -s mutate` runs mutmut on
+      `mt4plc.<package>.*` for the §6.3 packages only, so the modules directly in `src/mt4plc/`
+      (`textfile.py`, which now holds the long-path code of the rendered store; `errors.py`) are never
+      mutated (`sysinfo.py` is excluded on purpose). Phase 3's triager ran `mutmut run
+      "mt4plc.textfile.*"` by hand: 14 of 14 killed. Options: (a) add a `core` entry to
+      `MUTATED_PACKAGES` that maps to the top-level modules; (b) move `textfile.py` into a package
+      (e.g. `app/` or a new `io/`); (c) keep it out and mutate it by hand when it changes.
+      Recommendation: (a). It widens the gate, it does not loosen it, but it is a gate change, so
+      it waits for the author.
 
 Phase 4:
 - [ ] **ACTIONs and other `^` objects** (author, 2026-12-07): read and mutate ACTIONs and the other
@@ -168,6 +234,19 @@ Later:
       at init); conversion time on large projects (SEQUENCE_8 > 3600 s).
 
 ## Decided
+- 2026-12-07 (checkpoint 2): the mutant counts per operator and their explained differences against the
+  campaign are fine; all 10 spot-checked mutants (`mutants list --with-source`, R1-R6) look right. Reviewed
+  and accepted: the two reader behaviour changes from the triage, the tests changed by the review fixes,
+  the phase 2 gate changes (incl. scanner-loop timeouts counted as detected), `platforms/codesys`
+  importing `mt4plc.textfile`, the four review fixes. The phase 2 interfaces are still to be reviewed
+  (Open above).
+- 2026-12-07 (checkpoint 2): **CODESYS 4 property layout confirmed** by the author: GET and SET are written
+  into one `.prop.st` file as `PROPERTY_GET` ... `PROPERTY_SET` ... `END_PROPERTY`, as the reader
+  assumes. No GET+SET fixture will be added.
+- 2026-12-07 (checkpoint 2): CODESYS batches approved: phase 3's c4-cli builds of R2-R5 with their
+  rendered CoUnit suites; phase 4's acceptance runs (`check` on R1, R3, R6; R4 compile-error
+  classification; `run` on R1, R3, R6; R6 single-target and single-mutant rechecks). One at a time under
+  the lock.
 - 2026-12-07 (author, phase 2 review): **the grammar is fixed** although the plan says "keep the
   grammar": pragmas are `{...}` only (also over several lines), the words TITLE, VERSION, FAMILY,
   AUTHOR, NAME, NON_RETAIN, UNLINKED no longer hide the rest of a line, `=>` is a token, strings
