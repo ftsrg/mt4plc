@@ -471,6 +471,9 @@ def test_declarations_leave_out_pous_children_and_other_files(copy: Path) -> Non
     (app / "Lib" / "GVL_A.gvl.st").write_bytes(b"VAR_GLOBAL\r\nEND_VAR\r\n")
     (app / "Lib" / "Nested.fn.st").write_bytes(b"FUNCTION Nested : INT\r\nEND_FUNCTION\r\n")
     (app / "FB_Valve.fb.st^" / "Step.act.st").write_bytes(b"ACTION")  # inside a ^ folder
+    # inside a ^ folder that is not the first folder of the path
+    (app / "Lib" / "Nested.fn.st^").mkdir()
+    (app / "Lib" / "Nested.fn.st^" / "Local.alias").write_bytes(b"TYPE Z : INT; END_TYPE")
     (app / "notes.txt").write_bytes(b"TYPE X : INT; END_TYPE")  # not a source object
     (copy / "Outside.alias").write_bytes(b"TYPE Y : INT; END_TYPE")  # outside the application
     # sorted by path: "Application.iecapp^/B_Types.alias" < ".../Lib/GVL_A.gvl.st"
