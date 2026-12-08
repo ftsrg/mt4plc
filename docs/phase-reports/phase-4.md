@@ -122,6 +122,20 @@ is a fix beyond §9.0, listed in the module's docstring and contract:
     `ff fe 00 01` raised `UnicodeDecodeError` (a `ValueError` the copied `except (OSError,
     JSONDecodeError)` did not catch); now `except (OSError, ValueError)`, so it means rebuild.
 
+Bug fixes in copied code after the phase 4 code review (section "Review fixes" below; tests for
+them are the clean-room testers'):
+
+17. **harness, helpers in METHODs and PROPERTYs** (0e1995f, review M1): the helper redirection
+    (calls `H(` of a FUNCTION helper, declarations of an FB helper) was applied to the target's
+    main text only; its METHOD/PROPERTY files in the mutant copy kept calling the original, so a
+    helper mutant reached only through a METHOD was wrongly live. It now runs on every child.
+    `_replace_pou_calls` became `_redirect_helper` (also returns the number of changes).
+18. **harness, FB helper declaration forms** (b525a84, review M2): `h : H := (...);` and
+    `arr : ARRAY [..] OF H;` were not redirected (their mutants silently live). They are now; and
+    an FB helper with no redirected declaration in the target and its children (only
+    `POINTER TO H` / `REFERENCE TO H`, or none) is a `Codesys4MutationError`, which the runner
+    turns into a `ToolFailure`. This removes the "Quirk (kept)" clause of the harness contract.
+
 ## Interfaces changed
 
 - `mt4plc.platforms.codesys.CodesysRunner` is now `runner.CodesysRunner(backend=None, *,
@@ -136,6 +150,9 @@ is a fix beyond §9.0, listed in the module's docstring and contract:
   `plcservice.py` (subprocess wrappers, plan §6.3 "not mutated"); copied modules are linted but not
   reformatted (so they diff against the pin).
 - `docs/mutation-exclusions.md`: row 12 removed (its stub is gone; the mutant is killed now).
+- Code review: `runner.tell_waiting` (the default lock's `on_wait`); `backend.run_logged` and
+  `backend.installation_versions` (module functions, unit tested); `lock.codesys_lock` checks the
+  holder record before it trusts `MT4PLC_CODESYS_LOCK_HELD`.
 
 ## CODESYS runs
 
@@ -161,6 +178,21 @@ All single runs, one at a time, under `tools/codesys_lock.py`. Dates are 2026-12
 | 16 | R3 | `mt4plc run`, 21 mutants (without `m_ed43670a`, `m_d37809b2`) | 491.8 s (prepare 327.3 s, execute 158.1 s) | exit 0: 14 dead, 7 live |
 | 17 | R3 | `mt4plc run --mutant m_ed43670a` | 363.5 s (prepare 206.3 s, execute 154.0 s) | exit 4: runtime fault |
 | 18 | R3 | `mt4plc run --mutant m_d37809b2` (first run with the drained output, 11.) | 413.8 s (prepare 222.2 s, execute 185.5 s) | exit 4: runtime fault |
+| 19 | R6 scratch copy (`C:\m4w`, PLC_PRG rewritten) | code review H2 probe: `c4-cli library restore` + compile of conversions and an unknown name | 48.9 s | restore exit 0, compile exit 1: 5 errors, 0 warnings (`c4cli_r6_conversion_errors.log`) |
+| 20 | none | code review L6: `codesys_lock` inside `tools/codesys_lock.py run` (no CODESYS) | 0.5 s | exit 0: passed through |
+| 21 | R6 | code review rerun at f777c73: `mt4plc check` (after H1, H2, M1, M2, L6) | 936.6 s (FB_Valve 638.4 s, FB_Pump 296.4 s) | exit 0: baseline passed, 26 objects |
+| 22 | R6 | code review rerun: `mt4plc run`, all 29 mutants | 483.8 s (prepare 329.1 s, execute 152.8 s) | exit 0: 22 dead, 6 live, 1 compile_error, equal to `expected.toml` |
+
+**Code review rerun** (rows 21-22, 2026-12-08/09, 23:46-00:10, `build/review_rerun.sh`: `init`,
+`check` and `run` under the lock, then `mutants generate` and `report`; one project, no batch).
+Both locked commands ran inside `tools/codesys_lock.py`, so mt4plc's own lock passed through by
+the new holder check (L6). The gate's first c4-cli compile mapped B9 (`m_ed131edd`) to
+`compile_error` with the new location reader and error count (H1, H2), the second was clean. All
+29 mutants equal `expected.toml` in status, evaluating suites and killing tests (scratch script
+`build/compare_r6.py`). Stage times: copy 12.8 s, gate 63.0 s, build 251.7 s, restart 10.3 s,
+execute 142.4 s. R6 has no helper call in a METHOD and no FB helper, so M1 and M2 change no
+verdict here (M1 was checked with the reviewer's probe). The session was moved to
+`build/review-rerun-session/`.
 
 **R6 baseline** (TODO item): `TS_Valve` 4/4 and `TS_Pump` 3/3 pass on the virtual PLC.
 
@@ -292,11 +324,83 @@ No CODESYS run was needed: no fix changes what the harness or the Script Engine 
   and e4dbdbb: `test_harness_findings.py`, `test_scriptengine_findings.py`), four are untracked.
   The builder did not edit or move them; the testers align them with the contracts.
 
+## Merge of `main` (phases 3 and 5)
+
+`git merge main` (f279479, no rebase) into `phase-4-runner` at 2c28620: merge commit 258230a.
+Before the merge commit: `pytest` 3018 passed, 2 skipped, 1 deselected; ruff, mypy and
+import-linter clean.
+
+| File | Conflict | Resolution |
+|---|---|---|
+| `src/mt4plc/config/env.py` | both phases added a `.env` reader | One module. Phase 5's line parser (`export`, quoted values with a comment after them, BOM, CRLF, last key wins, empty means unset, `repo_root`, `PLCVERIF` / `NUSMV`) under phase 4's `Env` mapping (`require`), `load_env` (an unreadable file is a `ConfigError`), the linked-worktree lookup and `redact`. `lookup(name, project_dir)` is `load_env(...).get(name)`, so an unreadable `.env` is now a `ConfigError` on phase 5's path too. |
+| `tests/unit/config/test_env.py` | both test sets | both kept in one file (phase 5's, then phase 4's); 54 pass |
+| `src/mt4plc/platforms/codesys/__init__.py` | phase 3's renderer, phase 4's runner | both real classes imported; the stubs removed |
+| `tests/unit/platforms/test_base.py` | `test_codesys_parts_arrive_in_later_phases` | removed (all parts are there); the runner's refusal test kept |
+| `tests/contract/test_platform_contract.py` | renderer / runner `xfail` | `RENDERER_NOT_YET` and `RUNNER_NOT_YET` removed: the codesys cases are real passes now (the runner cases keep the `codesys` marker) |
+| `docs/mutation-exclusions.md` | row 12 removed here, row 13 added by phase 5 | row 13 kept with its number (it is the author's proposal); the note on row 12 kept |
+| `.env.example`, `cli/main.py`, `app/__init__.py`, `pyproject.toml`, `TODO.md` | none (merged automatically) | checked by hand |
+
+## Review fixes (phase 4 code review)
+
+The reviewer's probes are scratch scripts (`probe_*.py`) outside the repository. Each fix to new
+code has a test written here; fixes to copied code are listed under "Changes beyond §9.0" (17,
+18) and wait for clean-room tests.
+
+| Finding | Fix | Test | Commit |
+|---|---|---|---|
+| **H1** `outcomes._logical_lines` assumed c4-cli cuts at exactly 80 columns; c4-cli word-wraps (76-column lines continue), so a location whose `(l, c, length: n)` moved to a shorter line was dropped. The R6 gate log, re-wrapped for a Windows user name of 14-34 characters, gave `gate_errors() == ({}, ())`, so `prepare` raised `ToolFailure` (exit 4) every time; a location of exactly 80·k characters swallowed the next line. | No line-length rule: a location starts on a line that begins with a drive or UNC path (or `Related position`) and takes the following lines until `\(\d+,\s*\d+,\s*length:\s*\d+\)\s*$` matches (at most 12 lines; a new path or `Related` line first means no location). The message is the line(s) before the first location. | `test_rewrapped_r6_gate_maps_the_time_mutant_for_any_user_name` (the recorded R6 gate log unwrapped, the user name set to 5-40 characters, re-wrapped with `textwrap.wrap(width=80)`), `test_a_location_of_exactly_80_k_characters_ends_there` (80, 160, 240), `test_a_location_whose_position_is_wrapped_inside_is_one_location`, `test_a_wrapped_message_is_joined_and_progress_lines_stay_out`. 29 of the new cases fail on the old code (the 14-34 lengths among them). | 4a93bab |
+| **H2** every message with a location counted, warnings included: a warning in the target's own code would mark every mutant `compile_error`. | c4-cli's lines have no severity word. A single probe (run 19) found that implicit narrowing conversions are *errors* in c4-cli, so no warning output exists to learn from. The gate now drops "will be reported in future versions" messages (as the copied classifier does) and compares the number of located messages with `Build complete -- N errors`; a mismatch is a `ToolFailure` ("warnings cannot be told from errors") instead of wrong verdicts. Provisional (TODO "Warnings in the c4-cli gate"). | `test_recorded_conversion_errors_are_five_errors_in_no_mutant` (new fixture `c4cli_r6_conversion_errors.log`, ec17c23), `test_a_message_reported_in_future_versions_is_not_an_error`, `test_an_error_count_that_does_not_match_is_a_tool_failure` | 4a93bab |
+| **M1** helper redirection reached only the FB's main text, not its METHOD/PROPERTY files. | Copied code, fix 17. Reviewer's probe (`Fn_Clamp` called in R6's `Open.meth.st`): the mutant copy's `Open.meth.st` now calls `Fn_Clamp_HMut_m_0a43bd53(Pct, 0, 100)`. | clean-room tester (contract clause below) | 0e1995f |
+| **M2** FB helpers declared with `:= (...)` or `ARRAY [..] OF H` were not redirected; their mutants silently live. | Copied code, fix 18; the runner turns the new `Codesys4MutationError` into `ToolFailure("the mutation harness for <FB> cannot be generated: ...")`. | runner: `test_prepare_fails_when_a_function_block_helper_is_not_declared_in_the_target`; harness: clean-room tester | b525a84, 99ed92e |
+| **L1** `execute` dropped `evaluation.missing`: exit 0 with mutants missing from the xUnit report. | `ToolFailure` naming up to ten ids ("the run cannot be completed"); the logs are still kept. | `test_execute_fails_the_run_when_a_mutant_has_no_result` | 99ed92e |
+| **L4** `backend.versions`: `parents[2]` gave `IndexError` for a shallow path; `backend.restore`: `TimeoutExpired` / `OSError` escaped. | `installation_versions(path)` reads what the path has (`{}` for `C:\CODESYS.exe`); `run_logged(...)` turns a timeout, a start failure and a non-zero exit into `ToolFailure`. Both are module functions outside the `no cover` class. | `test_backend.py` (9 tests) | 93c6544 |
+| **L5** `_keep_logs` added to `.mt4plc/work/<run id>`, so an earlier failed attempt's logs mixed in. | The folder is emptied first. | `test_execute_replaces_the_logs_of_an_earlier_attempt` | 99ed92e |
+| **L6** `MT4PLC_CODESYS_LOCK_HELD` skipped the lock without any check. | The lock is tried once; it is skipped only if it is held **and** the holder record names the pid in the variable (`tools/codesys_lock.py` writes both). Otherwise it is taken or waited for as usual. The OS frees the lock when its holder dies, so this also checks that the holder is alive; ancestry is not checked (no process API without a new dependency). | `test_lock_held_by_the_developer_tool_is_not_taken_again` (rewritten: it now needs the record), `test_a_stale_held_variable_with_a_free_lock_takes_the_lock`, `test_a_held_variable_naming_another_pid_waits_for_the_real_holder`, `test_a_held_variable_without_a_matching_record_is_not_trusted` (3 records), `test_real_os_lock_held_for_this_pid_is_not_taken_again`. By hand: under `tools/codesys_lock.py` the inner lock passes through (run 20); with `MT4PLC_CODESYS_LOCK_HELD=999` and a free lock, mt4plc takes it. | f777c73 |
+| **L7** no message while waiting for the lock. | The default lock passes `on_wait=tell_waiting`: one line `mt4plc: waiting for the CODESYS lock (held by pid N: label)` on stderr. | `test_waiting_for_the_lock_is_told_on_stderr` (the once-only rule is in `test_lock_waits_polling_and_tells_once_who_holds_it`) | 99ed92e |
+| **L3**, baseline runtime fault in `check`, a mutant that passes c4-cli but fails the 3.5 build, `--timeout` (plan gap), gate scope | not decided here | `TODO.md`, "Phase 4 code review" and the `run --timeout` item | 7ab68d0 |
+
+**Copied-code fixes that need clean-room tests** (contract `docs/contracts/codesys-harness.md`,
+"Helper mutants"):
+- M1: "`H` is replaced by `H_HMut_<id>` in `T`'s own text **and in each of `T`'s METHOD/PROPERTY
+  files copied into `T_Mut_<id>.fb.st^/`**", for both a FUNCTION `H` (calls `H(`) and an FB `H`
+  (declarations, also in a METHOD's local VAR section).
+- M2: the FB declaration forms `name : H;`, `name : H := <init>;`, `name : ARRAY [..] OF H;` and
+  `... OF H := <init>;` are replaced; `POINTER TO H` / `REFERENCE TO H` are not; an FB helper with
+  no declaration replaced in `T` and its children together is
+  `Codesys4MutationError("The function block helper H is not declared in T or its
+  METHODs/PROPERTYs in a form the harness can redirect (...)")`; a FUNCTION helper `T` never
+  calls gives no error.
+- The 4 clean-room cases `TestFbHelperDeclarations::test_the_declaration_forms_that_keep_the_original`
+  encode the removed quirk. They are not edited (the tester's file). A narrowly scoped
+  `tests/unit/platforms/codesys/conftest.py` marks exactly these 4 node ids `xfail(strict=True)`,
+  because the pre-commit unit hook would otherwise block every commit. Provisional (TODO); delete
+  the entries when the tester realigns the cases.
+
+**Gate changes for the author** (none of these loosens a threshold; listed for review):
+- New: `tests/unit/platforms/codesys/conftest.py`, strict `xfail` on the 4 superseded clean-room
+  cases above (provisional).
+- Questions (TODO "Gate scope questions"): `platforms/codesys/plcservice.py` is in
+  `[tool.mutmut] do_not_mutate`, although §6.3 exempts only the subprocess wrapper (`backend.py`);
+  the 8 copied CODESYS modules are excluded from `ruff format` and carry lint exemptions; the
+  `ToolBackend` / `_tool_backend` class and function and the OS lock primitives (`_try_lock`,
+  `_unlock`) are `# pragma: no cover`.
+- `backend.py` stays in `do_not_mutate`, so the new `run_logged` and `installation_versions` are
+  unit tested but not mutated.
+
+**Process note.** One commit attempt of 99ed92e failed in the unit hook on phase 5's Hypothesis
+test `tests/unit/plcverif/test_harness.py::test_harness_structure_invariant`: its first example
+took 342 ms against the 200 ms deadline, then 7 ms on replay (`FlakyFailure`), while the machine was
+busy. Not changed here (phase 5's test); the retry passed. A second attempt failed because the
+builder edited other files while the hook ran ("files were modified by this hook"); nothing was
+lost, and the commit was repeated without edits in progress.
+
 ## Tests written (§6.0)
 
 Only for the new code: `test_runner.py` (19, fake backend), `test_outcomes.py` (18, of which 5 on
 recorded tool output), `test_recorded_r6_run.py` (2, the recorded R6 report against
 `expected.toml`), `test_tools.py`, `test_lock.py`, `tests/unit/config/test_env.py`,
+after the code review also `test_backend.py` (7 functions, 9 cases) and more in `test_runner.py`
+(now 23), `test_outcomes.py` (now 24 functions) and `test_lock.py` (now 12),
 `tests/tools/test_scrub_recorded.py`, and the changed `test_base.py`, `test_cli.py` and contract
 test. Expected values come from the contracts, the recorded outputs (`SOURCE.md`) and R6's hand-worked
 `expected.toml`. No test of a copied module was written (clean-room tester).
@@ -320,6 +424,37 @@ test. Expected values come from the contracts, the recorded outputs (`SOURCE.md`
   fails like R5's (added to the "Runtime faults" item).
 
 ## Gates
+
+**After the merge and the code review fixes** (code at f777c73, 2026-12-09): `uv run nox -s
+tests` exit 0. The pragma check passes; import-linter: 3 contracts kept, 0 broken; total coverage
+99.02 % (gate 90 %); the per-package branch gate (95 %) passes for config, model, analysis,
+mutation, plans, app, report and plcverif; 9 snapshots pass. The 4 xfails are the clean-room cases
+pending realignment (review M2, above).
+
+```text
+==== 3078 passed, 2 skipped, 1 deselected, 4 xfailed in 429.09s (0:07:09) =====
+nox > python tools/gates.py coverage '<worktree>\build\coverage.json' --min 95 config model analysis mutation plans app report plcverif
+branch coverage per package (gate 95 %)
+ok    config      99.52 %
+ok    model      100.00 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.92 %
+ok    report     100.00 %
+ok    plcverif   100.00 %
+gate passed
+nox > Session tests was successful in 7 minutes.
+```
+
+The run before it (same code, right after the CODESYS rerun) failed only on phase 5's
+`tests/unit/plcverif/test_harness.py::test_harness_structure_invariant`: the Hypothesis deadline
+(200 ms) was exceeded by the first example (308 ms, 12 ms on replay; `1 failed, 3077 passed`). Run
+alone with coverage, it passed 3 times out of 3. It is the same flake as in the commit hook (process
+note above); left to phase 5's owner (a `deadline=None` setting would be a test change, not
+made here).
+
+`nox -s gates` and `nox -s mutate` were not run (brief: the triager runs them).
 
 **After the second clean-room review** (e585ad5): `uv run nox -s tests` exit 1; coverage
 98.75 %, import-linter and the pragma check pass; `1881 passed, 2 skipped, 1 deselected,
@@ -465,3 +600,16 @@ nox > Session tests failed.
 - 0ab67d7 tests/platforms/codesys: the recorded R6 run report gives R6's hand-worked verdicts
 - a2834fb tests/platforms/codesys: R5's recorded runtime fault fails the run with its message
 - 62d0388 TODO: phase 4 findings and provisional choices
+
+Merge and code review:
+
+- 258230a Merge main (phases 3 and 5) into phase-4-runner
+- ec17c23 tests/fixtures/codesys_outputs: c4-cli log of the review's warning probe on R6
+- 4a93bab platforms/codesys/outcomes: read c4-cli locations without a line-length rule; errors only
+- 0e1995f platforms/codesys/harness: redirect helpers in the target's METHODs and PROPERTYs too
+- b525a84 platforms/codesys/harness: redirect FB helpers declared with := or as arrays; never silently live
+- 99ed92e platforms/codesys/runner: fail runs with missing results; fresh logs; say when waiting for the lock
+- 93c6544 platforms/codesys/backend: restore failures and shallow CODESYS paths are ToolFailures, not crashes
+- f777c73 platforms/codesys/lock: trust MT4PLC_CODESYS_LOCK_HELD only when its pid really holds the lock
+- 7ab68d0 TODO: phase 4 code review items for the author (restart, baseline fault, 3.5 build, timeout, gates)
+- (this report) phase 4 report: merge, review fixes, R6 rerun, gates
