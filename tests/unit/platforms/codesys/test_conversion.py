@@ -190,6 +190,7 @@ class TestPous:
             "VAR",
             "VAR_INPUT",
             "VAR_OUTPUT",
+            "VAR_IN_OUT",
             "VAR_TEMP",
             "VAR_STAT",
             "VAR_CONFIG",
@@ -567,7 +568,7 @@ def test_every_source_file_of_the_reference_projects_converts(fixture: str) -> N
 idents = st.from_regex(r"[A-Za-z][A-Za-z0-9_]{0,8}", fullmatch=True).filter(
     lambda s: not s.upper().startswith(("END", "VAR", "IF", "THEN"))
 )
-var_kinds = st.sampled_from(["VAR", "VAR_INPUT", "VAR_OUTPUT", "VAR_TEMP"])
+var_kinds = st.sampled_from(["VAR", "VAR_INPUT", "VAR_OUTPUT", "VAR_IN_OUT", "VAR_TEMP"])
 statements = st.lists(st.from_regex(r"x_[a-z0-9_]{0,6} := [0-9]{1,3};", fullmatch=True), max_size=5)
 
 
@@ -623,3 +624,207 @@ def test_function_return_type_round_trip(name: str, ret: str, body: list[str]) -
     assert obj.return_type == ret
     assert obj.declaration == f"FUNCTION {name} : {ret}\nVAR_INPUT\n    a : INT;\nEND_VAR"
     assert obj.implementation == "\n".join(body)
+
+
+# ---------------------------------------------------------------------------- documented rules
+# (contract after the clean-room review)
+
+
+class TestVarSections:
+    def test_var_in_out_ends_the_declaration_like_other_sections(self) -> None:
+        text = "FUNCTION_BLOCK F\nVAR_IN_OUT\n  a : INT;\nEND_VAR\na := 1;\nEND_FUNCTION_BLOCK\n"
+        obj = convert(text)
+        assert obj.declaration == "FUNCTION_BLOCK F\nVAR_IN_OUT\n  a : INT;\nEND_VAR"
+        assert obj.implementation == "a := 1;"
+
+    def test_a_trailing_var_in_out_section_is_not_left_in_the_implementation(self) -> None:
+        text = (
+            "FUNCTION_BLOCK F\nVAR_INPUT\n  a : INT;\nEND_VAR\nVAR_IN_OUT\n  b : INT;\nEND_VAR\n"
+            "b := a;\nEND_FUNCTION_BLOCK\n"
+        )
+        obj = convert(text)
+        assert obj.declaration.endswith("VAR_IN_OUT\n  b : INT;\nEND_VAR")
+        assert obj.implementation == "b := a;"
+
+    @pytest.mark.parametrize("opener", ["VAR_INPUT_X", "VAR_A_B_C", "VAR_CONFIG", "VAR_EXTERNAL"])
+    def test_multi_part_var_names(self, opener: str) -> None:
+        text = f"PROGRAM P\n{opener}\n  a : INT;\nEND_VAR\na := 1;\nEND_PROGRAM\n"
+        obj = convert(text, kind="prg")
+        assert obj.declaration == f"PROGRAM P\n{opener}\n  a : INT;\nEND_VAR"
+        assert obj.implementation == "a := 1;"
+
+
+class TestHeaderSpanningLines:
+    def test_keyword_and_name_on_separate_lines_form_a_header(self) -> None:
+        text = "FUNCTION_BLOCK\nF\nVAR\n  a : INT;\nEND_VAR\na := 1;\nEND_FUNCTION_BLOCK\n"
+        obj = convert(text)
+        assert obj.declaration == "FUNCTION_BLOCK\nF\nVAR\n  a : INT;\nEND_VAR"
+        assert obj.implementation == "a := 1;"
+
+    def test_the_header_ends_at_the_end_of_the_names_line(self) -> None:
+        obj = convert("PROGRAM\n\n  Main extra\nx := 1;\nEND_PROGRAM\n", kind="prg")
+        assert obj.declaration == "PROGRAM\n\n  Main extra"
+        assert obj.implementation == "x := 1;"
+
+    def test_a_declaration_kind_is_still_checked_for_such_a_header(self) -> None:
+        with pytest.raises(Codesys4ConversionError):
+            convert("PROGRAM\nMain\n", kind="prg", declarations=(("FUNCTION", "Main"),))
+
+    def test_the_following_line_is_taken_as_the_name(self) -> None:
+        """``PROGRAM`` / ``END_PROGRAM``: the next word counts as the name, so this is a header."""
+        obj = convert("PROGRAM\nEND_PROGRAM\n", kind="prg")
+        assert obj.declaration.startswith("PROGRAM")
+        assert obj.accessors == ()
+
+    def test_a_keyword_at_the_very_end_has_no_name(self) -> None:
+        with pytest.raises(Codesys4ConversionError):
+            convert("PROGRAM\n\n   ")
+
+
+class TestAliasQuirk:
+    def test_quirk_an_empty_base_type_is_not_an_error_here(self) -> None:
+        obj = convert("TYPE T : ;\nEND_TYPE\n", kind="alias", name="T")
+        assert obj.base_type == ""
+        assert obj.declaration == "TYPE T : ;\nEND_TYPE"
+        assert obj.implementation == ""
+
+
+class TestPropertyCodesys4Layout:
+    def test_text_between_one_accessors_end_and_the_next_header_belongs_to_the_first(self) -> None:
+        text = (
+            "PROPERTY_GET P : INT\nP := 1;\nEND_PROPERTY\n// c\n"
+            "PROPERTY_SET P : INT\nx := P;\nEND_PROPERTY\n"
+        )
+        obj = convert(text, name="P", kind="prop", parent="FB")
+        assert [a.implementation for a in obj.accessors] == ["P := 1;\n\n// c", "x := P;"]
+
+    def test_the_contract_example(self) -> None:
+        obj = convert("PROPERTY_GET P : INT\nP := 1;\nEND_PROPERTY\n// c\n", name="P", kind="prop")
+        assert obj.accessors[0].implementation == "P := 1;\n\n// c"
+
+    def test_two_end_property_lines_inside_one_accessor(self) -> None:
+        text = "PROPERTY_GET P : INT\na := 1;\nEND_PROPERTY\nb := 2;\nEND_PROPERTY\n"
+        obj = convert(text, name="P", kind="prop")
+        assert obj.accessors[0].implementation == "a := 1;\n\nb := 2;"
+
+    def test_text_after_the_last_end_property_stays_in_the_last_accessor(self) -> None:
+        text = "PROPERTY_SET P : INT\nx := P;\nEND_PROPERTY\n(* tail *)\n"
+        obj = convert(text, name="P", kind="prop")
+        assert obj.accessors[0].implementation == "x := P;\n\n(* tail *)"
+
+    def test_text_before_the_first_header_is_not_in_any_accessor(self) -> None:
+        text = "(* leading *)\nPROPERTY_GET P : INT\nP := 1;\nEND_PROPERTY\n"
+        obj = convert(text, name="P", kind="prop")
+        assert obj.accessors == (Codesys4AccessorSource("GET", "PROPERTY P : INT", "P := 1;"),)
+
+    def test_headers_are_matched_at_the_start_of_a_line_case_insensitively(self) -> None:
+        text = (
+            "property_get P : INT\nP := 1;\nEND_PROPERTY\n"
+            "property_set P : INT\nx := P;\nEND_PROPERTY\n"
+        )
+        obj = convert(text, name="P", kind="prop")
+        assert [a.name for a in obj.accessors] == ["GET", "SET"]
+
+    def test_the_type_is_the_text_after_the_first_colon_of_the_file_header_line(self) -> None:
+        text = (
+            "PROPERTY_GET P : ARRAY[0..3] OF INT\nP := 1;\nEND_PROPERTY\n"
+            "PROPERTY_SET P : DINT\nx;\nEND_PROPERTY\n"
+        )
+        obj = convert(text, name="P", kind="prop")
+        assert [a.declaration for a in obj.accessors] == ["PROPERTY P : ARRAY[0..3] OF INT"] * 2
+        assert obj.declaration == "PROPERTY P : ARRAY[0..3] OF INT"
+        assert obj.implementation == ""
+
+    def test_quirk_a_header_line_without_a_colon_raises_index_error(self) -> None:
+        text = (
+            "PROPERTY_GET P\nx := 1;\nEND_PROPERTY\nPROPERTY_SET P : INT\ny := 2;\nEND_PROPERTY\n"
+        )
+        with pytest.raises(IndexError):
+            convert(text, name="P", kind="prop")
+
+
+class TestPropertyBlocks:
+    def test_blocks_start_at_get_and_set_lines(self) -> None:
+        text = "PROPERTY P : INT\nGET\n  P := 1;\nSET\n  x := P;\nEND_PROPERTY\n"
+        obj = convert(text, name="P", kind="prop", parent="FB")
+        assert obj.accessors == (
+            Codesys4AccessorSource("GET", "GET", "P := 1;"),
+            Codesys4AccessorSource("SET", "SET", "x := P;"),
+        )
+
+    def test_text_before_the_first_block_is_ignored(self) -> None:
+        text = (
+            "PROPERTY P : INT\n(* note *)\nVAR\n t : INT;\nEND_VAR\nGET\n  P := 1;\nEND_PROPERTY\n"
+        )
+        obj = convert(text, name="P", kind="prop")
+        assert obj.accessors == (Codesys4AccessorSource("GET", "GET", "P := 1;"),)
+
+    def test_blocks_are_cut_at_the_first_end_property(self) -> None:
+        text = "PROPERTY P : INT\nGET\n  P := 1;\nEND_PROPERTY\nSET\n  x := P;\n"
+        obj = convert(text, name="P", kind="prop")
+        assert [a.name for a in obj.accessors] == ["GET"]
+
+    def test_without_end_property_the_body_runs_to_the_end(self) -> None:
+        obj = convert("PROPERTY P : INT\nSET\n  x := P;\n", name="P", kind="prop")
+        assert obj.accessors == (Codesys4AccessorSource("SET", "SET", "x := P;"),)
+
+    def test_a_block_line_may_be_indented_and_lower_case(self) -> None:
+        text = "PROPERTY P : INT\n   get\n  P := 1;\n  Set\n  x := P;\nEND_PROPERTY\n"
+        obj = convert(text, name="P", kind="prop")
+        assert [a.name for a in obj.accessors] == ["GET", "SET"]
+        assert [a.declaration for a in obj.accessors] == ["get", "Set"]
+        assert [a.implementation for a in obj.accessors] == ["P := 1;", "x := P;"]
+
+    def test_get_must_be_a_whole_word(self) -> None:
+        text = "PROPERTY P : INT\nGET\n  GETTER := 1;\n  SETTING := 2;\nEND_PROPERTY\n"
+        obj = convert(text, name="P", kind="prop")
+        assert len(obj.accessors) == 1
+        assert obj.accessors[0].implementation == "GETTER := 1;\n  SETTING := 2;"
+
+    def test_a_block_may_hold_several_lines(self) -> None:
+        text = "PROPERTY P : INT\nGET\n  a := 1;\n\n  P := a;\nEND_PROPERTY\n"
+        obj = convert(text, name="P", kind="prop")
+        assert obj.accessors[0].implementation == "a := 1;\n\n  P := a;"
+
+    def test_no_block_means_no_accessor(self) -> None:
+        with pytest.raises(Codesys4ConversionError):
+            convert("PROPERTY P : INT\n(* nothing *)\nEND_PROPERTY\n", name="P", kind="prop")
+
+
+class TestPropertyOtherHeaders:
+    @pytest.mark.parametrize(
+        ("keyword", "name"), [("PROPERTY_GET", "GET"), ("PROPERTY_SET", "SET")]
+    )
+    def test_one_accessor_named_after_the_header_kind(self, keyword: str, name: str) -> None:
+        obj = convert(f"{keyword} P\nx := 1;\nEND_PROPERTY\n", name="P", kind="prop")
+        assert len(obj.accessors) == 1
+        assert obj.accessors[0].name == name
+        assert obj.accessors[0].declaration == f"{keyword} P"
+        assert obj.accessors[0].implementation.endswith("x := 1;")
+        assert obj.declaration == f"{keyword} P"
+        assert obj.implementation == ""
+
+    def test_the_body_runs_to_the_first_end_property(self) -> None:
+        obj = convert(
+            "PROPERTY_GET P\nx := 1;\nEND_PROPERTY\nignored := 2;\n", name="P", kind="prop"
+        )
+        assert "ignored" not in obj.accessors[0].implementation
+        assert "x := 1;" in obj.accessors[0].implementation
+
+    def test_without_end_property_the_text_runs_to_the_end(self) -> None:
+        obj = convert("PROPERTY_SET P\nx := 1;\ny := 2;\n", name="P", kind="prop")
+        assert "x := 1;" in obj.accessors[0].implementation
+        assert "y := 2;" in obj.accessors[0].implementation
+
+
+class TestLastVarSection:
+    def test_the_declaration_runs_to_the_end_of_the_last_var_section(self) -> None:
+        text = (
+            "FUNCTION_BLOCK F\nVAR\n a : INT;\nEND_VAR\nx := 1;\n"
+            "VAR\n b : INT;\nEND_VAR\ny := 2;\nEND_FUNCTION_BLOCK\n"
+        )
+        obj = convert(text)
+        assert obj.declaration == (
+            "FUNCTION_BLOCK F\nVAR\n a : INT;\nEND_VAR\nx := 1;\nVAR\n b : INT;\nEND_VAR"
+        )
+        assert obj.implementation == "y := 2;"

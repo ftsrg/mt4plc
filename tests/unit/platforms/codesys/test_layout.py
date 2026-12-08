@@ -839,7 +839,7 @@ class TestTasks:
         with pytest.raises(Codesys4ProjectError):
             discover_codesys4_project(proj)
 
-    @pytest.mark.parametrize("raw", ["{oops", ""])
+    @pytest.mark.parametrize("raw", ["{oops", "", "[]", "null", "3", '"text"'])
     def test_malformed_file(self, tmp_path: Path, raw: str) -> None:
         proj = make_project(tmp_path)
         write_tasks(proj, None, raw=raw)
@@ -900,3 +900,251 @@ class TestExtendedPaths:
         assert str(extended).startswith("\\\\?\\")
         assert to_normal_path(extended) == Path(os.path.abspath(name))
         assert to_extended_path(extended) == extended
+
+
+# ---------------------------------------------------------------------------- documented quirks
+# The contract keeps these behaviours of the copied code on purpose ("quirk kept, copy-first").
+# Each test pins the documented behaviour, not what would be nicer.
+
+
+class TestQuirkDeviceValuesAreConverted:
+    @staticmethod
+    def device(tmp_path: Path, **overrides: Any) -> Codesys4ProjectLayout:
+        proj = make_project(tmp_path)
+        data: dict[str, Any] = {
+            "deviceName": "D",
+            "identification": {"type": 1, "id": "1", "version": "1"},
+        }
+        data.update(overrides)
+        write_device(proj, data)
+        return discover_codesys4_project(proj)
+
+    @pytest.mark.parametrize("name", [5, None, 1.5, True, ["a"], {"k": 1}, ""])
+    def test_quirk_device_name_is_taken_as_it_is(self, tmp_path: Path, name: Any) -> None:
+        assert self.device(tmp_path, deviceName=name).device_name == name
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [("4096", 4096), (1.5, 1), (True, 1), (False, 0), (7, 7), ("  12 ", 12), (2.99, 2)],
+    )
+    def test_quirk_device_type_is_int_of_the_value(
+        self, tmp_path: Path, raw: Any, expected: int
+    ) -> None:
+        ident = {"type": raw, "id": "1", "version": "1"}
+        layout = self.device(tmp_path, identification=ident)
+        assert layout.device_type == expected
+        assert isinstance(layout.device_type, int)
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"), [(7, "7"), (1.5, "1.5"), (True, "True"), (None, "None"), ("x", "x")]
+    )
+    def test_quirk_device_id_and_version_are_str_of_the_value(
+        self, tmp_path: Path, raw: Any, expected: str
+    ) -> None:
+        ident = {"type": 1, "id": raw, "version": raw}
+        layout = self.device(tmp_path, identification=ident)
+        assert layout.device_id == expected
+        assert layout.device_version == expected
+
+    @pytest.mark.parametrize("raw", ["abc", None, {}, [], "1.5"])
+    def test_a_type_that_int_rejects_is_an_error(self, tmp_path: Path, raw: Any) -> None:
+        proj = make_project(tmp_path)
+        write_device(
+            proj, {"deviceName": "D", "identification": {"type": raw, "id": "1", "version": "1"}}
+        )
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    @pytest.mark.parametrize("missing", ["type", "id", "version"])
+    def test_a_missing_identification_key_is_an_error(self, tmp_path: Path, missing: str) -> None:
+        ident = {"type": 1, "id": "1", "version": "1"}
+        del ident[missing]
+        proj = make_project(tmp_path)
+        write_device(proj, {"deviceName": "D", "identification": ident})
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+
+class TestQuirkTasks:
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            ("yes", True),
+            (True, True),
+            (1, True),
+            ("0", True),
+            ([1], True),
+            (False, False),
+            (0, False),
+            ("", False),
+            (None, False),
+        ],
+    )
+    def test_quirk_watchdog_enable_is_the_truth_value(
+        self, tmp_path: Path, value: Any, expected: bool
+    ) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, one_group({**GOOD_TASK, "watchdogEnable": value}))
+        (group,) = discover_codesys4_project(proj).task_groups
+        flag = group["tasks"]["T"]["watchdog_enable"]  # type: ignore[index]
+        assert flag is expected
+
+    def test_watchdog_enable_defaults_to_false(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, one_group(GOOD_TASK))
+        (group,) = discover_codesys4_project(proj).task_groups
+        assert group["tasks"]["T"]["watchdog_enable"] is False  # type: ignore[index]
+
+    def test_quirk_a_group_without_tasks_has_no_tasks(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, [{"groupName": "G"}])
+        assert discover_codesys4_project(proj).task_groups == ({"name": "G", "tasks": {}},)
+
+    @pytest.mark.parametrize("tasks", [[], "x", 5, None])
+    def test_tasks_that_is_not_an_object_is_an_error(self, tmp_path: Path, tasks: Any) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, [{"groupName": "G", "tasks": tasks}])
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    def test_quirk_json_booleans_pass_as_integers(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        task = {**GOOD_TASK, "priority": True, "watchdogTime": True, "watchdogSensitivity": False}
+        write_tasks(proj, one_group(task))
+        (group,) = discover_codesys4_project(proj).task_groups
+        t = group["tasks"]["T"]  # type: ignore[index]
+        assert t["priority"] == 1
+        assert t["watchdog_time"] == 1
+        assert t["watchdog_sensitivity"] == 0
+
+    def test_a_boolean_interval_is_not_a_whole_number_of_milliseconds(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, one_group({**GOOD_TASK, "interval": True}))
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    @pytest.mark.parametrize("raw", ["{}", '{"systemEvents": []}'])
+    def test_missing_task_groups_means_no_groups(self, tmp_path: Path, raw: str) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, None, raw=raw)
+        layout = discover_codesys4_project(proj)
+        assert layout.task_groups == ()
+        assert layout.task_configuration_path is not None
+
+
+class TestJsonFilesAreReadWithoutABom:
+    BOM = b"\xef\xbb\xbf"
+
+    def test_quirk_device_tree_with_a_bom_is_an_error(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        (proj / "Devices").mkdir()
+        (proj / "Devices" / "DeviceTree.json").write_bytes(
+            self.BOM + json.dumps(GOOD_DEVICE).encode()
+        )
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    def test_quirk_libraries_with_a_bom_is_an_error(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        (proj / APP / "Libraries.json").write_bytes(self.BOM + b'{"references": {}}')
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    def test_quirk_task_configuration_with_a_bom_is_an_error(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        (proj / APP / "TaskConfiguration.json").write_bytes(self.BOM + b'{"taskGroups": []}')
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    def test_the_same_files_without_a_bom_are_read(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        (proj / "Devices").mkdir()
+        (proj / "Devices" / "DeviceTree.json").write_bytes(json.dumps(GOOD_DEVICE).encode())
+        (proj / APP / "Libraries.json").write_bytes(b'{"references": {}}')
+        (proj / APP / "TaskConfiguration.json").write_bytes(b'{"taskGroups": []}')
+        assert discover_codesys4_project(proj).device_name == "DevX"
+
+
+class TestLibrariesDocumentedCases:
+    def test_a_missing_references_key_means_no_libraries(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        write_libraries(proj, None, raw="{}")
+        layout = discover_codesys4_project(proj)
+        assert layout.library_ids == ()
+        assert layout.library_placeholders == ()
+        assert layout.libraries_path is not None
+
+    @pytest.mark.parametrize("refs", [None, [], "x", 5])
+    def test_references_that_is_not_an_object_is_an_error(self, tmp_path: Path, refs: Any) -> None:
+        proj = make_project(tmp_path)
+        write_libraries(proj, refs)
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    @pytest.mark.parametrize("ref", [None, 5, "text", []])
+    def test_a_reference_that_is_not_an_object_is_an_error(self, tmp_path: Path, ref: Any) -> None:
+        proj = make_project(tmp_path)
+        write_libraries(proj, {"A": ref})
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    @pytest.mark.parametrize(
+        "ref",
+        [
+            {"$type": "Other", "libraryId": "x"},
+            {"libraryId": "no type at all"},
+            {"$type": None, "placeholder": "Standard"},
+            {"$type": "managedlibrary", "libraryId": "case matters"},
+        ],
+    )
+    def test_a_reference_of_another_or_no_type_is_ignored(self, tmp_path: Path, ref: Any) -> None:
+        proj = make_project(tmp_path)
+        write_libraries(
+            proj,
+            {"Ignored": ref, "Kept": {"$type": "ManagedLibrary", "libraryId": "Kept, 1.0"}},
+        )
+        layout = discover_codesys4_project(proj)
+        assert layout.library_ids == ("Kept, 1.0",)
+        assert layout.library_placeholders == ()
+
+
+class TestSourceFileDocumentedCases:
+    def test_a_second_type_line_of_an_alias_is_ignored(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"A.alias": "TYPE First : INT;\nTYPE Second : INT;\n"})
+        sf = discover_codesys4_project(proj).source_files[0]
+        assert sf.declarations == (("TYPE", "First"),)
+
+    @pytest.mark.parametrize(
+        "names",
+        [
+            ("X.fb.st", "X.fn.st"),
+            ("X.prg.st", "X.st"),
+            ("X.alias", "X.fb.st"),
+            ("X.itf.st", "X.itf"),
+        ],
+    )
+    def test_the_same_object_name_clashes_whatever_the_kind(
+        self, tmp_path: Path, names: tuple[str, str]
+    ) -> None:
+        proj = make_project(tmp_path, {names[0]: "(* a *)\n", names[1]: "(* b *)\n"})
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    def test_the_same_name_in_different_folders_clashes_too(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"A/X.fb.st": "(* a *)\n", "B/X.fn.st": "(* b *)\n"})
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    def test_the_same_name_under_different_parents_does_not_clash(self, tmp_path: Path) -> None:
+        proj = make_project(
+            tmp_path,
+            {"P1.fb.st^/X.meth.st": "METHOD X\n", "P2.fb.st^/X.prop.st": "PROPERTY X : INT\n"},
+        )
+        assert len(discover_codesys4_project(proj).source_files) == 2
+
+    def test_the_unknown_kind_name_is_the_stem_without_the_last_suffix(
+        self, tmp_path: Path
+    ) -> None:
+        proj = make_project(tmp_path, {"Globals.gvl.st": "(* x *)\n"})
+        sf = discover_codesys4_project(proj).source_files[0]
+        assert (sf.object_name, sf.object_kind) == ("Globals.gvl", "unknown")

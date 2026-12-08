@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import dataclasses
 import locale
-import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -26,12 +25,9 @@ from mt4plc.platforms.codesys.c4cli import (
     Codesys4ValidationResult,
     classify_mutant_build_errors,
 )
-from mt4plc.platforms.codesys.layout import to_extended_path, to_normal_path
+from mt4plc.platforms.codesys.layout import to_extended_path
 
 OUTPUTS = Path(__file__).resolve().parents[3] / "fixtures" / "codesys_outputs"
-
-
-KEYWORD = re.compile(r"error|fatal|warning", re.IGNORECASE)
 
 
 def recorded(name: str) -> str:
@@ -266,7 +262,7 @@ class TestResult:
         assert result.exit_code == 3
         assert result.stdout.strip() == "out line"
         assert result.stderr.strip() == "err line"
-        assert to_normal_path(result.log_path) == setup["log"]
+        assert result.log_path == to_extended_path(setup["log"])
         assert result.success is False
 
     def test_the_result_is_frozen(self, fake: FakeC4, setup: dict[str, Path]) -> None:
@@ -280,7 +276,7 @@ class TestResult:
         result = run(setup)
         assert result.success is True
         assert result.exit_code == 0
-        assert all(KEYWORD.search(d) for d in result.diagnostics)
+        assert result.diagnostics == ()  # only plural "errors"/"warnings", never a whole word
 
     def test_recorded_gate_failure_with_type_errors(
         self, fake: FakeC4, setup: dict[str, Path]
@@ -290,14 +286,14 @@ class TestResult:
         result = run(setup)
         assert result.success is False
         assert result.exit_code == 1
-        assert all(KEYWORD.search(d) for d in result.diagnostics)
+        assert result.diagnostics == ()  # only plural "errors"/"warnings", never a whole word
 
     def test_recorded_probe_errors(self, fake: FakeC4, setup: dict[str, Path]) -> None:
         fake.stdout = recorded("c4cli_r6_probe_errors.log").encode("utf-8")
         fake.returncode = 1
         result = run(setup)
         assert result.success is False
-        assert all(KEYWORD.search(d) for d in result.diagnostics)
+        assert result.diagnostics == ()  # only plural "errors"/"warnings", never a whole word
 
     def test_recorded_old_tool_type_errors(self, fake: FakeC4, setup: dict[str, Path]) -> None:
         text = recorded("c4cli_r4_gate_type_errors.log")
@@ -306,6 +302,7 @@ class TestResult:
         result = run(setup)
         assert result.success is False
         assert result.exit_code == 1
+        assert result.diagnostics == ()
 
     def test_invalid_utf8_is_replaced(self, fake: FakeC4, setup: dict[str, Path]) -> None:
         fake.stdout = b"before \xff\xfe after\n"
@@ -661,3 +658,219 @@ class TestClassify:
             set(),
             tuple(f"Error: no id {i}" for i in range(n)),
         )
+
+
+# ---------------------------------------------------------------------------- documented rules
+# (contract after the clean-room review: whole-word matching, success rules, log path, LF log)
+
+
+class TestWholeWordDiagnostics:
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "Build complete -- 3 errors, 0 warnings : No download possible",
+            "Build complete -- 0 errors, 0 warnings : Ready for download",
+            "5 errors found",
+            "2 warnings",
+            "terrorism and unwarned fatalism",
+        ],
+    )
+    def test_plurals_and_embedded_words_are_not_diagnostics(
+        self, fake: FakeC4, setup: dict[str, Path], line: str
+    ) -> None:
+        fake.stdout = f"{line}\n".encode()
+        assert run(setup).diagnostics == ()
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "Build complete -- 1 error, 0 warnings",
+            "an Error occurred",
+            "ERROR: x",
+            "(fatal)",
+            "fatal.",
+            "warning: x",
+            "some-warning-here",
+            "error",
+        ],
+    )
+    def test_whole_words_are_diagnostics(
+        self, fake: FakeC4, setup: dict[str, Path], line: str
+    ) -> None:
+        fake.stdout = f"{line}\n".encode()
+        assert run(setup).diagnostics == (line,)
+
+    def test_a_line_with_one_error_and_plural_warnings_is_a_diagnostic(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        fake.stdout = b"Build complete -- 1 error, 0 warnings\n"
+        result = run(setup)
+        assert result.diagnostics == ("Build complete -- 1 error, 0 warnings",)
+        assert result.success is False
+
+    def test_stdout_then_stderr_each_line_in_order(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        fake.stdout = b"error a\nplain\nwarning b"
+        fake.stderr = b"fatal c\n"
+        assert run(setup).diagnostics == ("error a", "warning b", "fatal c")
+
+    def test_the_last_stdout_line_without_a_newline_is_kept_apart_from_stderr(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        fake.stdout = b"warning one"
+        fake.stderr = b"warning two"
+        assert run(setup).diagnostics == ("warning one", "warning two")
+
+
+class TestSuccessRules:
+    def test_exit_0_with_only_a_plural_errors_line_is_a_success(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        fake.stdout = b"Build complete -- 3 errors, 0 warnings : No download possible\n"
+        fake.returncode = 0
+        result = run(setup)
+        assert result.success is True
+        assert result.diagnostics == ()
+
+    @pytest.mark.parametrize("code", [1, 2, 5, 255, -1])
+    def test_any_non_zero_exit_is_a_failure(
+        self, fake: FakeC4, setup: dict[str, Path], code: int
+    ) -> None:
+        fake.stdout = b"Build complete -- 0 errors, 0 warnings\n"
+        fake.returncode = code
+        assert run(setup).success is False
+
+    @pytest.mark.parametrize(
+        "marker",
+        [
+            "Build complete -- 0 errors",
+            "BUILD COMPLETE -- 0 ERRORS",
+            "build complete -- 0 errors, 0 warnings",
+        ],
+    )
+    def test_the_zero_errors_line_is_matched_case_insensitively_anywhere(
+        self, fake: FakeC4, setup: dict[str, Path], marker: str
+    ) -> None:
+        fake.stdout = f"Error: spurious\nxx {marker} yy\nfatal: also\n".encode()
+        result = run(setup)
+        assert result.success is True
+        assert result.diagnostics[0] == "Error: spurious"  # still reported as diagnostics
+
+    def test_only_a_zero_error_count_clears(self, fake: FakeC4, setup: dict[str, Path]) -> None:
+        fake.stdout = b"Error: real\nBuild complete -- 10 errors, 0 warnings\n"
+        assert run(setup).success is False
+
+    def test_a_zero_errors_line_does_not_make_a_non_zero_exit_a_success(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        fake.stdout = b"Error: x\nBuild complete -- 0 errors\n"
+        fake.returncode = 1
+        assert run(setup).success is False
+
+    def test_the_future_versions_line_is_a_diagnostic_but_never_an_error(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        line = "Note: error will be reported in future versions"
+        fake.stdout = f"{line}\n".encode()
+        result = run(setup)
+        assert result.diagnostics == (line,)
+        assert result.success is True
+
+    def test_fatal_alone_fails_and_warning_alone_does_not(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        fake.stdout = b"warning: only\n"
+        assert run(setup).success is True
+        fake.popen_args.clear()
+        fake.stdout = b"fatal: only\n"
+        assert run(setup).success is False
+
+
+class TestLogPathAndLogLines:
+    def test_the_result_log_path_is_the_extended_path(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        result = run(setup)
+        assert result.log_path == to_extended_path(setup["log"])
+
+    def test_the_log_has_lf_line_endings_also_on_windows(
+        self, fake: FakeC4, setup: dict[str, Path], windows_text_defaults: None
+    ) -> None:
+        fake.stdout = b"line1\nline2\n"
+        fake.stderr = b"err\n"
+        run(setup)
+        raw = setup["log"].read_bytes()
+        assert b"\r" not in raw
+        assert b"STDOUT\nline1\nline2" in raw
+
+
+class TestClassifyDocumentedRules:
+    @pytest.mark.parametrize(
+        "word", ["errors", "failures", "unknowns", "invalidate", "terror", "prefailed"]
+    )
+    def test_a_keyword_must_be_a_whole_word(self, word: str) -> None:
+        assert classify_mutant_build_errors(f"x {word} y Mut_m_aaaa1111\n") == (set(), ())
+
+    @pytest.mark.parametrize(
+        "word", ["ERROR", "Fatal", "EXPECTED", "Not Defined", "UNKNOWN", "Invalid", "Failed"]
+    )
+    def test_keywords_are_case_insensitive(self, word: str) -> None:
+        text = f"a {word} b\nFB_Mut_m_aaaa1111.st\n"
+        assert classify_mutant_build_errors(text) == ({"m_aaaa1111"}, ())
+
+    @pytest.mark.parametrize(
+        "end",
+        ["compile complete", "Build Complete -- 0", "  COMPILATION FAILED: x", "\tbuild complete"],
+    )
+    def test_end_lines_match_after_spaces_case_insensitively(self, end: str) -> None:
+        text = f"Error: x Mut_m_aaaa1111\n{end}\nMut_m_bbbb2222 after\n"
+        assert classify_mutant_build_errors(text) == ({"m_aaaa1111"}, ())
+
+    def test_an_end_line_with_a_keyword_starts_no_block(self) -> None:
+        text = "Build complete -- 1 error, 0 warnings\nCompilation failed: 00:00:04\n"
+        assert classify_mutant_build_errors(text) == (set(), ())
+
+    def test_lines_after_an_end_line_extend_nothing_until_the_next_keyword(self) -> None:
+        text = "\n".join(
+            [
+                "Error: first Mut_m_aaaa1111",
+                "Build complete -- 1 error",
+                "Mut_m_bbbb2222 stray",
+                "more Mut_m_cccc3333",
+                "Error: second",
+                "Mut_m_dddd4444",
+            ]
+        )
+        assert classify_mutant_build_errors(text) == ({"m_aaaa1111", "m_dddd4444"}, ())
+
+    def test_the_future_versions_line_neither_starts_ends_nor_extends(self) -> None:
+        note = "warning: error will be reported in future versions Mut_m_9999aaaa"
+        text = f"Error: x\n{note}\nMut_m_aaaa1111 still in the block\n"
+        assert classify_mutant_build_errors(text) == ({"m_aaaa1111"}, ())
+        assert classify_mutant_build_errors(f"{note}\nMut_m_bbbb2222\n") == (set(), ())
+
+    def test_an_id_followed_by_a_hex_digit_is_no_id(self) -> None:
+        mapped, unmapped = classify_mutant_build_errors("Error: Mut_m_0000000ab\n")
+        assert mapped == set()
+        assert unmapped == ("Error: Mut_m_0000000ab",)
+
+    @pytest.mark.parametrize("tail", [".fb.st", "g", "_x", ")", ",", "-", "G"])
+    def test_an_id_followed_by_anything_else_is_an_id(self, tail: str) -> None:
+        assert classify_mutant_build_errors(f"Error: FB_Mut_m_0000000a{tail}\n") == (
+            {"m_0000000a"},
+            (),
+        )
+
+    def test_ids_are_matched_case_insensitively_and_lower_cased(self) -> None:
+        assert classify_mutant_build_errors("Error: MUT_M_0000000A.x\n") == ({"m_0000000a"}, ())
+
+    def test_a_helper_prefix_before_mut_matches(self) -> None:
+        assert classify_mutant_build_errors("Error: GEN_HMut_m_0000000a.fb.st\n") == (
+            {"m_0000000a"},
+            (),
+        )
+
+    def test_an_id_split_by_whitespace_in_the_middle_of_the_prefix(self) -> None:
+        text = "Error: x\nFB_Mu\nt_m_0000\n000a.fb.st\n"
+        assert classify_mutant_build_errors(text) == ({"m_0000000a"}, ())

@@ -70,7 +70,8 @@ class World:
         )
         self.query_output_override: str | None = None
         self.query_error: BaseException | None = None
-        self.run_error: BaseException | None = None  # for the stop / start commands
+        self.run_error: BaseException | None = None  # sc.exe stop / start cannot be started
+        self.systray_run_error: BaseException | None = None  # the systray cannot be started
 
     # clock
     def sleep(self, seconds: float) -> None:
@@ -155,8 +156,8 @@ class World:
         raise AssertionError(f"unexpected sc verb {verb}")
 
     def _systray(self, rest: list[str]) -> tuple[int, str]:
-        if self.run_error is not None:
-            raise self.run_error
+        if self.systray_run_error is not None:
+            raise self.systray_run_error
         if rest == ["stop"]:
             if self.systray_stop_works:
                 self.begin_stop()
@@ -529,3 +530,106 @@ def test_a_start_that_takes_longer_than_the_timeout_is_a_failure(start_delay: fl
 
 def test_module_exposes_the_class() -> None:
     assert plcservice.PlcService is PlcService
+
+
+# ---------------------------------------------------------------------------- documented rules
+# (contract after the clean-room review: commands that cannot run, final status decides)
+
+
+class TestCommandsThatCannotRun:
+    @pytest.mark.parametrize(
+        "exc", [FileNotFoundError("sc.exe"), PermissionError("denied"), OSError("bad")]
+    )
+    def test_sc_that_cannot_be_started_does_not_raise_and_is_logged(
+        self, world: World, exc: OSError
+    ) -> None:
+        world.run_error = exc
+        world.state = "STOPPED"
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service(timeout=1.0) is False
+        assert logs
+
+    def test_quirk_the_result_is_true_when_the_service_is_still_running(self, world: World) -> None:
+        """Contract: failed commands do not count; a still RUNNING service gives ``True``."""
+        world.run_error = FileNotFoundError("sc.exe")
+        assert service().restart_codesys_control_service(timeout=1.0) is True
+        assert world.state == "RUNNING"
+
+    def test_the_systray_is_tried_when_sc_cannot_be_started(
+        self, world: World, systray: Path
+    ) -> None:
+        world.run_error = FileNotFoundError("sc.exe")
+        world.stop_delay = 1.0
+        world.start_delay = 1.0
+        assert service(systray).restart_codesys_control_service() is True
+        assert world.systray_calls() == [["stop"], ["start:"]]
+
+    def test_a_systray_that_cannot_be_started_is_logged_and_ignored(
+        self, world: World, systray: Path
+    ) -> None:
+        world.sc_denied = True
+        world.state = "STOPPED"
+        world.systray_run_error = PermissionError("not executable")
+        logs: list[str] = []
+        assert service(systray, logs).restart_codesys_control_service(timeout=1.0) is False
+        assert logs
+
+    def test_neither_tool_can_be_started_and_the_service_stays_stopped(
+        self, world: World, systray: Path
+    ) -> None:
+        world.run_error = OSError("sc")
+        world.systray_run_error = OSError("systray")
+        world.state = "STOPPED"
+        assert service(systray).restart_codesys_control_service(timeout=1.0) is False
+
+    def test_a_systray_that_cannot_be_started_does_not_stop_the_start_phase(
+        self, world: World, systray: Path
+    ) -> None:
+        world.state = "STOPPED"
+        world.sc_denied = True
+        world.systray_run_error = OSError("x")
+        service(systray).restart_codesys_control_service(timeout=1.0)
+        assert world.sc_verbs() == ["start"]
+
+
+class TestFinalStatus:
+    def test_a_failing_status_query_gives_false_without_raising(self, world: World) -> None:
+        world.query_error = OSError("sc query failed")
+        logs: list[str] = []
+        assert (
+            service(logs=logs).restart_codesys_control_service(timeout=1.0, settle_delay=7.77)
+            is False
+        )
+        assert 7.77 not in world.sleeps
+        assert logs
+
+    def test_the_commands_still_run_when_the_status_is_unknown(self, world: World) -> None:
+        world.query_error = OSError("sc query failed")
+        service().restart_codesys_control_service(timeout=1.0)
+        assert world.sc_verbs() == ["stop", "start"]
+
+    def test_failure_returns_without_the_settle_sleep(self, world: World) -> None:
+        world.state = "STOPPED"
+        world.start_delay = 10_000.0
+        assert service().restart_codesys_control_service(timeout=1.0, settle_delay=7.77) is False
+        assert 7.77 not in world.sleeps
+        assert world.sleeps[-1] == 0.5
+
+    def test_success_sleeps_the_settle_delay_once_after_the_polling(self, world: World) -> None:
+        world.state = "STOPPED"
+        world.start_delay = 1.0
+        assert service().restart_codesys_control_service(settle_delay=7.77) is True
+        assert world.sleeps[-1] == 7.77
+        assert all(s == 0.5 for s in world.sleeps[:-1])
+
+    def test_each_polling_phase_has_its_own_timeout(self, world: World) -> None:
+        """Stop never completes and start never completes: about ``2 * timeout`` in all."""
+        world.stop_delay = 10_000.0
+        start = world.now
+        assert service().restart_codesys_control_service(timeout=3.0) is False
+        assert 6.0 <= world.now - start <= 7.5
+
+    def test_a_slow_stop_does_not_eat_the_start_timeout(self, world: World) -> None:
+        world.stop_delay = 4.5
+        world.start_delay = 4.5
+        assert service().restart_codesys_control_service(timeout=5.0) is True
