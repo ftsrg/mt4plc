@@ -1,0 +1,902 @@
+"""Clean-room tests of ``mt4plc.platforms.codesys.layout``
+(contract: docs/contracts/codesys-layout.md).
+
+Expected values come from the contract and from the committed R6 fixture's files (read by hand), not
+from running the implementation.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from mt4plc.platforms.codesys.layout import (
+    Codesys4ProjectError,
+    Codesys4ProjectLayout,
+    Codesys4SourceFile,
+    discover_codesys4_project,
+    to_extended_path,
+    to_normal_path,
+)
+
+FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "reference"
+R6 = FIXTURES / "R6_handmade"
+R6_FBSDEV = R6 / "R6_handmade.fbsdev"
+APP = "Application.iecapp^"
+
+STANDARD_RESOLUTION = "Standard, * (System)"
+
+GOOD_DEVICE: dict[str, Any] = {
+    "deviceName": "DevX",
+    "identification": {"type": 4096, "id": "0000 0004", "version": "3.5.1.0"},
+}
+GOOD_TASK: dict[str, Any] = {
+    "type": "Cyclic",
+    "interval": 10000,
+    "priority": 5,
+    "calls": ["PLC_PRG"],
+}
+
+
+def make_project(
+    root: Path,
+    files: dict[str, str | bytes] | None = None,
+    *,
+    name: str = "P",
+    app: str | None = APP,
+) -> Path:
+    """Write a ``<name>.fbsdev`` folder under ``root``; ``files`` are relative to the app folder."""
+    proj = root / f"{name}.fbsdev"
+    proj.mkdir(parents=True)
+    if app is not None:
+        (proj / app).mkdir(parents=True)
+        for rel, content in (files or {}).items():
+            target = proj / app / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            data = content.encode("utf-8") if isinstance(content, str) else content
+            target.write_bytes(data)
+    return proj
+
+
+def by_name(layout: Codesys4ProjectLayout) -> dict[str, Codesys4SourceFile]:
+    return {f.relative_path.name: f for f in layout.source_files}
+
+
+# ---------------------------------------------------------------------------- the R6 fixture
+
+
+@pytest.fixture(scope="module")
+def layout() -> Codesys4ProjectLayout:
+    return discover_codesys4_project(R6_FBSDEV)
+
+
+class TestR6Fixture:
+    def test_the_parent_folder_gives_the_same_project(self, layout: Codesys4ProjectLayout) -> None:
+        assert discover_codesys4_project(R6) == layout
+
+    def test_roots(self, layout: Codesys4ProjectLayout) -> None:
+        assert layout.project_root.name == "R6_handmade.fbsdev"
+        assert layout.application_root.name == APP
+        assert layout.application_root.parent == layout.project_root
+        assert layout.application_path == layout.application_root
+
+    def test_optional_files_are_found(self, layout: Codesys4ProjectLayout) -> None:
+        assert layout.libraries_path is not None
+        assert layout.libraries_path.name == "Libraries.json"
+        assert layout.libraries_lock_path is not None
+        assert layout.libraries_lock_path.name == "Libraries.lock.json"
+        assert layout.task_configuration_path is not None
+        assert layout.task_configuration_path.name == "TaskConfiguration.json"
+        assert layout.device_tree_path is not None
+        assert layout.device_tree_path.name == "DeviceTree.json"
+        for p in (
+            layout.libraries_path,
+            layout.libraries_lock_path,
+            layout.task_configuration_path,
+            layout.device_tree_path,
+        ):
+            assert p.is_file()
+
+    def test_device(self, layout: Codesys4ProjectLayout) -> None:
+        assert layout.device_name == "CODESYS_Control_Win_V3_x64_v3_5_21_5"
+        assert layout.device_type == 4096
+        assert isinstance(layout.device_type, int)
+        assert layout.device_id == "0000 0004"
+        assert layout.device_version == "3.5.21.50"
+
+    def test_libraries(self, layout: Codesys4ProjectLayout) -> None:
+        assert layout.library_placeholders == (("Standard", STANDARD_RESOLUTION),)
+        assert layout.library_ids == (
+            "co\u267be - A unittest framework for CODESYS, 1.2.0 (www.co5e.org)",
+        )
+
+    def test_tasks(self, layout: Codesys4ProjectLayout) -> None:
+        assert layout.task_groups == (
+            {
+                "name": "IEC-Tasks",
+                "tasks": {
+                    "DefaultTask": {
+                        "type": "Cyclic",
+                        "interval_ms": 200,
+                        "priority": 1,
+                        "calls": ("PLC_PRG",),
+                        "watchdog_enable": False,
+                        "watchdog_time": 0,
+                        "watchdog_sensitivity": 0,
+                    }
+                },
+            },
+        )
+
+    def test_source_files_are_every_st_file_sorted_by_path(
+        self, layout: Codesys4ProjectLayout
+    ) -> None:
+        names = [f.relative_path.as_posix().split(f"{APP}/", 1)[-1] for f in layout.source_files]
+        expected = sorted(
+            [
+                "FB_Pump.fb.st",
+                "FB_Valve.fb.st",
+                "FB_Valve.fb.st^/IsOpen.prop.st",
+                "FB_Valve.fb.st^/Open.meth.st",
+                "Fn_Clamp.fn.st",
+                "Fn_Unused.fn.st",
+                "PLC_PRG.prg.st",
+                "TS_Pump.fb.st",
+                "TS_Pump.fb.st^/Test_LowDemand.meth.st",
+                "TS_Pump.fb.st^/Test_MinFlow.meth.st",
+                "TS_Pump.fb.st^/Test_Stopped.meth.st",
+                "TS_Valve.fb.st",
+                "TS_Valve.fb.st^/Test_Disabled.meth.st",
+                "TS_Valve.fb.st^/Test_InRange.meth.st",
+                "TS_Valve.fb.st^/Test_OpenMethod.meth.st",
+                "TS_Valve.fb.st^/Test_OverRange.meth.st",
+            ]
+        )
+        assert sorted(names) == expected
+        paths = [f.path for f in layout.source_files]
+        assert paths == sorted(paths)
+
+    def test_paths(self, layout: Codesys4ProjectLayout) -> None:
+        for f in layout.source_files:
+            assert f.path.is_absolute()
+            assert f.path.is_file()
+            assert not f.relative_path.is_absolute()
+            assert layout.project_root / f.relative_path == f.path or (
+                to_normal_path(layout.project_root / f.relative_path) == to_normal_path(f.path)
+            )
+
+    def test_kinds_names_and_parents(self, layout: Codesys4ProjectLayout) -> None:
+        files = by_name(layout)
+        fb = files["FB_Valve.fb.st"]
+        assert (fb.object_name, fb.object_kind, fb.parent_object_name) == ("FB_Valve", "fb", None)
+        assert fb.declarations == (("FUNCTION_BLOCK", "FB_Valve"),)
+        assert fb.folder_path == ()
+        fn = files["Fn_Clamp.fn.st"]
+        assert (fn.object_name, fn.object_kind, fn.parent_object_name) == ("Fn_Clamp", "fn", None)
+        assert fn.declarations == (("FUNCTION", "Fn_Clamp"),)
+        prg = files["PLC_PRG.prg.st"]
+        assert (prg.object_name, prg.object_kind) == ("PLC_PRG", "prg")
+        assert prg.declarations == (("PROGRAM", "PLC_PRG"),)
+        meth = files["Open.meth.st"]
+        assert (meth.object_name, meth.object_kind, meth.parent_object_name) == (
+            "Open",
+            "meth",
+            "FB_Valve",
+        )
+        assert meth.declarations == (("METHOD", "Open"),)
+        assert meth.folder_path == ()
+        prop = files["IsOpen.prop.st"]
+        assert (prop.object_name, prop.object_kind, prop.parent_object_name) == (
+            "IsOpen",
+            "prop",
+            "FB_Valve",
+        )
+        test_meth = files["Test_MinFlow.meth.st"]
+        assert test_meth.parent_object_name == "TS_Pump"
+
+    def test_only_the_children_have_a_parent(self, layout: Codesys4ProjectLayout) -> None:
+        for f in layout.source_files:
+            assert (f.parent_object_name is None) == (f.object_kind not in ("meth", "prop"))
+
+    def test_frozen(self, layout: Codesys4ProjectLayout) -> None:
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            layout.device_name = "x"  # type: ignore[misc]
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            layout.source_files[0].object_name = "x"  # type: ignore[misc]
+
+
+@pytest.mark.parametrize(
+    "fixture", ["R1_g4ltl_ex4", "R2_gen_bit", "R3_ft_avg", "R4_gen_sin", "R5_dec_to_hex"]
+)
+def test_single_fb_reference_projects_are_read(fixture: str) -> None:
+    layout = discover_codesys4_project(FIXTURES / fixture)
+    assert layout.application_root.name == APP
+    assert layout.source_files
+    assert layout.device_name is not None
+    assert layout.device_type is not None
+    assert layout.library_placeholders  # every reference project uses the Standard placeholder
+    kinds = {f.object_kind for f in layout.source_files}
+    assert "fb" in kinds
+    assert "prg" in kinds
+    for f in layout.source_files:
+        assert f.object_name
+        assert f.declarations or f.object_kind in ("alias", "unknown")
+
+
+def test_r3_alias_file_gives_a_type_declaration() -> None:
+    layout = discover_codesys4_project(FIXTURES / "R3_ft_avg")
+    alias = by_name(layout)["oscat_delay_buf.alias"]
+    assert alias.object_kind == "alias"
+    assert alias.object_name == "oscat_delay_buf"
+    assert alias.declarations == (("TYPE", "oscat_delay_buf"),)
+    assert alias.parent_object_name is None
+
+
+# ---------------------------------------------------------------------------- finding the project
+
+
+class TestFindingTheProject:
+    def test_the_fbsdev_folder_itself(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"A.prg.st": "PROGRAM A\nEND_PROGRAM\n"})
+        layout = discover_codesys4_project(proj)
+        assert layout.project_root.name == "P.fbsdev"
+
+    def test_a_folder_holding_one_fbsdev(self, tmp_path: Path) -> None:
+        make_project(tmp_path, {"A.prg.st": "PROGRAM A\nEND_PROGRAM\n"})
+        layout = discover_codesys4_project(tmp_path)
+        assert layout.project_root.name == "P.fbsdev"
+
+    def test_str_path_is_accepted(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        assert discover_codesys4_project(str(proj)).project_root.name == "P.fbsdev"
+
+    def test_missing_path(self, tmp_path: Path) -> None:
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(tmp_path / "nope")
+
+    def test_folder_without_a_project(self, tmp_path: Path) -> None:
+        (tmp_path / "other").mkdir()
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(tmp_path)
+
+    def test_several_fbsdev_folders(self, tmp_path: Path) -> None:
+        make_project(tmp_path, name="One")
+        make_project(tmp_path, name="Two")
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(tmp_path)
+
+    def test_error_class_is_a_value_error(self) -> None:
+        assert issubclass(Codesys4ProjectError, ValueError)
+
+
+class TestApplicationFolder:
+    def test_none(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, app=None)
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    def test_two_at_the_top(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        (proj / "Other.iecapp^").mkdir()
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    def test_a_second_one_deeper_down_counts(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        (proj / "Sub" / "Deep.iecapp^").mkdir(parents=True)
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    def test_the_application_name_is_free(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"A.prg.st": "PROGRAM A\n"}, app="Whatever.iecapp^")
+        layout = discover_codesys4_project(proj)
+        assert layout.application_root.name == "Whatever.iecapp^"
+        assert [f.object_name for f in layout.source_files] == ["A"]
+
+
+# ---------------------------------------------------------------------------- source files
+
+
+class TestSourceFiles:
+    @pytest.mark.parametrize(
+        ("file_name", "name", "kind"),
+        [
+            ("T.alias", "T", "alias"),
+            ("P.prg.st", "P", "prg"),
+            ("F.fb.st", "F", "fb"),
+            ("G.fn.st", "G", "fn"),
+            ("I.itf.st", "I", "itf"),
+            ("M.meth.st", "M", "meth"),
+            ("R.prop.st", "R", "prop"),
+            ("I2.itf", "I2", "itf"),
+            ("M2.meth", "M2", "meth"),
+            ("R2.prop", "R2", "prop"),
+            ("Plain.st", "Plain", "unknown"),
+        ],
+    )
+    def test_kind_and_name_from_the_file_name(
+        self, tmp_path: Path, file_name: str, name: str, kind: str
+    ) -> None:
+        proj = make_project(tmp_path, {file_name: "(* no header *)\n"})
+        layout = discover_codesys4_project(proj)
+        assert len(layout.source_files) == 1
+        sf = layout.source_files[0]
+        assert (sf.object_name, sf.object_kind) == (name, kind)
+
+    def test_an_unknown_st_file_keeps_its_stem_as_name(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"Globals.gvl.st": "(* x *)\n"})
+        sf = discover_codesys4_project(proj).source_files[0]
+        assert sf.object_kind == "unknown"
+        assert sf.object_name == "Globals.gvl"
+
+    def test_other_suffixes_are_not_source_files(self, tmp_path: Path) -> None:
+        proj = make_project(
+            tmp_path,
+            {
+                "A.prg.st": "PROGRAM A\n",
+                "Libraries.json": "{}",
+                "notes.txt": "x",
+                "B.prg.st.bak": "PROGRAM B\n",
+                "C.xml": "<a/>",
+            },
+        )
+        layout = discover_codesys4_project(proj)
+        assert [f.object_name for f in layout.source_files] == ["A"]
+
+    @pytest.mark.parametrize(
+        "folder", [".bootapp", ".compileContexts", ".intermediate", ".library-cache"]
+    )
+    def test_ignored_folders(self, tmp_path: Path, folder: str) -> None:
+        proj = make_project(
+            tmp_path,
+            {
+                "A.prg.st": "PROGRAM A\n",
+                f"{folder}/Hidden.prg.st": "PROGRAM Hidden\n",
+                f"{folder}/deeper/Hidden2.fb.st": "FUNCTION_BLOCK Hidden2\n",
+                f"Sub/{folder}/Hidden3.fn.st": "FUNCTION Hidden3 : INT\n",
+            },
+        )
+        layout = discover_codesys4_project(proj)
+        assert [f.object_name for f in layout.source_files] == ["A"]
+
+    def test_a_similarly_named_folder_is_not_ignored(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"bootapp/A.prg.st": "PROGRAM A\n"})
+        assert [f.object_name for f in discover_codesys4_project(proj).source_files] == ["A"]
+
+    def test_sorted_by_path(self, tmp_path: Path) -> None:
+        proj = make_project(
+            tmp_path,
+            {
+                "Z.prg.st": "PROGRAM Z\n",
+                "A.prg.st": "PROGRAM A\n",
+                "M/B.fb.st": "FUNCTION_BLOCK B\n",
+                "F.fb.st": "FUNCTION_BLOCK F\n",
+            },
+        )
+        layout = discover_codesys4_project(proj)
+        paths = [f.path for f in layout.source_files]
+        assert paths == sorted(paths)
+        assert len(paths) == 4
+
+    def test_folder_path_leaves_out_caret_folders(self, tmp_path: Path) -> None:
+        proj = make_project(
+            tmp_path,
+            {
+                "Top.prg.st": "PROGRAM Top\n",
+                "Lib/Util/U.fn.st": "FUNCTION U : INT\n",
+                "Lib/FB.fb.st^/Run.meth.st": "METHOD Run\n",
+                "Lib/FB.fb.st": "FUNCTION_BLOCK FB\n",
+            },
+        )
+        files = by_name(discover_codesys4_project(proj))
+        assert files["Top.prg.st"].folder_path == ()
+        assert files["U.fn.st"].folder_path == ("Lib", "Util")
+        assert files["Run.meth.st"].folder_path == ("Lib",)
+        assert files["Run.meth.st"].parent_object_name == "FB"
+        assert files["FB.fb.st"].folder_path == ("Lib",)
+
+    def test_relative_path_is_relative_to_the_project_root(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"Sub/A.prg.st": "PROGRAM A\n"})
+        sf = discover_codesys4_project(proj).source_files[0]
+        assert sf.relative_path == Path(APP) / "Sub" / "A.prg.st"
+        assert sf.path.is_absolute()
+        assert sf.path.name == "A.prg.st"
+
+    def test_no_source_files(self, tmp_path: Path) -> None:
+        layout = discover_codesys4_project(make_project(tmp_path))
+        assert layout.source_files == ()
+
+
+class TestDeclarations:
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("PROGRAM Main\nEND_PROGRAM\n", (("PROGRAM", "Main"),)),
+            ("FUNCTION_BLOCK Fb1\nVAR\nEND_VAR\n", (("FUNCTION_BLOCK", "Fb1"),)),
+            ("FUNCTION Fn1 : INT\nEND_FUNCTION\n", (("FUNCTION", "Fn1"),)),
+            ("INTERFACE IFoo\nEND_INTERFACE\n", (("INTERFACE", "IFoo"),)),
+            ("METHOD Meth1 : BOOL\nEND_METHOD\n", (("METHOD", "Meth1"),)),
+            ("PROPERTY Prop1 : INT\nEND_PROPERTY\n", (("PROPERTY", "Prop1"),)),
+            ("program lower\nend_program\n", (("PROGRAM", "lower"),)),
+            ("Function_Block Mixed\n", (("FUNCTION_BLOCK", "Mixed"),)),
+            ("(* header comment *)\nFUNCTION_BLOCK Later\n", (("FUNCTION_BLOCK", "Later"),)),
+            ("VAR\nEND_VAR\n", ()),
+            ("", ()),
+        ],
+    )
+    def test_header_at_the_start_of_a_line(
+        self, tmp_path: Path, text: str, expected: tuple[tuple[str, str], ...]
+    ) -> None:
+        proj = make_project(tmp_path, {"X.fb.st": text})
+        assert discover_codesys4_project(proj).source_files[0].declarations == expected
+
+    def test_a_keyword_in_the_middle_of_a_line_is_not_a_header(self, tmp_path: Path) -> None:
+        proj = make_project(
+            tmp_path, {"X.fb.st": "FUNCTION_BLOCK X\nA := 1; (* PROGRAM Other *)\n"}
+        )
+        assert discover_codesys4_project(proj).source_files[0].declarations == (
+            ("FUNCTION_BLOCK", "X"),
+        )
+
+    def test_two_headers_in_one_file_are_an_error(self, tmp_path: Path) -> None:
+        text = "FUNCTION_BLOCK A\nEND_FUNCTION_BLOCK\nFUNCTION B : INT\nEND_FUNCTION\n"
+        proj = make_project(tmp_path, {"A.fb.st": text})
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    def test_alias_declaration(self, tmp_path: Path) -> None:
+        proj = make_project(
+            tmp_path, {"Buf.alias": "TYPE Buf :\n\tARRAY [0..3] OF REAL;\nEND_TYPE\n"}
+        )
+        sf = discover_codesys4_project(proj).source_files[0]
+        assert sf.declarations == (("TYPE", "Buf"),)
+
+    def test_alias_without_a_type_line_has_none(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"Buf.alias": "nothing here\n"})
+        assert discover_codesys4_project(proj).source_files[0].declarations == ()
+
+    def test_alias_ignores_pou_headers(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"Buf.alias": "PROGRAM NotMe\nTYPE Buf : INT;\n"})
+        assert discover_codesys4_project(proj).source_files[0].declarations == (("TYPE", "Buf"),)
+
+    def test_a_type_line_in_a_pou_file_is_not_a_declaration(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"X.fb.st": "FUNCTION_BLOCK X\nTYPE Y : INT;\n"})
+        assert discover_codesys4_project(proj).source_files[0].declarations == (
+            ("FUNCTION_BLOCK", "X"),
+        )
+
+    def test_utf8_bom_is_skipped(self, tmp_path: Path) -> None:
+        proj = make_project(
+            tmp_path, {"X.fb.st": b"\xef\xbb\xbfFUNCTION_BLOCK X\r\nEND_FUNCTION_BLOCK\r\n"}
+        )
+        assert discover_codesys4_project(proj).source_files[0].declarations == (
+            ("FUNCTION_BLOCK", "X"),
+        )
+
+    def test_non_ascii_text_is_read_as_utf8(
+        self, tmp_path: Path, windows_text_defaults: None
+    ) -> None:
+        text = "(* \u00e1rv\u00edzt\u0171r\u0151 \u267b *)\nFUNCTION_BLOCK X\n"
+        proj = make_project(tmp_path, {"X.fb.st": text})
+        assert discover_codesys4_project(proj).source_files[0].declarations == (
+            ("FUNCTION_BLOCK", "X"),
+        )
+
+    def test_crlf_line_endings(self, tmp_path: Path) -> None:
+        proj = make_project(
+            tmp_path, {"X.prg.st": b"PROGRAM X\r\nVAR\r\nEND_VAR\r\nEND_PROGRAM\r\n"}
+        )
+        assert discover_codesys4_project(proj).source_files[0].declarations == (("PROGRAM", "X"),)
+
+
+class TestDuplicateObjects:
+    def test_same_object_in_two_folders(self, tmp_path: Path) -> None:
+        proj = make_project(
+            tmp_path,
+            {"A/X.prg.st": "PROGRAM X\n", "B/X.prg.st": "PROGRAM X\n"},
+        )
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    def test_same_child_name_under_the_same_parent(self, tmp_path: Path) -> None:
+        proj = make_project(
+            tmp_path,
+            {
+                "A/FB.fb.st^/Run.meth.st": "METHOD Run\n",
+                "B/Run.meth.st": "METHOD Run\n",
+            },
+        )
+        # the second is a top-level object `Run`, the first a child of `FB`: different parents
+        discover_codesys4_project(proj)
+        proj2 = make_project(
+            tmp_path / "second",
+            {
+                "FB.fb.st^/Run.meth.st": "METHOD Run\n",
+                "Sub/FB.fb.st^/Run.meth.st": "METHOD Run\n",
+            },
+        )
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj2)
+
+    def test_same_child_name_under_different_parents_is_fine(self, tmp_path: Path) -> None:
+        proj = make_project(
+            tmp_path,
+            {
+                "A.fb.st^/Run.meth.st": "METHOD Run\n",
+                "B.fb.st^/Run.meth.st": "METHOD Run\n",
+            },
+        )
+        layout = discover_codesys4_project(proj)
+        assert sorted((f.parent_object_name, f.object_name) for f in layout.source_files) == [
+            ("A", "Run"),
+            ("B", "Run"),
+        ]
+
+
+# ---------------------------------------------------------------------------- device
+
+
+def write_device(proj: Path, content: Any) -> None:
+    (proj / "Devices").mkdir(exist_ok=True)
+    text = content if isinstance(content, str) else json.dumps(content)
+    (proj / "Devices" / "DeviceTree.json").write_text(text, encoding="utf-8")
+
+
+class TestDevice:
+    def test_absent_device_tree(self, tmp_path: Path) -> None:
+        layout = discover_codesys4_project(make_project(tmp_path))
+        assert layout.device_tree_path is None
+        assert layout.device_name is None
+        assert layout.device_type is None
+        assert layout.device_id is None
+        assert layout.device_version is None
+
+    def test_good_device(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        write_device(proj, GOOD_DEVICE)
+        layout = discover_codesys4_project(proj)
+        assert layout.device_tree_path == proj / "Devices" / "DeviceTree.json"
+        assert (
+            layout.device_name,
+            layout.device_type,
+            layout.device_id,
+            layout.device_version,
+        ) == (
+            "DevX",
+            4096,
+            "0000 0004",
+            "3.5.1.0",
+        )
+
+    def test_extra_keys_are_ignored(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        write_device(proj, {**GOOD_DEVICE, "children": [1, 2], "x": None})
+        assert discover_codesys4_project(proj).device_name == "DevX"
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "{not json",
+            "",
+            "[]",
+            "null",
+            {"identification": GOOD_DEVICE["identification"]},
+            {"deviceName": "D"},
+            {"deviceName": "D", "identification": "x"},
+            {"deviceName": "D", "identification": {"id": "1", "version": "1"}},
+            {"deviceName": "D", "identification": {"type": 1, "version": "1"}},
+            {"deviceName": "D", "identification": {"type": 1, "id": "1"}},
+        ],
+    )
+    def test_malformed_device_tree(self, tmp_path: Path, bad: Any) -> None:
+        proj = make_project(tmp_path)
+        write_device(proj, bad)
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+
+# ---------------------------------------------------------------------------- libraries
+
+
+def write_libraries(proj: Path, references: Any, *, raw: str | None = None) -> None:
+    text = (
+        raw
+        if raw is not None
+        else json.dumps({"references": references, "placeholderOverrides": {}})
+    )
+    (proj / APP / "Libraries.json").write_text(text, encoding="utf-8")
+
+
+class TestLibraries:
+    def test_absent(self, tmp_path: Path) -> None:
+        layout = discover_codesys4_project(make_project(tmp_path))
+        assert layout.libraries_path is None
+        assert layout.libraries_lock_path is None
+        assert layout.library_ids == ()
+        assert layout.library_placeholders == ()
+
+    def test_lock_file_path(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"Libraries.lock.json": "{}"})
+        layout = discover_codesys4_project(proj)
+        assert layout.libraries_lock_path == proj / APP / "Libraries.lock.json"
+        assert layout.libraries_path is None
+
+    def test_libraries_in_order(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        write_libraries(
+            proj,
+            {
+                "Zed": {"$type": "ManagedLibrary", "libraryId": "Zed, 1.0"},
+                "Std": {"$type": "Placeholder", "placeholder": "Standard"},
+                "Alpha": {"$type": "ManagedLibrary", "libraryId": "Alpha, 2.0"},
+            },
+        )
+        layout = discover_codesys4_project(proj)
+        assert layout.libraries_path == proj / APP / "Libraries.json"
+        assert layout.library_ids == ("Zed, 1.0", "Alpha, 2.0")
+        assert layout.library_placeholders == (("Standard", STANDARD_RESOLUTION),)
+
+    def test_empty_references(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        write_libraries(proj, {})
+        layout = discover_codesys4_project(proj)
+        assert layout.library_ids == ()
+        assert layout.library_placeholders == ()
+
+    @pytest.mark.parametrize(
+        "bad_reference",
+        [
+            {"$type": "ManagedLibrary"},
+            {"$type": "ManagedLibrary", "libraryId": ""},
+            {"$type": "ManagedLibrary", "libraryId": 7},
+            {"$type": "ManagedLibrary", "libraryId": None},
+            {"$type": "Placeholder", "placeholder": "SomethingElse"},
+            {"$type": "Placeholder", "placeholder": ""},
+        ],
+    )
+    def test_bad_reference(self, tmp_path: Path, bad_reference: dict[str, Any]) -> None:
+        proj = make_project(tmp_path)
+        write_libraries(proj, {"A": bad_reference})
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    @pytest.mark.parametrize("raw", ["{oops", "", "[]", "null"])
+    def test_malformed_file(self, tmp_path: Path, raw: str) -> None:
+        proj = make_project(tmp_path)
+        write_libraries(proj, None, raw=raw)
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+
+# ---------------------------------------------------------------------------- tasks
+
+
+def write_tasks(proj: Path, groups: Any, *, raw: str | None = None) -> None:
+    text = raw if raw is not None else json.dumps({"taskGroups": groups, "systemEvents": []})
+    (proj / APP / "TaskConfiguration.json").write_text(text, encoding="utf-8")
+
+
+def one_group(
+    task: dict[str, Any], *, group_name: str = "G", task_name: str = "T"
+) -> list[dict[str, Any]]:
+    return [{"groupName": group_name, "tasks": {task_name: task}}]
+
+
+class TestTasks:
+    def test_absent(self, tmp_path: Path) -> None:
+        layout = discover_codesys4_project(make_project(tmp_path))
+        assert layout.task_configuration_path is None
+        assert layout.task_groups == ()
+
+    def test_minimal_task_gets_the_defaults(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, one_group({"type": "Freewheeling", "interval": 5000, "priority": 3}))
+        layout = discover_codesys4_project(proj)
+        assert layout.task_configuration_path == proj / APP / "TaskConfiguration.json"
+        assert layout.task_groups == (
+            {
+                "name": "G",
+                "tasks": {
+                    "T": {
+                        "type": "Freewheeling",
+                        "interval_ms": 5,
+                        "priority": 3,
+                        "calls": (),
+                        "watchdog_enable": False,
+                        "watchdog_time": 0,
+                        "watchdog_sensitivity": 0,
+                    }
+                },
+            },
+        )
+
+    def test_all_fields(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        task = {
+            "type": "Event",
+            "interval": 20000,
+            "priority": 7,
+            "calls": ["A", "B"],
+            "watchdogEnable": True,
+            "watchdogTime": 100,
+            "watchdogSensitivity": 2,
+        }
+        write_tasks(proj, one_group(task))
+        (group,) = discover_codesys4_project(proj).task_groups
+        assert group["tasks"]["T"] == {  # type: ignore[index]
+            "type": "Event",
+            "interval_ms": 20,
+            "priority": 7,
+            "calls": ("A", "B"),
+            "watchdog_enable": True,
+            "watchdog_time": 100,
+            "watchdog_sensitivity": 2,
+        }
+        assert isinstance(group["tasks"]["T"]["calls"], tuple)  # type: ignore[index]
+
+    @pytest.mark.parametrize(
+        "task_type",
+        ["Cyclic", "Freewheeling", "Event", "ExternalEvent", "Status", "ParentSynchron"],
+    )
+    def test_every_documented_task_type(self, tmp_path: Path, task_type: str) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, one_group({**GOOD_TASK, "type": task_type}))
+        (group,) = discover_codesys4_project(proj).task_groups
+        assert group["tasks"]["T"]["type"] == task_type  # type: ignore[index]
+
+    def test_groups_and_tasks_keep_their_order(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(
+            proj,
+            [
+                {
+                    "groupName": "G2",
+                    "tasks": {"b": GOOD_TASK, "a": {**GOOD_TASK, "interval": 3000}},
+                },
+                {"groupName": "G1", "tasks": {}},
+            ],
+        )
+        groups = discover_codesys4_project(proj).task_groups
+        assert [g["name"] for g in groups] == ["G2", "G1"]
+        assert list(groups[0]["tasks"]) == ["b", "a"]  # type: ignore[call-overload]
+        assert groups[0]["tasks"]["a"]["interval_ms"] == 3  # type: ignore[index]
+        assert groups[1]["tasks"] == {}
+
+    def test_empty_task_group_list(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, [])
+        assert discover_codesys4_project(proj).task_groups == ()
+
+    @settings(deadline=None, max_examples=30)
+    @given(ms=st.integers(min_value=1, max_value=10**6))
+    def test_interval_is_converted_from_microseconds_to_milliseconds(self, ms: int) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            proj = make_project(Path(d), {"A.prg.st": "PROGRAM A\n"})
+            write_tasks(proj, one_group({**GOOD_TASK, "interval": ms * 1000}))
+            (group,) = discover_codesys4_project(proj).task_groups
+            assert group["tasks"]["T"]["interval_ms"] == ms  # type: ignore[index]
+
+    @pytest.mark.parametrize(
+        "task",
+        [
+            {**GOOD_TASK, "type": "Nonsense"},
+            {k: v for k, v in GOOD_TASK.items() if k != "type"},
+            {**GOOD_TASK, "type": 3},
+            {k: v for k, v in GOOD_TASK.items() if k != "interval"},
+            {**GOOD_TASK, "interval": 0},
+            {**GOOD_TASK, "interval": -1000},
+            {**GOOD_TASK, "interval": 1500},
+            {**GOOD_TASK, "interval": 200000.0},
+            {**GOOD_TASK, "interval": "200000"},
+            {k: v for k, v in GOOD_TASK.items() if k != "priority"},
+            {**GOOD_TASK, "priority": 0},
+            {**GOOD_TASK, "priority": -2},
+            {**GOOD_TASK, "priority": "1"},
+            {**GOOD_TASK, "calls": "PLC_PRG"},
+            {**GOOD_TASK, "calls": [""]},
+            {**GOOD_TASK, "calls": ["A", ""]},
+            {**GOOD_TASK, "calls": [1]},
+            {**GOOD_TASK, "watchdogTime": -1},
+            {**GOOD_TASK, "watchdogTime": 1.5},
+            {**GOOD_TASK, "watchdogSensitivity": -1},
+            {**GOOD_TASK, "watchdogSensitivity": "1"},
+            "not an object",
+            None,
+        ],
+    )
+    def test_bad_task(self, tmp_path: Path, task: Any) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, one_group(task))
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    @pytest.mark.parametrize(
+        "groups",
+        [
+            {"not": "a list"},
+            "text",
+            ["not an object"],
+            [{"tasks": {}}],
+            [{"groupName": "", "tasks": {}}],
+            [{"groupName": 5, "tasks": {}}],
+            [{"groupName": "G", "tasks": []}],
+            [{"groupName": "G", "tasks": "x"}],
+        ],
+    )
+    def test_bad_task_groups(self, tmp_path: Path, groups: Any) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, groups)
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+    @pytest.mark.parametrize("raw", ["{oops", ""])
+    def test_malformed_file(self, tmp_path: Path, raw: str) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, None, raw=raw)
+        with pytest.raises(Codesys4ProjectError):
+            discover_codesys4_project(proj)
+
+
+# ---------------------------------------------------------------------------- extended paths
+
+
+class TestExtendedPaths:
+    @pytest.mark.skipif(sys.platform != "win32", reason="the \\\\?\\ prefix is a Windows thing")
+    def test_prefix_is_added_to_an_absolute_path(self) -> None:
+        assert to_extended_path(r"C:\work\x.st") == Path("\\\\?\\C:\\work\\x.st")
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="the \\\\?\\ prefix is a Windows thing")
+    def test_a_relative_path_is_made_absolute(self) -> None:
+        expected = "\\\\?\\" + os.path.abspath("some_rel")
+        assert str(to_extended_path("some_rel")) == expected
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="the \\\\?\\ prefix is a Windows thing")
+    def test_the_prefix_is_added_once(self) -> None:
+        once = to_extended_path(r"C:\work\x.st")
+        assert to_extended_path(once) == once
+        assert str(to_extended_path(str(once))).count("?") == 1
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="the \\\\?\\ prefix is a Windows thing")
+    def test_a_slash_prefixed_path_is_returned_unchanged(self) -> None:
+        assert (
+            str(to_extended_path("//?/C:/work/x.st")).replace("/", "\\") == "\\\\?\\C:\\work\\x.st"
+        )
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="elsewhere the path is returned as it is")
+    def test_elsewhere_the_path_is_unchanged(self) -> None:
+        assert to_extended_path("/a/b") == Path("/a/b")
+        assert to_extended_path("rel/x") == Path("rel/x")
+
+    @pytest.mark.parametrize(
+        ("given", "expected"),
+        [
+            ("\\\\?\\C:\\work\\x.st", "C:\\work\\x.st"),
+            ("//?/C:/work/x.st", "C:/work/x.st"),
+            ("C:\\work\\x.st", "C:\\work\\x.st"),
+            ("rel\\x.st", "rel\\x.st"),
+        ],
+    )
+    @pytest.mark.skipif(sys.platform != "win32", reason="Windows path syntax")
+    def test_to_normal_path_strips_the_prefix(self, given: str, expected: str) -> None:
+        assert to_normal_path(given) == Path(expected)
+
+    def test_a_plain_path_is_unchanged_by_to_normal_path(self, tmp_path: Path) -> None:
+        assert to_normal_path(tmp_path) == tmp_path
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="the \\\\?\\ prefix is a Windows thing")
+    @given(name=st.text(alphabet="abcdefXYZ_019", min_size=1, max_size=12))
+    def test_normal_inverts_extended(self, name: str) -> None:
+        extended = to_extended_path(name)
+        assert str(extended).startswith("\\\\?\\")
+        assert to_normal_path(extended) == Path(os.path.abspath(name))
+        assert to_extended_path(extended) == extended

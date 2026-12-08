@@ -1,0 +1,531 @@
+"""Clean-room tests of ``mt4plc.platforms.codesys.plcservice``
+(contract: docs/contracts/codesys-plcservice.md).
+
+Nothing real is touched: ``subprocess.run`` is replaced by a fake service control manager
+(``sc.exe``) and a fake systray binary, and ``time`` by a clock that only advances when the
+code sleeps. The service is a small state machine driven by that clock, so the tests do not
+depend on how many times the code asks for the status.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from mt4plc.platforms.codesys import plcservice
+from mt4plc.platforms.codesys.plcservice import PlcService
+
+NAME = "CODESYS Control Win V3"
+
+STATE_CODES = {
+    "STOPPED": 1,
+    "START_PENDING": 2,
+    "STOP_PENDING": 3,
+    "RUNNING": 4,
+    "PAUSED": 7,
+}
+
+
+def query_output(state: str) -> str:
+    return (
+        f"\nSERVICE_NAME: {NAME}\n"
+        "        TYPE               : 10  WIN32_OWN_PROCESS  \n"
+        f"        STATE              : {STATE_CODES.get(state, 5)}  {state} \n"
+        "                                (STOPPABLE, NOT_PAUSABLE, ACCEPTS_SHUTDOWN)\n"
+        "        WIN32_EXIT_CODE    : 0  (0x0)\n"
+        "        SERVICE_EXIT_CODE  : 0  (0x0)\n"
+        "        CHECKPOINT         : 0x0\n"
+        "        WAIT_HINT          : 0x0\n"
+    )
+
+
+ACCESS_DENIED = "[SC] OpenService FAILED 5:\n\nAccess is denied.\n"
+
+
+class World:
+    """A fake machine: a clock, a service, ``sc.exe`` and the systray binary."""
+
+    def __init__(self, state: str = "RUNNING") -> None:
+        self.now = 1000.0
+        self.sleeps: list[float] = []
+        self.calls: list[list[str]] = []
+        self.state = state
+        self.pending: list[tuple[float, str]] = []
+        self.stop_delay = 0.0
+        self.start_delay = 0.0
+        self.sc_denied = False  # sc stop / start answer FAILED 5, exit 5
+        self.sc_denied_exit0 = False  # ... but exit 0
+        self.sc_fails_plain = False  # sc stop / start exit 1 without FAILED 5
+        self.systray_stop_works = True
+        self.systray_start_works = True
+        self.systray_start_exit = (
+            1  # observed: the systray's start: exits 1 although the service starts
+        )
+        self.query_output_override: str | None = None
+        self.query_error: BaseException | None = None
+        self.run_error: BaseException | None = None  # for the stop / start commands
+
+    # clock
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+    def clock(self) -> float:
+        return self.now
+
+    # service
+    def current(self) -> str:
+        due = [p for p in self.pending if p[0] <= self.now]
+        for p in due:
+            self.pending.remove(p)
+            self.state = p[1]
+        return self.state
+
+    def begin_stop(self) -> None:
+        if self.current() in ("RUNNING", "PAUSED"):
+            if self.stop_delay > 0:
+                self.state = "STOP_PENDING"
+                self.pending.append((self.now + self.stop_delay, "STOPPED"))
+            else:
+                self.state = "STOPPED"
+
+    def begin_start(self) -> bool:
+        if self.current() != "STOPPED":
+            return False
+        if self.start_delay > 0:
+            self.state = "START_PENDING"
+            self.pending.append((self.now + self.start_delay, "RUNNING"))
+        else:
+            self.state = "RUNNING"
+        return True
+
+    # subprocess.run
+    def run(self, args: Any, *positional: Any, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        assert isinstance(args, (list, tuple)), "commands are run as argument lists"
+        argv = [str(a) for a in args]
+        self.calls.append(argv)
+        tool = Path(argv[0]).name.lower()
+        if tool == "sc.exe":
+            code, out = self._sc(argv[1:])
+        else:
+            code, out = self._systray(argv[1:])
+        if kwargs.get("check") and code != 0:
+            raise subprocess.CalledProcessError(code, argv, out, "")
+        text_mode = bool(
+            kwargs.get("text") or kwargs.get("universal_newlines") or kwargs.get("encoding")
+        )
+        stdout: Any = out if text_mode else out.encode("utf-8")
+        stderr: Any = "" if text_mode else b""
+        return subprocess.CompletedProcess(argv, code, stdout, stderr)
+
+    def _sc(self, rest: list[str]) -> tuple[int, str]:
+        verb = rest[0]
+        assert rest[1:] == [NAME], f"the service name is one argument: {rest}"
+        if verb == "query":
+            if self.query_error is not None:
+                raise self.query_error
+            if self.query_output_override is not None:
+                return 0, self.query_output_override
+            return 0, query_output(self.current())
+        if self.run_error is not None:
+            raise self.run_error
+        if self.sc_denied:
+            return 5, ACCESS_DENIED
+        if self.sc_denied_exit0:
+            return 0, ACCESS_DENIED
+        if self.sc_fails_plain:
+            return 1, "something else went wrong\n"
+        if verb == "stop":
+            self.begin_stop()
+            return 0, query_output("STOP_PENDING")
+        if verb == "start":
+            if self.begin_start():
+                return 0, query_output("START_PENDING")
+            return (
+                1056,
+                "[SC] StartService FAILED 1056:\n\nAn instance of the service is already running.\n",  # noqa: E501
+            )
+        raise AssertionError(f"unexpected sc verb {verb}")
+
+    def _systray(self, rest: list[str]) -> tuple[int, str]:
+        if self.run_error is not None:
+            raise self.run_error
+        if rest == ["stop"]:
+            if self.systray_stop_works:
+                self.begin_stop()
+            return 0, ""
+        if rest == ["start:"]:
+            if self.systray_start_works:
+                self.begin_start()
+            return self.systray_start_exit, ""
+        raise AssertionError(f"unexpected systray arguments {rest}")
+
+    # views
+    def sc_verbs(self) -> list[str]:
+        return [c[1] for c in self.calls if Path(c[0]).name.lower() == "sc.exe" and c[1] != "query"]
+
+    def systray_calls(self) -> list[list[str]]:
+        return [c[1:] for c in self.calls if Path(c[0]).name.lower() != "sc.exe"]
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch) -> World:
+    w = World()
+    monkeypatch.setattr(subprocess, "run", w.run)
+    monkeypatch.setattr(time, "sleep", w.sleep)
+    monkeypatch.setattr(time, "monotonic", w.clock)
+    monkeypatch.setattr(time, "time", w.clock)
+    monkeypatch.setattr(time, "perf_counter", w.clock)
+    return w
+
+
+@pytest.fixture
+def systray(tmp_path: Path) -> Path:
+    path = tmp_path / "CODESYSControlSysTray.exe"
+    path.write_bytes(b"stand-in")
+    return path
+
+
+def service(systray_bin: Path | None = None, logs: list[str] | None = None) -> PlcService:
+    if logs is None:
+        return PlcService(NAME, systray_bin)
+    return PlcService(NAME, systray_bin, on_log=logs.append)
+
+
+# ---------------------------------------------------------------------------- construction
+
+
+class TestConstruction:
+    def test_dataclass_fields(self) -> None:
+        names = [f.name for f in dataclasses.fields(PlcService)]
+        assert names[:3] == ["plc_service_name", "plc_systray_bin", "on_log"]
+
+    def test_values_are_kept(self, tmp_path: Path) -> None:
+        sink: list[str] = []
+        svc = PlcService("svc", tmp_path / "x.exe", on_log=sink.append)
+        assert svc.plc_service_name == "svc"
+        assert svc.plc_systray_bin == tmp_path / "x.exe"
+        svc.on_log("hello")
+        assert sink == ["hello"]
+
+    def test_the_default_log_sink_ignores_messages(self) -> None:
+        svc = PlcService("svc", None)
+        svc.on_log("anything")  # must not raise
+
+    def test_no_systray(self) -> None:
+        assert PlcService("svc", None).plc_systray_bin is None
+
+
+# ---------------------------------------------------------------------------- status
+
+
+class TestStatus:
+    @pytest.mark.parametrize(
+        "state", ["RUNNING", "STOPPED", "STOP_PENDING", "START_PENDING", "PAUSED"]
+    )
+    def test_every_documented_state(self, world: World, state: str) -> None:
+        world.state = state
+        assert service().get_codesys_service_status() == state
+
+    def test_the_command_is_sc_query_with_the_service_name(self, world: World) -> None:
+        service().get_codesys_service_status()
+        assert len(world.calls) == 1
+        assert Path(world.calls[0][0]).name.lower() == "sc.exe"
+        assert world.calls[0][1:] == ["query", NAME]
+
+    @pytest.mark.parametrize(
+        "output",
+        [
+            "",
+            "\n\n",
+            "[SC] EnumQueryServicesStatus:OpenService FAILED 1060:\n\nThe specified service does not exist as an installed service.\n",  # noqa: E501
+            query_output("CONTINUE_PENDING"),
+            "WIN32_EXIT_CODE : 0\nRUNNING without a state line\n",
+        ],
+    )
+    def test_unknown_without_a_known_state_on_a_state_line(self, world: World, output: str) -> None:
+        world.query_output_override = output
+        assert service().get_codesys_service_status() == "UNKNOWN"
+
+    def test_only_the_first_state_line_counts(self, world: World) -> None:
+        world.query_output_override = (
+            "        STATE              : 4  RUNNING\n        STATE : 1  STOPPED\n"
+        )
+        assert service().get_codesys_service_status() == "RUNNING"
+
+    def test_a_state_name_on_another_line_does_not_count(self, world: World) -> None:
+        world.query_output_override = (
+            "SERVICE_NAME: RUNNING\n        STATE              : 1  STOPPED\n"
+        )
+        assert service().get_codesys_service_status() == "STOPPED"
+
+    def test_stop_pending_is_not_mistaken_for_stopped(self, world: World) -> None:
+        world.state = "STOP_PENDING"
+        assert service().get_codesys_service_status() == "STOP_PENDING"
+
+    @pytest.mark.parametrize(
+        "exc", [FileNotFoundError("no sc"), PermissionError("denied"), OSError("broken")]
+    )
+    def test_a_command_that_cannot_run_is_unknown_and_logged(
+        self, world: World, exc: OSError
+    ) -> None:
+        world.query_error = exc
+        logs: list[str] = []
+        assert service(logs=logs).get_codesys_service_status() == "UNKNOWN"
+        assert logs, "the exception is logged through on_log"
+        assert all(isinstance(m, str) for m in logs)
+
+
+# ---- restart: the happy paths
+
+
+class TestRestart:
+    def test_running_service_is_stopped_then_started(self, world: World) -> None:
+        world.stop_delay = 1.2
+        world.start_delay = 1.7
+        assert service().restart_codesys_control_service() is True
+        assert world.sc_verbs() == ["stop", "start"]
+        assert world.state == "RUNNING"
+        assert world.systray_calls() == []
+
+    def test_a_stopped_service_is_only_started(self, world: World) -> None:
+        world.state = "STOPPED"
+        assert service().restart_codesys_control_service() is True
+        assert world.sc_verbs() == ["start"]
+
+    @pytest.mark.parametrize("state", ["PAUSED", "START_PENDING", "STOP_PENDING"])
+    def test_a_service_in_another_state_gets_a_stop_first(self, world: World, state: str) -> None:
+        world.state = state
+        if state in ("START_PENDING", "STOP_PENDING"):
+            world.pending.append(
+                (world.now + 0.5, "STOPPED" if state == "STOP_PENDING" else "RUNNING")
+            )
+        service().restart_codesys_control_service()
+        assert world.sc_verbs()[0] == "stop"
+
+    def test_the_commands_are_sc_exe_with_the_service_name(self, world: World) -> None:
+        service().restart_codesys_control_service()
+        for call in world.calls:
+            assert Path(call[0]).name.lower() == "sc.exe"
+            assert call[2:] == [NAME]
+
+    def test_the_status_is_polled_every_half_second(self, world: World) -> None:
+        world.stop_delay = 2.2
+        world.start_delay = 3.1
+        assert service().restart_codesys_control_service(timeout=20.0, settle_delay=0.0) is True
+        polling = [s for s in world.sleeps if s != 0.0]
+        assert polling, "slow transitions need polling"
+        assert all(s == 0.5 for s in polling)
+        # 2.2 s of stopping and 3.1 s of starting, in half-second steps
+        assert 2.2 <= sum(polling) <= 2.2 + 3.1 + 1.5
+
+    def test_success_sleeps_the_settle_delay_last(self, world: World) -> None:
+        world.start_delay = 1.0
+        assert service().restart_codesys_control_service(settle_delay=7.77) is True
+        assert world.sleeps[-1] == 7.77
+        assert world.sleeps.count(7.77) == 1
+
+    def test_the_default_settle_delay_is_three_seconds(self, world: World) -> None:
+        assert service().restart_codesys_control_service() is True
+        assert world.sleeps[-1] == 3.0
+
+    def test_no_stop_polling_when_already_stopped(self, world: World) -> None:
+        world.state = "STOPPED"
+        world.start_delay = 0.0
+        service().restart_codesys_control_service(settle_delay=9.0)
+        assert world.sleeps == [9.0]
+
+    def test_progress_is_logged(self, world: World) -> None:
+        logs: list[str] = []
+        service(logs=logs).restart_codesys_control_service()
+        assert logs
+        assert all(isinstance(m, str) and m for m in logs)
+
+    def test_the_default_log_sink_is_usable(self, world: World) -> None:
+        assert service().restart_codesys_control_service() is True
+
+    def test_a_service_that_restarts_through_the_systray_only(
+        self, world: World, systray: Path
+    ) -> None:
+        """Observed: sc.exe denied (FAILED 5); the systray start: exits 1 yet the service starts."""
+        world.sc_denied = True
+        world.stop_delay = 1.0
+        world.start_delay = 1.0
+        assert service(systray).restart_codesys_control_service() is True
+        assert world.systray_calls() == [["stop"], ["start:"]]
+
+
+# ---- restart: sc.exe failing
+
+
+class TestSystrayFallback:
+    def test_sc_denied_uses_the_systray_for_stop_and_start(
+        self, world: World, systray: Path
+    ) -> None:
+        world.sc_denied = True
+        assert service(systray).restart_codesys_control_service() is True
+        assert world.sc_verbs() == ["stop", "start"]
+        assert world.systray_calls() == [["stop"], ["start:"]]
+        for call in world.calls:
+            if Path(call[0]).name.lower() != "sc.exe":
+                assert Path(call[0]) == systray
+
+    def test_failed_5_in_the_output_is_enough_even_with_exit_0(
+        self, world: World, systray: Path
+    ) -> None:
+        world.sc_denied_exit0 = True
+        assert service(systray).restart_codesys_control_service() is True
+        assert world.systray_calls() == [["stop"], ["start:"]]
+
+    def test_a_non_zero_exit_is_enough(self, world: World, systray: Path) -> None:
+        world.sc_fails_plain = True
+        assert service(systray).restart_codesys_control_service() is True
+        assert world.systray_calls() == [["stop"], ["start:"]]
+
+    def test_a_clean_sc_never_touches_the_systray(self, world: World, systray: Path) -> None:
+        assert service(systray).restart_codesys_control_service() is True
+        assert world.systray_calls() == []
+
+    def test_start_fallback_only_after_the_stop_ran(self, world: World, systray: Path) -> None:
+        """sc stop works, sc start is denied."""
+        world.state = "STOPPED"
+        world.sc_denied = True
+        assert service(systray).restart_codesys_control_service() is True
+        assert world.systray_calls() == [["start:"]]
+
+    def test_the_systray_start_argument_has_the_colon(self, world: World, systray: Path) -> None:
+        world.state = "STOPPED"
+        world.sc_denied = True
+        service(systray).restart_codesys_control_service()
+        assert world.systray_calls()[-1] == ["start:"]
+
+    def test_systray_exit_code_does_not_decide_the_result(
+        self, world: World, systray: Path
+    ) -> None:
+        world.sc_denied = True
+        world.systray_start_exit = 1
+        assert service(systray).restart_codesys_control_service() is True
+        world.state = "RUNNING"
+        world.systray_start_exit = 0
+        world.systray_start_works = False
+        assert service(systray).restart_codesys_control_service(timeout=2.0) is False
+
+    def test_missing_systray_file_is_not_run(self, world: World, tmp_path: Path) -> None:
+        world.sc_denied = True
+        world.state = "STOPPED"
+        ghost = tmp_path / "not-there.exe"
+        assert service(ghost).restart_codesys_control_service(timeout=2.0) is False
+        assert world.systray_calls() == []
+
+    def test_no_systray_configured(self, world: World) -> None:
+        world.sc_denied = True
+        world.state = "STOPPED"
+        assert service(None).restart_codesys_control_service(timeout=2.0) is False
+        assert world.systray_calls() == []
+        assert world.sc_verbs() == ["start"]
+
+
+# ---------------------------------------------------------------------------- restart: failing
+
+
+class TestFailedRestart:
+    def test_a_stop_that_never_completes_gives_false_after_the_timeouts(self, world: World) -> None:
+        world.stop_delay = 10_000.0
+        start = world.now
+        logs: list[str] = []
+        assert (
+            service(logs=logs).restart_codesys_control_service(timeout=2.0, settle_delay=7.77)
+            is False
+        )
+        elapsed = world.now - start
+        assert 4.0 <= elapsed <= 6.5  # two polling phases of ``timeout`` seconds each
+        assert 7.77 not in world.sleeps
+        assert world.sc_verbs() == ["stop", "start"]
+        assert logs
+
+    def test_a_start_that_never_completes_gives_false(self, world: World) -> None:
+        world.state = "STOPPED"
+        world.start_delay = 10_000.0
+        start = world.now
+        assert service().restart_codesys_control_service(timeout=3.0, settle_delay=7.77) is False
+        elapsed = world.now - start
+        assert 3.0 <= elapsed <= 4.5
+        assert 7.77 not in world.sleeps
+
+    def test_the_timeout_is_taken_from_the_argument(self, world: World) -> None:
+        world.state = "STOPPED"
+        world.start_delay = 10_000.0
+        start = world.now
+        service().restart_codesys_control_service(timeout=8.0)
+        assert 8.0 <= world.now - start <= 9.5
+
+    def test_a_denied_sc_without_systray_cannot_start_a_stopped_service(self, world: World) -> None:
+        world.sc_denied = True
+        world.state = "STOPPED"
+        assert service(None).restart_codesys_control_service(timeout=1.0) is False
+
+    def test_the_final_status_alone_decides_even_if_the_stop_was_denied(self, world: World) -> None:
+        """Contract: ``True`` when the final status is RUNNING (here the service never stopped)."""
+        world.sc_denied = True
+        assert service(None).restart_codesys_control_service(timeout=1.0) is True
+        assert world.state == "RUNNING"
+
+    def test_the_final_status_decides_not_the_exit_codes(self, world: World) -> None:
+        """sc start fails with 1056 (already running) but the service is RUNNING: success."""
+        world.state = "STOPPED"
+        world.pending.append((world.now, "RUNNING"))  # it came up by itself
+        assert service().restart_codesys_control_service() is True
+
+
+# ---------------------------------------------------------------------------- invariants
+
+
+@settings(deadline=None, max_examples=40)
+@given(
+    stop_delay=st.floats(min_value=0, max_value=3.5),
+    start_delay=st.floats(min_value=0, max_value=3.5),
+)
+def test_a_transition_within_the_timeout_is_a_success(
+    stop_delay: float, start_delay: float
+) -> None:
+    w = World()
+    w.stop_delay, w.start_delay = stop_delay, start_delay
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(subprocess, "run", w.run)
+        mp.setattr(time, "sleep", w.sleep)
+        mp.setattr(time, "monotonic", w.clock)
+        mp.setattr(time, "time", w.clock)
+        mp.setattr(time, "perf_counter", w.clock)
+        assert (
+            PlcService(NAME, None).restart_codesys_control_service(timeout=5.0, settle_delay=1.0)
+            is True
+        )
+    assert w.state == "RUNNING"
+
+
+@settings(deadline=None, max_examples=40)
+@given(start_delay=st.floats(min_value=6.0, max_value=50.0))
+def test_a_start_that_takes_longer_than_the_timeout_is_a_failure(start_delay: float) -> None:
+    w = World("STOPPED")
+    w.start_delay = start_delay
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(subprocess, "run", w.run)
+        mp.setattr(time, "sleep", w.sleep)
+        mp.setattr(time, "monotonic", w.clock)
+        mp.setattr(time, "time", w.clock)
+        mp.setattr(time, "perf_counter", w.clock)
+        assert (
+            PlcService(NAME, None).restart_codesys_control_service(timeout=5.0, settle_delay=1.0)
+            is False
+        )
+
+
+def test_module_exposes_the_class() -> None:
+    assert plcservice.PlcService is PlcService

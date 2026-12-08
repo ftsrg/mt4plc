@@ -1,0 +1,625 @@
+"""Clean-room tests of ``mt4plc.platforms.codesys.conversion``
+(contract: docs/contracts/codesys-conversion.md).
+
+Expected texts are written out by hand from the contract's rules (and, for R6, from the fixture
+files' contents).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from pathlib import Path
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from mt4plc.platforms.codesys.conversion import (
+    Codesys4AccessorSource,
+    Codesys4ConversionError,
+    Codesys35ObjectSource,
+    convert_source_file,
+)
+from mt4plc.platforms.codesys.layout import (
+    Codesys4ProjectError,
+    Codesys4SourceFile,
+    discover_codesys4_project,
+)
+
+FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "reference"
+R6_APP = FIXTURES / "R6_handmade" / "R6_handmade.fbsdev" / "Application.iecapp^"
+
+
+def source(
+    name: str = "X",
+    kind: str = "fb",
+    declarations: tuple[tuple[str, str], ...] = (),
+    parent: str | None = None,
+) -> Codesys4SourceFile:
+    return Codesys4SourceFile(
+        path=Path("/p") / f"{name}.{kind}.st",
+        relative_path=Path("Application.iecapp^") / f"{name}.{kind}.st",
+        object_name=name,
+        object_kind=kind,
+        parent_object_name=parent,
+        declarations=declarations,
+        folder_path=(),
+    )
+
+
+def convert(text: str, **kwargs: object) -> Codesys35ObjectSource:
+    return convert_source_file(source(**kwargs), text)  # type: ignore[arg-type]
+
+
+def read_r6(*parts: str) -> str:
+    return (R6_APP.joinpath(*parts)).read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------- data classes
+
+
+class TestDataClasses:
+    def test_defaults(self) -> None:
+        obj = Codesys35ObjectSource(source=source(), declaration="d", implementation="i")
+        assert obj.accessors == ()
+        assert obj.base_type is None
+        assert obj.return_type is None
+
+    def test_frozen(self) -> None:
+        obj = Codesys35ObjectSource(source=source(), declaration="d", implementation="i")
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            obj.declaration = "x"  # type: ignore[misc]
+        acc = Codesys4AccessorSource("GET", "d", "i")
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            acc.name = "SET"  # type: ignore[misc]
+
+    def test_progress_name_of_a_top_level_object(self) -> None:
+        obj = Codesys35ObjectSource(source=source("FB_Valve"), declaration="", implementation="")
+        assert obj.progress_name == "FB_Valve"
+
+    def test_progress_name_of_a_child_object(self) -> None:
+        obj = Codesys35ObjectSource(
+            source=source("Open", "meth", parent="FB_Valve"), declaration="", implementation=""
+        )
+        assert obj.progress_name == "FB_Valve.Open"
+
+    def test_error_hierarchy(self) -> None:
+        assert issubclass(Codesys4ConversionError, Codesys4ProjectError)
+        assert issubclass(Codesys4ConversionError, ValueError)
+
+
+# ---------------------------------------------------------------------------- the header
+
+
+class TestHeader:
+    def test_no_header_is_an_error(self) -> None:
+        with pytest.raises(Codesys4ConversionError):
+            convert("VAR\n  x : INT;\nEND_VAR\n")
+
+    @pytest.mark.parametrize("text", ["", "   \n\n", "(* only a comment *)\n"])
+    def test_empty_or_comment_only_is_an_error(self, text: str) -> None:
+        with pytest.raises(Codesys4ConversionError):
+            convert(text)
+
+    def test_a_keyword_without_a_name_is_no_header(self) -> None:
+        with pytest.raises(Codesys4ConversionError):
+            convert("PROGRAM   \n")
+
+    def test_the_error_names_the_file(self) -> None:
+        with pytest.raises(Codesys4ConversionError) as exc:
+            convert("nothing\n", name="Weird", kind="prg")
+        assert "Weird.prg.st" in str(exc.value)
+
+    @pytest.mark.parametrize("keyword", ["program", "Program", "PROGRAM"])
+    def test_keyword_case_is_free(self, keyword: str) -> None:
+        obj = convert(f"{keyword} Main\nEND_PROGRAM\n", kind="prg", name="Main")
+        assert obj.declaration == f"{keyword} Main"
+
+    def test_leading_spaces_and_earlier_lines_are_skipped(self) -> None:
+        obj = convert(
+            "(* a comment *)\n\n   PROGRAM Main\nVAR\nEND_VAR\nx := 1;\nEND_PROGRAM\n", kind="prg"
+        )
+        assert obj.declaration == "PROGRAM Main\nVAR\nEND_VAR"
+        assert obj.implementation == "x := 1;"
+
+    def test_function_block_is_not_read_as_function(self) -> None:
+        obj = convert("FUNCTION_BLOCK Fb\nEND_FUNCTION_BLOCK\n")
+        assert obj.declaration == "FUNCTION_BLOCK Fb"
+        assert obj.return_type is None
+
+    def test_declarations_of_the_same_kind_are_accepted(self) -> None:
+        obj = convert("PROGRAM P\nEND_PROGRAM\n", kind="prg", declarations=(("PROGRAM", "P"),))
+        assert obj.declaration == "PROGRAM P"
+
+    def test_declaration_kind_is_compared_case_insensitively(self) -> None:
+        obj = convert(
+            "function_block P\nEND_FUNCTION_BLOCK\n", declarations=(("FUNCTION_BLOCK", "P"),)
+        )
+        assert obj.declaration == "function_block P"
+
+    @pytest.mark.parametrize(
+        ("declared", "text"),
+        [
+            ("FUNCTION", "FUNCTION_BLOCK Fb\nEND_FUNCTION_BLOCK\n"),
+            ("PROGRAM", "FUNCTION_BLOCK Fb\nEND_FUNCTION_BLOCK\n"),
+            ("METHOD", "PROGRAM P\nEND_PROGRAM\n"),
+            ("TYPE", "PROGRAM P\nEND_PROGRAM\n"),
+            ("FUNCTION_BLOCK", "FUNCTION F : INT\nEND_FUNCTION\n"),
+        ],
+    )
+    def test_declaration_kind_mismatch_is_an_error(self, declared: str, text: str) -> None:
+        with pytest.raises(Codesys4ConversionError):
+            convert(text, declarations=((declared, "x"),))
+
+    def test_only_the_first_declaration_is_compared(self) -> None:
+        obj = convert(
+            "PROGRAM P\nEND_PROGRAM\n",
+            kind="prg",
+            declarations=(("PROGRAM", "P"), ("FUNCTION", "Q")),
+        )
+        assert obj.declaration == "PROGRAM P"
+
+
+# ---------------------------------------------------------------------------- POUs
+
+
+class TestPous:
+    def test_program_with_a_var_section(self) -> None:
+        text = "PROGRAM Main\nVAR\n    a : INT;\nEND_VAR\n\na := a + 1;\nEND_PROGRAM\n"
+        obj = convert(text, kind="prg", name="Main")
+        assert obj.declaration == "PROGRAM Main\nVAR\n    a : INT;\nEND_VAR"
+        assert obj.implementation == "a := a + 1;"
+        assert obj.accessors == ()
+        assert obj.base_type is None
+        assert obj.return_type is None
+
+    def test_declaration_runs_to_the_last_var_section(self) -> None:
+        text = (
+            "FUNCTION_BLOCK F\nVAR_INPUT\n  a : INT;\nEND_VAR\nVAR_OUTPUT\n  b : INT;\nEND_VAR\n"
+            "VAR\n  c : INT;\nEND_VAR\nb := a;\nEND_FUNCTION_BLOCK\n"
+        )
+        obj = convert(text)
+        assert obj.declaration == (
+            "FUNCTION_BLOCK F\nVAR_INPUT\n  a : INT;\nEND_VAR\nVAR_OUTPUT\n  b : INT;\nEND_VAR\nVAR\n  c : INT;\nEND_VAR"  # noqa: E501
+        )
+        assert obj.implementation == "b := a;"
+
+    @pytest.mark.parametrize(
+        "opener",
+        [
+            "VAR",
+            "VAR_INPUT",
+            "VAR_OUTPUT",
+            "VAR_TEMP",
+            "VAR_STAT",
+            "VAR_CONFIG",
+            "VAR_GLOBAL",
+            "VAR CONSTANT",
+            "VAR_INPUT RETAIN",
+        ],
+    )
+    def test_every_var_flavour_belongs_to_the_declaration(self, opener: str) -> None:
+        text = f"FUNCTION_BLOCK F\n{opener}\n  a : INT;\nEND_VAR\na := 1;\nEND_FUNCTION_BLOCK\n"
+        obj = convert(text)
+        assert obj.declaration == f"FUNCTION_BLOCK F\n{opener}\n  a : INT;\nEND_VAR"
+        assert obj.implementation == "a := 1;"
+
+    def test_no_var_section_gives_the_header_alone(self) -> None:
+        obj = convert("PROGRAM P\nx := 1;\ny := 2;\nEND_PROGRAM\n", kind="prg")
+        assert obj.declaration == "PROGRAM P"
+        assert obj.implementation == "x := 1;\ny := 2;"
+
+    def test_empty_body(self) -> None:
+        obj = convert("PROGRAM P\nEND_PROGRAM\n", kind="prg")
+        assert obj.declaration == "PROGRAM P"
+        assert obj.implementation == ""
+
+    def test_a_missing_end_keyword_takes_the_text_to_the_end(self) -> None:
+        obj = convert("PROGRAM P\nVAR\n  a : INT;\nEND_VAR\na := 1;\nb := 2;\n", kind="prg")
+        assert obj.declaration == "PROGRAM P\nVAR\n  a : INT;\nEND_VAR"
+        assert obj.implementation == "a := 1;\nb := 2;"
+
+    def test_text_after_the_end_keyword_is_dropped(self) -> None:
+        obj = convert("PROGRAM P\na := 1;\nEND_PROGRAM\n(* trailing *)\nPROGRAM Q\n", kind="prg")
+        assert obj.implementation == "a := 1;"
+
+    def test_statements_that_look_like_keywords_stay_in_the_implementation(self) -> None:
+        text = "PROGRAM P\nVAR\n  VarCount : INT;\nEND_VAR\nVarCount := VarCount + 1;\nIF TRUE THEN\n  x := 1;\nEND_IF;\nEND_PROGRAM\n"  # noqa: E501
+        obj = convert(text, kind="prg")
+        assert obj.declaration == "PROGRAM P\nVAR\n  VarCount : INT;\nEND_VAR"
+        assert obj.implementation == "VarCount := VarCount + 1;\nIF TRUE THEN\n  x := 1;\nEND_IF;"
+
+    def test_the_implementation_is_stripped(self) -> None:
+        obj = convert("PROGRAM P\n\n\n   \n  a := 1;  \n\n\nEND_PROGRAM\n", kind="prg")
+        assert obj.implementation == "a := 1;"
+
+    def test_crlf_text(self) -> None:
+        text = (
+            "PROGRAM P\r\nVAR\r\n  a : INT;\r\nEND_VAR\r\n\r\na := 1;\r\nb := 2;\r\nEND_PROGRAM\r\n"
+        )
+        obj = convert(text, kind="prg")
+        assert obj.declaration.replace("\r\n", "\n") == "PROGRAM P\nVAR\n  a : INT;\nEND_VAR"
+        assert obj.implementation.replace("\r\n", "\n") == "a := 1;\nb := 2;"
+
+    def test_method(self) -> None:
+        text = "METHOD Run : BOOL\nVAR_INPUT\n  x : INT;\nEND_VAR\n\nRun := x > 0;\nEND_METHOD\n"
+        obj = convert(text, name="Run", kind="meth", parent="FB")
+        assert obj.declaration == "METHOD Run : BOOL\nVAR_INPUT\n  x : INT;\nEND_VAR"
+        assert obj.implementation == "Run := x > 0;"
+        assert obj.return_type is None
+        assert obj.progress_name == "FB.Run"
+
+    def test_interface(self) -> None:
+        obj = convert("INTERFACE IFoo\nEND_INTERFACE\n", kind="itf")
+        assert obj.declaration == "INTERFACE IFoo"
+        assert obj.implementation == ""
+
+    def test_interface_with_a_var_section(self) -> None:
+        obj = convert("INTERFACE IFoo\nVAR\n a : INT;\nEND_VAR\nEND_INTERFACE\n", kind="itf")
+        assert obj.declaration == "INTERFACE IFoo\nVAR\n a : INT;\nEND_VAR"
+
+    def test_a_pou_with_a_nested_end_of_another_kind(self) -> None:
+        text = "FUNCTION_BLOCK F\nx := 1;\nEND_FUNCTION_BLOCK\n"
+        assert convert(text).implementation == "x := 1;"
+
+
+class TestFunctions:
+    def test_return_type(self) -> None:
+        text = "FUNCTION Fn : INT\nVAR_INPUT\n  a : INT;\nEND_VAR\nFn := a;\nEND_FUNCTION\n"
+        obj = convert(text, kind="fn", name="Fn")
+        assert obj.return_type == "INT"
+        assert obj.declaration == "FUNCTION Fn : INT\nVAR_INPUT\n  a : INT;\nEND_VAR"
+        assert obj.implementation == "Fn := a;"
+
+    @pytest.mark.parametrize(
+        ("header", "ret"),
+        [
+            ("FUNCTION F : INT", "INT"),
+            ("FUNCTION F: BOOL", "BOOL"),
+            ("FUNCTION F :   STRING  ", "STRING"),
+            ("FUNCTION F : ARRAY[0..3] OF INT", "ARRAY[0..3] OF INT"),
+            ("function f : real", "real"),
+        ],
+    )
+    def test_return_type_forms(self, header: str, ret: str) -> None:
+        obj = convert(f"{header}\nEND_FUNCTION\n", kind="fn", name="F")
+        assert obj.return_type == ret
+
+    def test_a_function_without_a_colon_is_an_error(self) -> None:
+        with pytest.raises(Codesys4ConversionError):
+            convert("FUNCTION F\nF := 1;\nEND_FUNCTION\n", kind="fn")
+
+    def test_the_colon_must_be_on_the_header_line(self) -> None:
+        with pytest.raises(Codesys4ConversionError):
+            convert("FUNCTION F\n  : INT\nEND_FUNCTION\n", kind="fn")
+
+    def test_a_colon_in_a_later_line_does_not_count(self) -> None:
+        with pytest.raises(Codesys4ConversionError):
+            convert("FUNCTION F\nVAR\n a : INT;\nEND_VAR\nEND_FUNCTION\n", kind="fn")
+
+
+# ---------------------------------------------------------------------------- aliases
+
+
+class TestAliases:
+    def test_alias(self) -> None:
+        text = "TYPE oscat_delay_buf :\n\tARRAY [0..31]   OF REAL;\nEND_TYPE\n"
+        obj = convert(
+            text, name="oscat_delay_buf", kind="alias", declarations=(("TYPE", "oscat_delay_buf"),)
+        )
+        assert obj.declaration == "TYPE oscat_delay_buf :\n\tARRAY [0..31]   OF REAL;\nEND_TYPE"
+        assert obj.base_type == "ARRAY [0..31]   OF REAL"
+        assert obj.implementation == ""
+        assert obj.accessors == ()
+        assert obj.return_type is None
+
+    @pytest.mark.parametrize(
+        ("text", "base"),
+        [
+            ("TYPE T : INT;\nEND_TYPE", "INT"),
+            ("TYPE T : INT ;\nEND_TYPE", "INT"),
+            ("TYPE T:INT;\nEND_TYPE", "INT"),
+            ("type t : string[20];\nend_type", "string[20]"),
+            ("TYPE T :\n   REAL\n;\nEND_TYPE", "REAL"),
+        ],
+    )
+    def test_base_type_forms(self, text: str, base: str) -> None:
+        assert convert(text, kind="alias", name="T").base_type == base
+
+    def test_text_before_the_header_and_after_end_type_is_dropped(self) -> None:
+        text = "(* c *)\nTYPE T : INT;\nEND_TYPE\nsomething else\n"
+        obj = convert(text, kind="alias", name="T")
+        assert obj.declaration == "TYPE T : INT;\nEND_TYPE"
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "TYPE T : INT;\n",  # no END_TYPE
+            "TYPE T INT;\nEND_TYPE\n",  # no colon
+            "TYPE T : INT\nEND_TYPE\n",  # no semicolon
+            "TYPE T :\nEND_TYPE\n",
+        ],
+    )
+    def test_malformed_alias(self, text: str) -> None:
+        with pytest.raises(Codesys4ConversionError):
+            convert(text, kind="alias", name="T")
+
+    def test_alias_with_a_declaration_of_another_kind(self) -> None:
+        with pytest.raises(Codesys4ConversionError):
+            convert(
+                "TYPE T : INT;\nEND_TYPE\n",
+                kind="alias",
+                name="T",
+                declarations=(("PROGRAM", "T"),),
+            )
+
+    def test_the_r3_alias_file(self) -> None:
+        proj = FIXTURES / "R3_ft_avg"
+        layout = discover_codesys4_project(proj)
+        (sf,) = [f for f in layout.source_files if f.object_kind == "alias"]
+        obj = convert_source_file(sf, sf.path.read_text(encoding="utf-8"))
+        assert obj.base_type == "ARRAY [0..31]   OF REAL"
+        assert obj.implementation == ""
+        assert obj.progress_name == "oscat_delay_buf"
+
+
+# ---------------------------------------------------------------------------- properties
+
+
+class TestProperties:
+    def test_property_get_only(self) -> None:
+        text = "PROPERTY_GET IsOpen : BOOL\nIsOpen := Position > 0;\nEND_PROPERTY\n"
+        obj = convert(text, name="IsOpen", kind="prop", parent="FB_Valve")
+        assert obj.accessors == (
+            Codesys4AccessorSource("GET", "PROPERTY IsOpen : BOOL", "IsOpen := Position > 0;"),
+        )
+        assert obj.declaration == "PROPERTY IsOpen : BOOL"
+        assert obj.implementation == ""
+        assert obj.progress_name == "FB_Valve.IsOpen"
+
+    def test_get_and_set_in_one_file(self) -> None:
+        text = (
+            "PROPERTY_GET Level : INT\nLevel := stored;\nEND_PROPERTY\n"
+            "PROPERTY_SET Level : INT\nstored := Level;\nEND_PROPERTY\n"
+        )
+        obj = convert(text, name="Level", kind="prop", parent="FB")
+        assert [a.name for a in obj.accessors] == ["GET", "SET"]
+        assert obj.accessors[0] == Codesys4AccessorSource(
+            "GET", "PROPERTY Level : INT", "Level := stored;"
+        )
+        assert obj.accessors[1] == Codesys4AccessorSource(
+            "SET", "PROPERTY Level : INT", "stored := Level;"
+        )
+        assert obj.declaration == "PROPERTY Level : INT"
+        assert obj.implementation == ""
+
+    def test_accessors_keep_the_file_order(self) -> None:
+        text = (
+            "PROPERTY_SET Level : INT\nstored := Level;\nEND_PROPERTY\n"
+            "PROPERTY_GET Level : INT\nLevel := stored;\nEND_PROPERTY\n"
+        )
+        obj = convert(text, name="Level", kind="prop", parent="FB")
+        assert [a.name for a in obj.accessors] == ["SET", "GET"]
+        assert obj.declaration == obj.accessors[0].declaration
+
+    def test_every_accessor_declaration_uses_the_type_of_the_first_header(self) -> None:
+        text = (
+            "PROPERTY_GET Level : INT\nLevel := stored;\nEND_PROPERTY\n"
+            "PROPERTY_SET Level : DINT\nstored := Level;\nEND_PROPERTY\n"
+        )
+        obj = convert(text, name="Level", kind="prop", parent="FB")
+        assert [a.declaration for a in obj.accessors] == [
+            "PROPERTY Level : INT",
+            "PROPERTY Level : INT",
+        ]
+
+    def test_the_accessor_body_is_everything_up_to_end_property(self) -> None:
+        text = (
+            "PROPERTY_GET P : INT\nVAR\n  t : INT;\nEND_VAR\n\nt := 1;\nP := t;\n\nEND_PROPERTY\n"
+        )
+        obj = convert(text, name="P", kind="prop", parent="FB")
+        assert obj.accessors[0].implementation == "VAR\n  t : INT;\nEND_VAR\n\nt := 1;\nP := t;"
+
+    def test_get_set_blocks_under_a_property_header(self) -> None:
+        text = "PROPERTY P : INT\nGET\n  P := 1;\nSET\n  x := P;\nEND_PROPERTY\n"
+        obj = convert(text, name="P", kind="prop", parent="FB")
+        assert [a.name for a in obj.accessors] == ["GET", "SET"]
+        assert [a.declaration for a in obj.accessors] == ["GET", "SET"]
+        assert "P := 1;" in obj.accessors[0].implementation
+        assert "x := P;" in obj.accessors[1].implementation
+        assert "x := P;" not in obj.accessors[0].implementation
+        assert "P := 1;" not in obj.accessors[1].implementation
+
+    def test_a_property_header_with_text_before_the_first_block(self) -> None:
+        text = "PROPERTY P : INT\n(* note *)\n\nGET\n  P := 1;\nEND_PROPERTY\n"
+        obj = convert(text, name="P", kind="prop", parent="FB")
+        assert [a.name for a in obj.accessors] == ["GET"]
+        assert "P := 1;" in obj.accessors[0].implementation
+
+    def test_a_property_without_any_accessor_is_an_error(self) -> None:
+        with pytest.raises(Codesys4ConversionError):
+            convert("PROPERTY P : INT\nEND_PROPERTY\n", name="P", kind="prop", parent="FB")
+
+    def test_property_get_without_the_closing_end_property(self) -> None:
+        text = "PROPERTY_GET P : INT\nP := 1;\n"
+        obj = convert(text, name="P", kind="prop", parent="FB")
+        assert len(obj.accessors) == 1
+        assert obj.accessors[0].name == "GET"
+        assert "P := 1;" in obj.accessors[0].implementation
+
+    def test_property_get_header_without_a_type_gives_one_accessor_with_the_header(self) -> None:
+        obj = convert("PROPERTY_GET P\nP := 1;\nEND_PROPERTY\n", name="P", kind="prop", parent="FB")
+        assert len(obj.accessors) == 1
+        assert obj.accessors[0].name == "GET"
+        assert obj.accessors[0].declaration == "PROPERTY_GET P"
+        assert obj.accessors[0].implementation == "P := 1;"
+
+    def test_property_set_alone(self) -> None:
+        text = "PROPERTY_SET P : INT\nx := P;\nEND_PROPERTY\n"
+        obj = convert(text, name="P", kind="prop", parent="FB")
+        assert [a.name for a in obj.accessors] == ["SET"]
+        assert obj.accessors[0].implementation == "x := P;"
+        assert obj.accessors[0].declaration == "PROPERTY P : INT"
+
+
+# ---------------------------------------------------------------------------- fixtures
+
+
+class TestR6Fixtures:
+    def test_fb_valve(self) -> None:
+        obj = convert_source_file(_sf("FB_Valve.fb.st"), read_r6("FB_Valve.fb.st"))
+        assert obj.declaration == (
+            "FUNCTION_BLOCK FB_Valve\n"
+            "VAR_INPUT\n    Cmd : INT;\n    Enable : BOOL;\n    Ramp : TIME;\nEND_VAR\n"
+            "VAR_OUTPUT\n    Position : INT;\n    Clipped : INT;\n    Alarm : BOOL;\n    Settle : TIME;\nEND_VAR"  # noqa: E501
+        )
+        assert obj.implementation == (
+            "Position := Fn_Clamp(Cmd, 0, 100);\n"
+            "IF NOT Enable THEN\n    Position := 0;\nEND_IF;\n"
+            "Clipped := Cmd - Position;\n"
+            "Alarm := Enable AND (Cmd > 100);\n"
+            "Settle := Ramp + T#50MS;"
+        )
+        assert obj.progress_name == "FB_Valve"
+
+    def test_fn_clamp(self) -> None:
+        obj = convert_source_file(_sf("Fn_Clamp.fn.st"), read_r6("Fn_Clamp.fn.st"))
+        assert obj.return_type == "INT"
+        assert obj.declaration == (
+            "FUNCTION Fn_Clamp : INT\nVAR_INPUT\n    X : INT;\n    Lo : INT;\n    Hi : INT;\nEND_VAR"  # noqa: E501
+        )
+        assert obj.implementation == (
+            "IF (X < Lo) OR (Hi < Lo) THEN\n    Fn_Clamp := Lo;\n"
+            "ELSIF X > Hi THEN\n    Fn_Clamp := Hi;\n"
+            "ELSE\n    Fn_Clamp := X;\nEND_IF;"
+        )
+
+    def test_method_open(self) -> None:
+        obj = convert_source_file(
+            _sf("FB_Valve.fb.st^/Open.meth.st"), read_r6("FB_Valve.fb.st^", "Open.meth.st")
+        )
+        assert obj.declaration == "METHOD Open : BOOL\nVAR_INPUT\n    Pct : INT;\nEND_VAR"
+        assert obj.implementation == (
+            "Open := (Pct >= 0) AND (Pct <= 100);\nIF Open THEN\n    Cmd := Pct;\n    Enable := TRUE;\nEND_IF;"  # noqa: E501
+        )
+        assert obj.progress_name == "FB_Valve.Open"
+
+    def test_property_is_open(self) -> None:
+        obj = convert_source_file(
+            _sf("FB_Valve.fb.st^/IsOpen.prop.st"), read_r6("FB_Valve.fb.st^", "IsOpen.prop.st")
+        )
+        assert obj.accessors == (
+            Codesys4AccessorSource("GET", "PROPERTY IsOpen : BOOL", "IsOpen := Position > 0;"),
+        )
+        assert obj.progress_name == "FB_Valve.IsOpen"
+
+    def test_plc_prg(self) -> None:
+        obj = convert_source_file(_sf("PLC_PRG.prg.st"), read_r6("PLC_PRG.prg.st"))
+        assert obj.declaration == (
+            "PROGRAM PLC_PRG\nVAR\n    suiteValve : TS_Valve;\n    suitePump : TS_Pump;\nEND_VAR"
+        )
+        assert obj.implementation == "coUnit.RUN();"
+
+    def test_raw_crlf_bytes_of_a_fixture(self) -> None:
+        raw = (R6_APP / "Fn_Clamp.fn.st").read_bytes().decode("utf-8-sig")
+        obj = convert_source_file(_sf("Fn_Clamp.fn.st"), raw)
+        assert obj.return_type == "INT"
+        assert obj.implementation.replace("\r\n", "\n").startswith("IF (X < Lo) OR (Hi < Lo) THEN")
+
+
+def _sf(relative: str) -> Codesys4SourceFile:
+    layout = discover_codesys4_project(FIXTURES / "R6_handmade")
+    matches = [
+        f
+        for f in layout.source_files
+        if f.relative_path.as_posix().endswith(f"{R6_APP.name}/{relative}")
+    ]
+    assert len(matches) == 1
+    return matches[0]
+
+
+@pytest.mark.parametrize(
+    "fixture",
+    ["R1_g4ltl_ex4", "R2_gen_bit", "R3_ft_avg", "R4_gen_sin", "R5_dec_to_hex", "R6_handmade"],
+)
+def test_every_source_file_of_the_reference_projects_converts(fixture: str) -> None:
+    layout = discover_codesys4_project(FIXTURES / fixture)
+    assert layout.source_files
+    for sf in layout.source_files:
+        obj = convert_source_file(sf, sf.path.read_text(encoding="utf-8-sig"))
+        assert obj.source is sf
+        assert obj.declaration
+        kind = sf.object_kind
+        if kind == "alias":
+            assert obj.base_type
+        if kind == "fn":
+            assert obj.return_type
+        if kind != "fn":
+            assert obj.return_type is None
+        if kind == "prop":
+            assert obj.accessors
+        else:
+            assert obj.accessors == ()
+
+
+# ---- properties of the split
+
+idents = st.from_regex(r"[A-Za-z][A-Za-z0-9_]{0,8}", fullmatch=True).filter(
+    lambda s: not s.upper().startswith(("END", "VAR", "IF", "THEN"))
+)
+var_kinds = st.sampled_from(["VAR", "VAR_INPUT", "VAR_OUTPUT", "VAR_TEMP"])
+statements = st.lists(st.from_regex(r"x_[a-z0-9_]{0,6} := [0-9]{1,3};", fullmatch=True), max_size=5)
+
+
+@settings(deadline=None, max_examples=60)
+@given(
+    kind=st.sampled_from(
+        [
+            ("PROGRAM", "END_PROGRAM"),
+            ("FUNCTION_BLOCK", "END_FUNCTION_BLOCK"),
+            ("METHOD", "END_METHOD"),
+        ]
+    ),
+    name=idents,
+    sections=st.lists(
+        st.tuples(var_kinds, st.lists(idents, min_size=1, max_size=3, unique=True)), max_size=3
+    ),
+    body=statements,
+    trailing=st.sampled_from(["", "\n", "\n\n(* tail *)\n"]),
+)
+def test_split_reassembles_the_input(
+    kind: tuple[str, str],
+    name: str,
+    sections: list[tuple[str, list[str]]],
+    body: list[str],
+    trailing: str,
+) -> None:
+    header, end = kind
+    decl_lines = [f"{header} {name}"]
+    for opener, variables in sections:
+        decl_lines.append(opener)
+        decl_lines.extend(f"    {v} : INT;" for v in variables)
+        decl_lines.append("END_VAR")
+    text = "\n".join([*decl_lines, "", *body, end]) + trailing
+    obj = convert(text, name=name, kind="prg")
+    assert obj.declaration == "\n".join(decl_lines)
+    assert obj.implementation == "\n".join(body)
+    assert obj.return_type is None
+    assert obj.base_type is None
+    assert obj.accessors == ()
+
+
+@settings(deadline=None, max_examples=40)
+@given(
+    name=idents,
+    ret=st.sampled_from(["INT", "BOOL", "REAL", "STRING", "ARRAY[0..2] OF INT"]),
+    body=statements,
+)
+def test_function_return_type_round_trip(name: str, ret: str, body: list[str]) -> None:
+    text = "\n".join(
+        [f"FUNCTION {name} : {ret}", "VAR_INPUT", "    a : INT;", "END_VAR", *body, "END_FUNCTION"]
+    )
+    obj = convert(text, name=name, kind="fn")
+    assert obj.return_type == ret
+    assert obj.declaration == f"FUNCTION {name} : {ret}\nVAR_INPUT\n    a : INT;\nEND_VAR"
+    assert obj.implementation == "\n".join(body)
