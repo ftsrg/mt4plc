@@ -188,3 +188,165 @@ nox > Session tests was successful in 52 seconds.
 
 (The `platforms` package is not in the 95 % list; `renderer.py` is fully covered by its tests, and
 the copied `counit.py` will be covered by the clean-room tests.)
+
+## Triage
+
+Mutation gate and triage by the triager (Claude Opus 5.5). First `nox -s gates` run on 16dc2b3
+(mutmut capped at 2 workers, `MT4PLC_MUTATE_JOBS=2`; the WSL clone took 3056e7b, which adds only
+contract text): tests (1115 passed, 1 skipped, 1 xfailed), coverage, import contracts and ANTLR sync
+passed. Mutation: config, model, analysis, mutation, app and report at 100 %; **plans 97.02 %**
+(killed 483, timeout 5, survived 15) and **platforms 98.54 %** (killed 1397, timeout 19, survived 21).
+The gate (85 %) passed, but every one of the 36 survivors was triaged:
+
+| Where | Survivors | Outcome |
+|---|---|---|
+| `plans/values.py`, `plans/plan.py` | 15 | 9 killed by new tests, 6 removed by simplifying the code |
+| `platforms/codesys/renderer.py` | 1 | killed by a stricter test |
+| `platforms/codesys/counit.py` (copied) | 20 | 8 need clean-room tests (contract clauses added); 12 equivalent: exclusion or simplification **proposed** to the author, the copied file is not changed |
+
+No pragma, exclusion, threshold or snapshot was added or changed.
+
+### Killed by a new test (non-copied code)
+
+Expected values from the `values.py` docstring rules (wrappers, top-level commas, `$'` escapes,
+`n(x)` repetition), the `PlanRow` rule "`fb.var`, both parts non-empty" (phase 3 interfaces above),
+`_fresh_case`'s docstring, or by hand.
+
+| Mutants | Test |
+|---|---|
+| `_unwrap`: `len(text) >= 2` -> `> 2`, `>= 3` | `normalize_value('""') == ""`, and `PlanRow(..., '""')` fails with `FB_A.x: the value is empty` |
+| `_unwrap`: `startswith("'[") and endswith("]'")` -> `... or endswith(...)` | `1]'` and `'[1` are kept as written (half a wrapper is no wrapper) |
+| `_split`: `index += 1` after `$` -> `+= 2` | `array_elements("['$'', 1]") == ["'$''", "1"]`, also `['$$', 1]` |
+| `_split`: `"'\""`, `"[("`, `"])"` -> `"XX...XX"` (3) | `array_elements("[X, Y]") == ["X", "Y"]` and `normalize_value("[X, Y]") == "[X,Y]"` |
+| `_split`: `depth += 1` -> `depth = 1` | `array_elements("[[[1], 2], 3]") == ["[[1],2]", "3"]` (two levels deep) |
+| `_elements`: `count * len(body)` -> `count / len(body)` | `normalize_value("[5(), 1]") == "[1]"`, `array_elements("[3()]") == []` (a repetition of nothing; the mutant divides by zero) |
+| `PlanRow.__post_init__`: `partition(".")` -> `rpartition` | `.x`, `.x.y`, `FB_A.`, `FB_A`, `""` are refused (`.x.y` has an empty FB part before the first dot; `rpartition` would accept it) |
+| `_fresh_case`: `rstrip("0123456789")` -> `rstrip("XX0123456789XX")` | merging two different `caseX` cases gives `caseX`, `caseX0` (1b496f4: the test was meant for 644f35a but its insertion did not apply; the second gate run showed it) |
+| `renderer.render`: the `TypeError` message -> `"XX...XX"` | the existing test's `match=` is anchored (`^...$`); it was a substring search |
+
+### Removed by simplifying the code (equivalent mutants whose logic was redundant)
+
+Both in `plans/values.py` (new code, not copied). No behaviour change.
+
+- `_split`: `quote = ""` -> `None` (twice) and `start = 0` -> `None` were equivalent (`quote` was only
+  tested for truthiness; `text[None:i]` is `text[0:i]`). `_split` now records the cutting commas in
+  `cuts = [-1]` and slices `text[start + 1 : end]` over `itertools.pairwise([*cuts, len(text)])`;
+  the quote state is `str | None`, tested with `is not None`, so the swapped empty value now changes
+  the result.
+- `_elements`: the size check before the extend was `count * len(body) + len(found) > MAX`, which is
+  exactly the condition of the check after the extend (`len(found) > MAX`, same message), so
+  `+ len(found)` -> `- len(found)` (and `*` -> `/` for non-empty bodies) only changed how much memory
+  was allocated before the same error. The early check is now `count * len(body) > MAX`: it still
+  refuses a huge repetition before allocating (at most `MAX` new elements are built before the check
+  that counts the total), and raises in exactly the same cases.
+
+### Copied code (`counit.py`): contract clauses that need clean-room tests
+
+The copied module's own tests come from the clean-room tester (§6.0). For the 8 killable survivors
+`docs/contracts/counit.md` now states the behaviour the mutant changes (clauses E12–E16, checked
+against the code):
+
+| Mutant(s) | Contract clause | Distinguishing input (from the clause) |
+|---|---|---|
+| `format_iec_literal` 8, 9: `"STRING"` in the string-type list -> `"XXSTRINGXX"` / `"string"` | E12 | `format_iec_literal("' 5 '", "STRING") == "' 5 '"` |
+| `format_iec_literal` 14, 19: `startswith(q) and endswith(q)` -> `or` in "wrapped" (rule 1) | E13 | `"12`, `'12`, `12"` with no type stay as they are |
+| `format_iec_literal` 49: `inner.lstrip("-")` -> `lstrip("XX-XX")` | E14 | `'X12'` with no type stays `'X12'` |
+| `format_iec_literal` 84, 89: `and` -> `or` in rule 4's "wrapped" | E15 | `'abc` -> `''abc'`, `"abc` -> `'"abc'` for `STRING` |
+| `_state_order` 17: names without digits sort as `0` -> `1` | E16 | states `init`, `state0` keep that order; `state1`, `init` become `init`, `state1` |
+
+The clean-room tester's 11 gaps are answered in the same file (E1–E11, 3056e7b). Some of those
+answers are campaign quirks; see "Quirks for checkpoint 3" below.
+
+### Copied code (`counit.py`): equivalent mutants, proposed to the author (not applied)
+
+§9.0 does not allow pragmas or simplifications in copied code, and the triage rules say "propose it
+in the report instead". These 12 stay as survivors (the gate passes with them: platforms 98.5 %).
+For each, the author can choose an exclusion (pragma + row in `docs/mutation-exclusions.md`) or the
+simplification, as an approved change to the copy.
+
+| # | Mutant(s) | Why no input can tell it apart | Proposal |
+|---|---|---|---|
+| P1 | `sanitize_test_method_name` 5: `encode("utf-8")` -> `"UTF-8"` | codec names are case-insensitive (`codecs.lookup`), as exclusions 3–5 | exclusion (pragma on the line) |
+| P2 | `infer_type` 57, 58, 59: `lstrip("-")` -> `lstrip(None)`, `rstrip("-")`, `lstrip("XX-XX")` | the `if ...isdigit(): return "INT"` is followed by `return "INT"`: both branches return the same value, so the condition is dead | simplification: delete the two lines (dead branch; the contract's last two rows of the `infer_type` table become one, "anything else: `INT`") |
+| P3 | `format_iec_literal` 5: `(target_type or "")` -> `or "XXXX"` | `target_upper` is only compared with `STRING`, `WSTRING`, `TIME` and the prefix `ARRAY`; `""` and `"XXXX"` match none of them | exclusion (any default that matches none is the same) |
+| P4 | `format_iec_literal` 61, 62: the hex class `[0-9a-fA-F]` -> `[0-9a-fa-f]`, and `0x(...)` -> `0X([0-9A-FA-F]+)` | the pattern is compiled with `re.IGNORECASE`, so both spellings match the same texts and the replacement keeps the matched digits (`\1`) | exclusion (or simplification: `r"0x([0-9a-f]+)"` with `IGNORECASE` leaves one equivalent spelling mutant) |
+| P5 | `format_iec_literal` 95: `elif startswith('"') and endswith('"')` -> `or` | the `elif` is reached only when the value is wrapped in `'...'` or `"..."` (the `if` above). A `'...'` value neither starts nor ends with `"`; a `"..."` value does both. `and` and `or` agree on both | simplification: `elif val_str.startswith('"'):` |
+| P6 | `generate_test_method_st` 32, 33 and `suite_fb_st` 7, 8: `"----"` -> `"XX----XX"`, `""` -> `"XXXX"` in the no-suffix list | the suffix is only ever used inside `sanitize_iec_identifier(f"{var}_{test}{suffix}")`. For `----` the suffix `_----` becomes `_` (non-identifier characters to `_`, runs collapsed) and the trailing `_` is stripped; for `""` the suffix `_` is stripped the same way. With or without the suffix the identifier is the same, so only `none` in that list has an effect | simplification: `state_suffix = f"_{state_name}" if state_name != "none" else ""` in both places |
+
+## Quirks for checkpoint 3
+
+Behaviour of the copied `counit.py` that looks like a campaign accident, documented in
+`docs/contracts/counit.md` as **quirk (kept, copy-first)**. None is reached by R1–R5 (their builds and
+recorded suites are unchanged); each would need an approved change to the copy (§9.0) to fix:
+
+1. **E3**: `infer_type("DWORD#16#00000001")` is `INT` (typed literals are not recognized). Only used for
+   outputs without a declared type.
+2. **E4**: input path with a declared `STRING(80)`: no string formatting (`'5'` is assigned as `5`,
+   `"abc"` stays double-quoted, `abc` is not quoted). The output path cuts the type at `(` and formats
+   it as `STRING`.
+3. **E5**: `0x..` is rewritten to `16#..` inside string values and without a word boundary
+   (`'0x10'` -> `'16#10'`, `100x1F` -> `1016#1F`).
+4. **E6**: quotes are removed before hex is rewritten, so `"0x1F"` for a `DWORD` keeps its quotes
+   (`"16#1F"`).
+5. **E9**: an in-out array input without a declared type is declared `INT` in the suite
+   (`a_T1_s1 : INT := [1,2];`).
+6. **E11**: a lone `'` is written as an unterminated string; a lone `"` for `STRING` becomes `''`.
+7. **E15**: rule 4 wraps in `'...'` without escaping inner quotes (`'abc` -> `''abc'`).
+8. **E8** (minor): a variable set twice in one state with different values gives two suite
+   declarations of the same name (duplicates are removed only for identical lines).
+
+## Final gates
+
+`MT4PLC_MUTATE_JOBS=2 WSLENV=MT4PLC_MUTATE_JOBS uv run nox -s gates` on 1b496f4, exit 0 (23 minutes;
+mutmut with 2 workers because phases 4 and 5 were building in parallel).
+
+```
+1134 passed, 1 skipped, 1 xfailed in 47.85s
+XFAIL tests/contract/test_platform_contract.py::test_prepare_requires_a_check[codesys] - phase 4: the codesys runner
+Required test coverage of 90% reached. Total coverage: 99.35%
+import-linter: Contracts: 3 kept, 0 broken.
+
+branch coverage per package (gate 95 %)
+ok    config     100.00 %
+ok    model      100.00 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.90 %
+ok    report     100.00 %
+ok    plcverif   no code
+gate passed
+ANTLR sync check OK (8 files, ANTLR 4.13.2)
+
+mutation score per package (gate 85 %)           (rerun of 4 suspicious mutants once, as designed)
+ok    config     100.00 % (killed 375)
+ok    model      100.00 % (killed 1221)
+ok    analysis   100.00 % (killed 68, timeout 1)
+ok    mutation   100.00 % (killed 135)
+ok    plans      100.00 % (killed 495, timeout 5)
+ok    app        100.00 % (killed 1502)
+ok    report     100.00 % (killed 185)
+ok    plcverif   no mutants
+ok    platforms   98.61 % (killed 1398, survived 20, timeout 19)
+      survivors: all 20 in platforms/codesys/counit.py (copied):
+      sanitize_test_method_name 5; infer_type 57, 58, 59; format_iec_literal 5, 8, 9, 14, 19, 49,
+      61, 62, 84, 89, 95; _state_order 17; generate_test_method_st 32, 33; suite_fb_st 7, 8
+gate passed
+```
+
+- Survivors: 20, all in the copied `counit.py`: 8 wait for the clean-room tester (contract clauses
+  E12–E16), 12 are equivalent and wait for the author's choice (P1–P6 above). Every survivor in
+  non-copied code (16) is gone.
+- Mutation exclusions: 12 rows, unchanged. New pragmas: none. Thresholds: unchanged. Snapshots:
+  none added or changed by the triage.
+- Test count: 1115 -> 1134 passed (19 new tests and cases in `tests/unit/plans/test_values.py`,
+  `test_plan.py`; one `match=` anchored in `test_renderer.py`).
+- `counit.py`: unchanged by the triage (still the copy plus the changes listed under "Copied files").
+- CODESYS runs during the triage: none.
+- Commits of the triage: 3056e7b (contract E1–E11, the clean-room tester's gaps), 644f35a (plans
+  tests and the two `values.py` simplifications, renderer test), 3cda3ce (contract E12–E16), 1b496f4
+  (the `_fresh_case` test), and this report.
+- Review points for checkpoint 3: the quirks list above (E3–E6, E8, E9, E11, E15); proposals P1–P6
+  for the copied module (exclusion or approved simplification); the `_elements` size check now
+  counts only the repetition before allocating (same errors, a bound of `MAX` new elements before the
+  total is checked).
