@@ -4,8 +4,10 @@ Writes and runs CODESYS 3.5 Script Engine jobs (IronPython scripts run by `CODES
 --runscript`): create a 3.5 project from converted CODESYS 4 sources, build it, and download, run
 and collect the CoUnit report on the virtual PLC.
 
-Source: the old tool, `adapters/codesys35_adapter.py` (`ScriptBuilder`, `Codesys35Adapter`,
-script running) and its three templates at the pinned commit. Changes: imports; the PLC login
+Source: the old tool, `adapters/script_builder.py` (`ScriptBuilder`), `adapters/codesys_adapter.py`
+(`Codesys35Adapter`: script running, build validation, campaign run) and the three templates
+`adapters/templates/{materialize_project,validate_build,run_campaign}_script.py.tmpl` at the pinned
+commit. Changes: imports; the PLC login
 comes from the environment of the CODESYS child process (`MT4PLC_CODESYS_USER`,
 `MT4PLC_CODESYS_PASSWORD`), never from the script text; secrets are redacted from errors; only the
 started process tree is killed (approved change: never `taskkill /IM CODESYS.exe`); the build
