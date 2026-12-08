@@ -19,12 +19,16 @@ tested with a fake one; :class:`ToolBackend` is the real one (c4-cli, CODESYS 3.
 
 ``prepare(run)``: copy, add the harness of every suite with its mutants, run the c4-cli gate; the
 mutants it reports are ``compile_error`` and the harness is generated again without them, until it
-compiles. Then materialize and build. ``execute``: restart the virtual PLC, run ``MUT_RUNNER``,
-read the xUnit report.
+compiles. A harness that cannot be generated (``Codesys4MutationError``, e.g. a function block
+helper the target never declares) is a :class:`ToolFailure`. Then materialize and build.
+``execute``: restart the virtual PLC, run ``MUT_RUNNER``, read the xUnit report. A run in which
+a mutant has no complete result in the report fails as a whole (:class:`ToolFailure`, plan:
+a run that cannot complete fails).
 
-Every CODESYS step holds the machine-wide CODESYS lock (:mod:`.lock`). Work folders are short
+Every CODESYS step holds the machine-wide CODESYS lock (:mod:`.lock`); while another process
+holds it, one "waiting for the CODESYS lock" line goes to stderr. Work folders are short
 (``%LOCALAPPDATA%\\mt4plc\\w\\<key>``) because CODESYS 3.5 does not take long paths; the
-logs of a run are copied into the run's ``workdir`` when it ends.
+logs of a run replace the contents of the run's ``workdir`` when it ends.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ import dataclasses
 import hashlib
 import os
 import shutil
+import sys
 import time
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
@@ -44,6 +49,7 @@ from mt4plc.errors import ToolFailure, UsageError
 from mt4plc.model import CheckRecord
 from mt4plc.platforms.base import PreparedRun, RunResult, require_check
 from mt4plc.platforms.codesys.harness import (
+    Codesys4MutationError,
     copy_native_project,
     generate_native_artifacts,
     schedule_runner,
@@ -198,7 +204,9 @@ class CodesysRunner:
     ) -> None:
         self._backend_for = backend or _tool_backend
         self._environ = environ
-        self._lock = lock or (lambda label: codesys_lock(label, wait_s=LOCK_WAIT_S))
+        self._lock = lock or (
+            lambda label: codesys_lock(label, wait_s=LOCK_WAIT_S, on_wait=tell_waiting)
+        )
         self._clock = clock
         self._originals: dict[str, _Original] = {}
 
@@ -358,11 +366,16 @@ class CodesysRunner:
         skip = set(excluded)
         for suite in run.suites:
             own, helpers = _suite_mutants(run, suite.tests.test_fb, suite.target, skip)
-            generated.append(
-                generate_native_artifacts(
-                    layout, root, suite.target.fb, suite.tests.test_fb, own, helpers
+            try:
+                generated.append(
+                    generate_native_artifacts(
+                        layout, root, suite.target.fb, suite.tests.test_fb, own, helpers
+                    )
                 )
-            )
+            except Codesys4MutationError as error:
+                raise ToolFailure(
+                    f"the mutation harness for {suite.target.fb} cannot be generated: {error}"
+                ) from None
             targets.append(RunTarget(suite.tests.test_fb, generated[-1].mutant_ids))
         write_runner(root, generated)
         schedule_runner(root)
@@ -386,6 +399,16 @@ class CodesysRunner:
             evaluation = evaluate(state.folder / RESULT, state.targets)
         finally:
             _keep_logs(state.folder, run.workdir)
+        if evaluation.missing:
+            shown = ", ".join(evaluation.missing[:10])
+            more = (
+                f" and {len(evaluation.missing) - 10} more" if len(evaluation.missing) > 10 else ""
+            )
+            raise ToolFailure(
+                f"the test report has no complete result for {len(evaluation.missing)} "
+                f"mutant(s) ({shown}{more}); the run cannot be completed; see "
+                f"{run.workdir / RESULT}"
+            )
         return RunResult(evaluation.baseline, evaluation.results, timings)
 
 
@@ -406,9 +429,19 @@ def _runtime_fault(folder: Path) -> None:
             raise ToolFailure(f"the PLC stopped on a runtime fault ({detail}); see {messages}")
 
 
+def tell_waiting(message: str) -> None:
+    """Say once on stderr that mt4plc waits for the CODESYS lock (``message`` names the holder)."""
+    print(f"mt4plc: {message}", file=sys.stderr, flush=True)
+
+
 def _keep_logs(folder: Path, workdir: Path) -> None:
-    """Copy the logs and the xUnit report of a run into its ``workdir``."""
-    workdir.mkdir(parents=True, exist_ok=True)
+    """Copy the logs and the xUnit report of a run into its ``workdir``, replacing what it held.
+
+    An earlier attempt of the same run may have left logs there; they would mix with these.
+    """
+    if workdir.exists():
+        shutil.rmtree(workdir)
+    workdir.mkdir(parents=True)
     for path in sorted(folder.iterdir()):
         if path.is_file() and path.suffix in {".log", ".xml", ".txt"}:
             shutil.copy2(path, workdir / path.name)

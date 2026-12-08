@@ -8,6 +8,7 @@ The harness files themselves are generated for real, from the R6 sources.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import itertools
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -24,6 +25,7 @@ from mt4plc.platforms.codesys.runner import (
     RESULT,
     CodesysRunner,
     Compiled,
+    tell_waiting,
     work_root,
 )
 
@@ -489,3 +491,68 @@ def test_rendered_tests_are_written_into_the_harness_copy(
 
 def test_work_root_without_localappdata_is_under_home() -> None:
     assert work_root({}) == Path.home() / ".local" / "state" / "mt4plc" / "w"
+
+
+# ---------------------------------------------------------------------- review fixes (phase 4)
+def _all_suites_report(*, without: str = "") -> str:
+    """A report with every suite of the R6 plan, all passing (``without`` one mutant's suite)."""
+    cases = [
+        _case("fbTestSuiteReal_T1", "Test_Open"),
+        _case("fbTestSuiteReal_T2", "Test_Run"),
+        _case("fbTestSuiteMutant_m_0000000a_T1", "Test_Open"),
+        _case("fbTestSuiteMutant_m_0000000b_T1", "Test_Open"),
+        _case("fbTestSuiteMutant_m_0000000b_T2", "Test_Run"),
+        _case("fbTestSuiteMutant_m_0000000c_T1", "Test_Open"),
+    ]
+    return _report(*(case for case in cases if not without or without not in case))
+
+
+def test_execute_fails_the_run_when_a_mutant_has_no_result(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    # Review L1: m_0000000c (evaluated by TS_Valve, target 1) has no suite in the report.
+    runner = _runner(FakeBackend(_all_suites_report(without="m_0000000c")), tmp_path)
+    run = _plan(r6, project, tmp_path, runner)
+    prepared = runner.prepare(run)
+    with pytest.raises(ToolFailure, match=r"no complete result for 1 mutant\(s\) \(m_0000000c\)"):
+        runner.execute(prepared)
+    assert (run.workdir / RESULT).is_file()  # the logs are kept for the failed run
+
+
+def test_execute_replaces_the_logs_of_an_earlier_attempt(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    # Review L5: a gate log of an earlier, failed attempt of the same run must not stay.
+    runner = _runner(FakeBackend(_all_suites_report()), tmp_path)
+    run = _plan(r6, project, tmp_path, runner)
+    run.workdir.mkdir(parents=True)
+    (run.workdir / "c4cli_gate_3.log").write_text("old attempt\n", encoding="utf-8")
+    runner.execute(runner.prepare(run))
+    kept = {p.name for p in run.workdir.iterdir()}
+    assert "c4cli_gate_3.log" not in kept
+    assert {RESULT, MESSAGES} <= kept
+
+
+def test_prepare_fails_when_a_function_block_helper_is_not_declared_in_the_target(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    # Review M2: FB_Valve declares no FB_Pump instance, so FB_Pump's mutants could never be
+    # evaluated by TS_Valve; the run stops instead of reporting them live. The mutant is R6's
+    # FB_Pump line 16 `Valve.IsOpen AND (...)`, AND at column 25 (counted by hand).
+    m_pump = Mutant("m_0000000d", SourceRef("FB_Pump", "FB_Pump.fb.st"), 16, 25, "LCR", "AND", "OR")
+    runner = _runner(FakeBackend(), tmp_path)
+    valve = dataclasses.replace(r6.targets[0], mutate_helpers=("FB_Pump",))
+    check = runner.check(valve, TestRef("TS_Valve"), project, baseline=False)
+    run = RunPlan(
+        project, tmp_path / "state" / "work" / "r0002", check,
+        (Suite(valve, TestRef("TS_Valve")),), (m_pump,), {m_pump.id: ("TS_Valve",)},
+    )  # fmt: skip
+    with pytest.raises(ToolFailure, match=r"harness for FB_Valve cannot be generated: .*FB_Pump"):
+        runner.prepare(run)
+
+
+def test_waiting_for_the_lock_is_told_on_stderr(capsys: pytest.CaptureFixture[str]) -> None:
+    # Review L7: the default lock tells once who holds it.
+    tell_waiting("waiting for the CODESYS lock (held by pid 42: check R6)")
+    err = capsys.readouterr().err
+    assert err == "mt4plc: waiting for the CODESYS lock (held by pid 42: check R6)\n"
