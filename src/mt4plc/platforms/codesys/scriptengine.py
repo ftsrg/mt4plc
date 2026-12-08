@@ -25,7 +25,10 @@ Changes beyond imports and names (listed in the phase 4 report):
 * ``print`` goes to ``on_log``; the gateway and device have no defaults (``[codesys]`` config);
 * ``build_validate_build_script`` takes ``inventory_path`` (the check record's inventory);
 * ``run_campaign_in_project`` returns the outcomes without the baseline check
-  (``check_baseline=False``): the runner checks the baseline per target (plan §3.3a).
+  (``check_baseline=False``): the runner checks the baseline per target (plan §3.3a);
+* fix (phase 4 clean-room finding): the placeholders of a template are substituted in one pass,
+  so a value containing a placeholder name (for example ``__OBJECTS__`` in a POU comment) is
+  not substituted again (the old code replaced them one after another, which broke the script).
 """
 
 import json
@@ -73,9 +76,11 @@ class ScriptBuilder:
     def _render_template(self, template_name: str, replacements: dict[str, str]) -> str:
         """Render a template by replacing placeholder markers with concrete values."""
         script = self._load_template(template_name)
-        for key, value in replacements.items():
-            script = script.replace(key, value)
-        return script
+        # One pass: a value that contains a placeholder name is not substituted again.
+        markers = re.compile(
+            "|".join(re.escape(key) for key in sorted(replacements, key=len, reverse=True))
+        )
+        return markers.sub(lambda match: replacements[match.group(0)], script)
 
     def build_run_campaign_script(
         self,
