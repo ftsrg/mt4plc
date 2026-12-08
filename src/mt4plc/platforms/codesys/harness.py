@@ -36,7 +36,11 @@ Changes (listed in the phase 4 report):
 * fix (phase 4 review, M1): the helper redirection (FUNCTION calls, FB declarations) is applied
   to the target's METHOD/PROPERTY files in the copy as well, not only to its main text; a helper
   reached only through a METHOD stayed the original, and its mutants were wrongly live.
-  ``_replace_pou_calls`` became ``_redirect_helper``.
+  ``_replace_pou_calls`` became ``_redirect_helper``;
+* fix (phase 4 review, M2): FB helper declarations with an initial value (``h : H := (...);``)
+  and arrays (``ARRAY [..] OF H;``) are redirected too, and a FUNCTION_BLOCK helper with no
+  declaration redirected in the target or its children is a :class:`Codesys4MutationError`
+  (before, its mutants were silently live).
 """
 
 from __future__ import annotations
@@ -242,13 +246,23 @@ def generate_native_artifacts(
                     / child.path.name
                 ).write_text(text, encoding="utf-8", newline="\n")
 
-            target_variant, _ = _redirect_helper(
+            target_variant, redirected = _redirect_helper(
                 original, auxiliary_name, auxiliary_mutant_name, is_function
             )
-            variant_children = [
-                (child, _redirect_helper(text, auxiliary_name, auxiliary_mutant_name, is_function)[0])
-                for child, text in children
-            ]
+            variant_children = []
+            for child, text in children:
+                child_text, count = _redirect_helper(
+                    text, auxiliary_name, auxiliary_mutant_name, is_function
+                )
+                variant_children.append((child, child_text))
+                redirected += count
+            if not is_function and redirected == 0:
+                raise Codesys4MutationError(
+                    f"The function block helper {auxiliary_name} is not declared in "
+                    f"{target_name} or its METHODs/PROPERTYs in a form the harness can "
+                    f"redirect (name : {auxiliary_name};, name : {auxiliary_name} := ...; or "
+                    f"ARRAY [...] OF {auxiliary_name};), so its mutants cannot be evaluated"
+                )
             target_variant_name = f"{target_name}_Mut_{safe}"
             _write_pou_copy(
                 mutants_directory,
@@ -725,13 +739,16 @@ def _redirect_helper(
     """``source`` using ``replacement`` for ``helper``, and how many places were changed.
 
     A FUNCTION helper: its unqualified calls ``helper(`` (member calls are left alone). A
-    FUNCTION_BLOCK helper: its instance declarations ``name : helper;`` (any spacing,
-    case-insensitive; also in METHOD-local VAR sections).
+    FUNCTION_BLOCK helper: its instance declarations ``name : helper;``, ``name : helper :=
+    (...);`` and ``ARRAY [...] OF helper;`` (any spacing, case-insensitive; also in METHOD-local
+    VAR sections). Pointers and references to ``helper`` are left alone: they hold no instance.
     """
     if is_function:
         pattern = re.compile(rf"(?<![\w.]){re.escape(helper)}(?=\s*\()", flags=re.IGNORECASE)
         return pattern.subn(replacement, source)
-    declaration = re.compile(rf"(:\s*){re.escape(helper)}(?=\s*;)", flags=re.IGNORECASE)
+    declaration = re.compile(
+        rf"(:\s*|\bOF\s+){re.escape(helper)}(?=\s*(?:;|:=))", flags=re.IGNORECASE
+    )
     return declaration.subn(lambda match: match.group(1) + replacement, source)
 
 

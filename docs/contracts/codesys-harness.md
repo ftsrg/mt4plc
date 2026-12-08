@@ -11,7 +11,11 @@ Source: the old tool, `adapters/codesys4_mutation.py` (harness part) and `core/m
 helper copies named `<helper>_HMut_<id>`. Fixes after the clean-room review (phase 4 report):
 generated files are written with LF line endings (were CRLF on Windows); an FB helper's
 declaration `h : H;` is replaced whatever the spacing around the colon (the copied pattern needed
-a word character right before `:`, so such helpers' mutants were never evaluated).
+a word character right before `:`, so such helpers' mutants were never evaluated). Fixes after
+the phase 4 code review: a helper is redirected in `T`'s METHOD/PROPERTY files too (M1; before,
+only in `T`'s main text); FB helper declarations with an initial value or as an array element are
+redirected, and an FB helper with no redirectable declaration is an error (M2; before, its mutants
+were silently live).
 
 ## Interface
 
@@ -95,14 +99,25 @@ written as they are (they keep the user's own terminators); the other generated 
 - **Helper mutants** (`auxiliary_mutants`): per `(H, mutants)` and mutant `m`: a renamed copy
   `Mutants/H_HMut_<id>.fn.st` (FUNCTION; the function's result variable renamed too) or
   `.fb.st` (FB, with its METHOD/PROPERTY files copied into `H_HMut_<id>.fb.st^/`, the mutated one
-  mutated), and a copy `Mutants/T_Mut_<id>` of `T` (as above, unmutated) whose calls `H(` (FUNCTION;
-  not member calls `x.H(`) or declarations `: H;` (FB; any spacing around `:` and before `;`,
-  case-insensitive, e.g. `h : H;`, `h:H;`, `buff :	delay;`) use `H_HMut_<id>`. A FUNCTION/FB
+  mutated), and a copy `Mutants/T_Mut_<id>` of `T` (as above, unmutated) in which `H` is replaced
+  by `H_HMut_<id>`, in `T`'s own text **and in each of `T`'s METHOD/PROPERTY files copied into
+  `T_Mut_<id>.fb.st^/`** (fix M1):
+  - FUNCTION `H`: its calls `H(` (any spacing before `(`; not member calls `x.H(`);
+  - FUNCTION_BLOCK `H`: its instance declarations `name : H;`, `name : H := <init>;` and
+    `name : ARRAY [..] OF H;` / `name : ARRAY [..] OF H := <init>;` (fix M2; any spacing around
+    `:` / `OF` and before `;` / `:=`, case-insensitive, e.g. `h : H;`, `h:H;`, `buff :	delay;`;
+    also in a METHOD's local VAR section). `POINTER TO H` and `REFERENCE TO H` are not changed
+    (they hold no instance of their own).
+
+  If a FUNCTION_BLOCK helper `H` has **no** declaration replaced in `T` and its METHOD/PROPERTY
+  files together (for example only a pointer or reference to it, or no use at all), its mutants
+  could never be evaluated by that copy: `Codesys4MutationError("The function block helper H is
+  not declared in T or its METHODs/PROPERTYs in a form the harness can redirect (...), so its
+  mutants cannot be evaluated")` (fix M2; the codesys runner turns it into a `ToolFailure`). A
+  FUNCTION helper that `T` never calls gives no error (the copy is unchanged). A FUNCTION/FB
   declaration that cannot be renamed is a `Codesys4MutationError`.
-  Quirk (kept, copy-first): only that exact declaration form is replaced; `h : H := (...);`,
-  `ARRAY [..] OF H;` or a pointer/reference to `H` keep `H`, so mutants of such a helper are never
-  evaluated by that copy. Helper mutants reach only `T`'s own calls/declarations (TODO.md Decided
-  2026-12-07: an FB instance nested in another helper still uses the original).
+  Helper mutants reach only `T`'s own calls/declarations (TODO.md Decided 2026-12-07: an FB
+  instance nested in another helper still uses the original).
 - **Shadow suite** `S_Shadow.fb.st`: `S`'s text with its header replaced by `FUNCTION_BLOCK
   S_Shadow EXTENDS coUnit.FB_TestSuite` and `: T;` replaced by `: I;`; its METHOD files are copied
   into `S_Shadow.fb.st^/` with `sut()` replaced by `sut.Call()`.
