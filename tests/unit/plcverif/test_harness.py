@@ -1,0 +1,487 @@
+"""plcverif/harness.py against docs/contracts/plcverif.harness.md (clean-room).
+
+Expected harness texts are written out by hand from the contract's template, and the recorded
+campaign job folders under tests/fixtures/reference/R1..R3 give three real ``test.scl`` files.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from mt4plc.plcverif.harness import VerifExporter
+
+REFERENCE = Path(__file__).resolve().parents[2] / "fixtures" / "reference"
+
+FB = """FUNCTION_BLOCK Orig
+VAR_INPUT
+  a : BOOL;
+  b : INT := 5;
+END_VAR
+VAR_OUTPUT
+  y : BOOL;
+  z : REAL;
+END_VAR
+VAR
+  hidden : INT;
+END_VAR
+y := a;
+END_FUNCTION_BLOCK
+"""
+
+HARNESS = """FUNCTION_BLOCK aggr
+VAR_INPUT
+  a : BOOL;
+  b : INT;
+END_VAR
+VAR_OUTPUT
+  outputs_match : BOOL;
+END_VAR
+VAR
+  original : Orig;
+  mutant : Mut;
+  y_o, y_m : BOOL;
+  z_o, z_m : REAL;
+END_VAR
+BEGIN
+  original(a := a, b := b);
+  y_o := original.y;
+  z_o := original.z;
+  mutant(a := a, b := b);
+  y_m := mutant.y;
+  z_m := mutant.z;
+  outputs_match := (y_o = y_m) AND (z_o = z_m);
+END_FUNCTION_BLOCK
+"""
+
+
+def export(
+    tmp_path: Path,
+    original: str = FB,
+    mutant: str = "FUNCTION_BLOCK Mut\nEND_FUNCTION_BLOCK\n",
+    original_name: str = "Orig",
+    mutant_name: str = "Mut",
+    sub: str = "out",
+) -> list[Path]:
+    return VerifExporter().export_comparison_sources(
+        original, mutant, original_name, mutant_name, tmp_path / sub
+    )
+
+
+def lines(text: str) -> list[str]:
+    return text.replace("\r\n", "\n").split("\n")
+
+
+# ---------------------------------------------------------------------- export_comparison_sources
+
+
+def test_files_and_return_order(tmp_path: Path) -> None:
+    out = tmp_path / "does" / "not" / "exist"
+    paths = VerifExporter().export_comparison_sources(
+        FB, "FUNCTION_BLOCK Mut\nEND_FUNCTION_BLOCK  \n\n", "Orig", "Mut", out
+    )
+    assert paths == [out / "Orig.scl", out / "Mut.scl", out / "test.scl"]
+    assert all(isinstance(p, Path) for p in paths)
+    assert all(p.is_file() for p in paths)
+    assert sorted(p.name for p in out.iterdir()) == ["Mut.scl", "Orig.scl", "test.scl"]
+
+
+def test_output_dir_may_be_a_str(tmp_path: Path) -> None:
+    paths = VerifExporter().export_comparison_sources(FB, FB, "Orig", "Mut", str(tmp_path / "s"))
+    assert paths[0].parent == tmp_path / "s"
+
+
+def test_existing_output_dir_is_fine(tmp_path: Path) -> None:
+    (tmp_path / "out").mkdir()
+    assert len(export(tmp_path)) == 3
+
+
+def test_sources_are_stripped_at_the_end_plus_one_newline(tmp_path: Path) -> None:
+    paths = export(tmp_path, original=FB + "  \n\n\t \n", mutant="MUT BODY   \n\n")
+    assert paths[0].read_bytes() == FB.rstrip().encode() + b"\n"
+    assert paths[1].read_bytes() == b"MUT BODY\n"
+
+
+def test_leading_whitespace_of_a_source_is_kept(tmp_path: Path) -> None:
+    paths = export(tmp_path, original="  \n" + FB, mutant="\n  x\n")
+    assert paths[0].read_bytes().startswith(b"  \nFUNCTION_BLOCK")
+    assert paths[1].read_bytes() == b"\n  x\n"
+
+
+def test_harness_text_exactly(tmp_path: Path) -> None:
+    harness = export(tmp_path)[2]
+    assert harness.read_bytes() == HARNESS.encode()
+
+
+def test_files_are_utf8_with_lf_endings(tmp_path: Path, windows_text_defaults: None) -> None:
+    original = FB.replace("y := a;", "y := a; (* äöü ✓ *)")
+    paths = export(tmp_path, original=original, mutant="(* é *)\n")
+    assert "äöü ✓".encode() in paths[0].read_bytes()
+    assert paths[1].read_bytes() == "(* é *)\n".encode()
+    for p in paths:
+        assert b"\r" not in p.read_bytes()
+    assert paths[2].read_bytes() == HARNESS.encode()
+
+
+def test_interface_comes_from_the_original_not_the_mutant(tmp_path: Path) -> None:
+    mutant = (
+        "FUNCTION_BLOCK Mut\nVAR_INPUT\n  other : DINT;\nEND_VAR\n"
+        "VAR_OUTPUT\n  q : BOOL;\nEND_VAR\n"
+    )
+    assert export(tmp_path, mutant=mutant)[2].read_bytes() == HARNESS.encode()
+
+
+def test_names_are_used_as_given(tmp_path: Path) -> None:
+    text = export(tmp_path, original_name="A_1", mutant_name="B_2_x")
+    out = text[2].read_text(encoding="utf-8")
+    assert [p.name for p in text] == ["A_1.scl", "B_2_x.scl", "test.scl"]
+    assert "  original : A_1;\n  mutant : B_2_x;\n" in out
+
+
+@pytest.mark.parametrize("keyword", ["var_input", "Var_Input", "VAR_INPUT"])
+def test_block_keywords_are_case_insensitive(tmp_path: Path, keyword: str) -> None:
+    src = f"{keyword}\n  a : BOOL;\nend_var\nvar_output\n  y : INT;\nEND_VAR\n"
+    out = export(tmp_path, original=src)[2].read_text(encoding="utf-8")
+    assert "  a : BOOL;\nEND_VAR\nVAR_OUTPUT" in out
+    assert "  y_o, y_m : INT;" in out
+    assert "  outputs_match := (y_o = y_m);" in out
+
+
+def test_types_have_initial_values_dropped_and_are_stripped(tmp_path: Path) -> None:
+    src = (
+        "VAR_INPUT\n"
+        "  a :\tREAL  ;\n"
+        "  b : INT := 5;\n"
+        "  c : STRING[10] := 'hi';\n"
+        "  d : ARRAY[0..3] OF INT;\n"
+        "  e   :   TIME := T#5s  ;\n"
+        "END_VAR\n"
+        "VAR_OUTPUT\n  y : BOOL := TRUE;\nEND_VAR\n"
+    )
+    out = export(tmp_path, original=src)[2].read_text(encoding="utf-8")
+    assert out.startswith(
+        "FUNCTION_BLOCK aggr\nVAR_INPUT\n"
+        "  a : REAL;\n  b : INT;\n  c : STRING[10];\n  d : ARRAY[0..3] OF INT;\n  e : TIME;\n"
+        "END_VAR\n"
+    )
+    assert "  y_o, y_m : BOOL;\n" in out
+    assert ":= TRUE" not in out
+
+
+def test_only_the_first_input_and_output_block_are_read(tmp_path: Path) -> None:
+    src = (
+        "VAR_INPUT\n  a : BOOL;\nEND_VAR\nVAR_OUTPUT\n  y : BOOL;\nEND_VAR\n"
+        "VAR_INPUT\n  b : BOOL;\nEND_VAR\nVAR_OUTPUT\n  z : BOOL;\nEND_VAR\n"
+    )
+    out = export(tmp_path, original=src)[2].read_text(encoding="utf-8")
+    assert "  a : BOOL;" in out
+    assert "  b : BOOL;" not in out
+    assert "y_o" in out
+    assert "z_o" not in out
+
+
+def test_in_out_blocks_are_not_inputs(tmp_path: Path) -> None:
+    src = (
+        "VAR_IN_OUT\n  io : INT;\nEND_VAR\nVAR_INPUT\n  a : BOOL;\nEND_VAR\n"
+        "VAR_OUTPUT\n  y : BOOL;\nEND_VAR\n"
+    )
+    out = export(tmp_path, original=src)[2].read_text(encoding="utf-8")
+    assert "io" not in out
+    assert "original(a := a);" in out
+
+
+def test_lines_with_several_names_are_not_read(tmp_path: Path) -> None:
+    src = "VAR_INPUT\n  a, b : INT;\n  c : INT;\nEND_VAR\nVAR_OUTPUT\n  y : INT;\nEND_VAR\n"
+    out = export(tmp_path, original=src)[2].read_text(encoding="utf-8")
+    assert "original(c := c);" in out
+    assert "a, b" not in out
+
+
+def test_variables_outside_input_output_blocks_are_not_read(tmp_path: Path) -> None:
+    src = (
+        "VAR\n  local : INT;\nEND_VAR\nVAR_INPUT\n  a : INT;\nEND_VAR\n"
+        "VAR_OUTPUT\n  y : INT;\nEND_VAR\n"
+    )
+    out = export(tmp_path, original=src)[2].read_text(encoding="utf-8")
+    assert "local" not in out.replace("original", "")
+
+
+def test_crlf_original_source_gives_a_lf_harness(tmp_path: Path) -> None:
+    out = export(tmp_path, original=FB.replace("\n", "\r\n"))[2].read_bytes()
+    assert out == HARNESS.encode()
+
+
+def test_no_outputs(tmp_path: Path) -> None:
+    src = "VAR_INPUT\n  a : BOOL;\n  b : INT;\nEND_VAR\n"
+    text = export(tmp_path, original=src)[2].read_text(encoding="utf-8")
+    assert "outputs_match := TRUE;" in text
+    assert "AND" not in text
+    assert "original(a := a, b := b);" in text
+    assert "mutant(a := a, b := b);" in text
+    non_blank = [x for x in text.split("\n") if x.strip()]
+    assert non_blank == [
+        "FUNCTION_BLOCK aggr",
+        "VAR_INPUT",
+        "  a : BOOL;",
+        "  b : INT;",
+        "END_VAR",
+        "VAR_OUTPUT",
+        "  outputs_match : BOOL;",
+        "END_VAR",
+        "VAR",
+        "  original : Orig;",
+        "  mutant : Mut;",
+        "END_VAR",
+        "BEGIN",
+        "  original(a := a, b := b);",
+        "  mutant(a := a, b := b);",
+        "  outputs_match := TRUE;",
+        "END_FUNCTION_BLOCK",
+    ]
+    assert text.endswith("END_FUNCTION_BLOCK\n")
+
+
+def test_no_inputs(tmp_path: Path) -> None:
+    src = "VAR_OUTPUT\n  y : BOOL;\n  z : INT;\nEND_VAR\n"
+    text = export(tmp_path, original=src)[2].read_text(encoding="utf-8")
+    ls = text.split("\n")
+    i = ls.index("VAR_INPUT")
+    assert ls[i : i + 3] == ["VAR_INPUT", "", "END_VAR"]
+    assert "  original();" in ls
+    assert "  mutant();" in ls
+    assert "  y_o := original.y;" in ls
+    assert "  z_m := mutant.z;" in ls
+    assert "  outputs_match := (y_o = y_m) AND (z_o = z_m);" in ls
+    assert text.endswith("END_FUNCTION_BLOCK\n")
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        "",
+        "FUNCTION_BLOCK Orig\nEND_FUNCTION_BLOCK\n",
+        "VAR_IN_OUT\n  a : INT;\nEND_VAR\n",
+        "VAR_INPUT\n  a, b : INT;\nEND_VAR\n",
+        "VAR\n  a : INT;\nEND_VAR\n",
+    ],
+)
+def test_no_io_declarations(tmp_path: Path, src: str) -> None:
+    out = tmp_path / "never"
+    message = "PLCverif comparison requires I/O declarations for Orig"
+    with pytest.raises(ValueError, match=f"^{message}$"):
+        VerifExporter().export_comparison_sources(src, "m", "Orig", "Mut", out)
+    assert not out.exists()  # raised before anything is written
+
+
+def test_error_message_uses_the_original_name(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match=re.escape("declarations for FB_Other_2")):
+        export(tmp_path, original="x", original_name="FB_Other_2")
+
+
+@pytest.mark.parametrize("job", ["R1_g4ltl_ex4", "R2_gen_bit", "R3_ft_avg"])
+def test_recorded_jobs_reproduce_the_recorded_harness(job: str, tmp_path: Path) -> None:
+    folders = sorted((REFERENCE / job / "plcverif").glob("*-*-*-*-*"))
+    folders = [f for f in folders if (f / "test.scl").is_file()]
+    assert folders
+    for folder in folders:
+        scl = sorted(p for p in folder.glob("*.scl") if p.name != "test.scl")
+        assert len(scl) == 2, folder
+        original = next(p for p in scl if "_Mut_" not in p.name)
+        mutant = next(p for p in scl if "_Mut_" in p.name)
+        out = tmp_path / folder.name
+        paths = VerifExporter().export_comparison_sources(
+            original.read_text(encoding="utf-8"),
+            mutant.read_text(encoding="utf-8"),
+            original.stem,
+            mutant.stem,
+            out,
+        )
+        assert [p.name for p in paths] == [original.name, mutant.name, "test.scl"]
+        recorded = (folder / "test.scl").read_text(encoding="utf-8")
+        assert lines(paths[2].read_text(encoding="utf-8")) == lines(recorded), folder.name
+        for written, source in ((paths[0], original), (paths[1], mutant)):
+            expected = source.read_text(encoding="utf-8").rstrip() + "\n"
+            assert lines(written.read_text(encoding="utf-8")) == lines(expected), written.name
+
+
+def test_recorded_r1_harness_matches_the_documented_template() -> None:
+    folder = next((REFERENCE / "R1_g4ltl_ex4" / "plcverif").glob("0189c018-*"))
+    text = (folder / "test.scl").read_text(encoding="utf-8")
+    assert "  x0 : BOOL;\n" in text.replace("\r\n", "\n")
+    assert text.count("BOOL;") >= 6
+
+
+_ident = st.from_regex(r"[A-Za-z][A-Za-z0-9_]{0,6}", fullmatch=True).filter(
+    lambda s: s.upper() != "END_VAR"
+)
+_type = st.sampled_from(["BOOL", "INT", "REAL", "DWORD", "STRING[10]", "ARRAY[0..3] OF INT"])
+_decls = st.lists(st.tuples(_ident, _type), max_size=4, unique_by=lambda t: t[0])
+
+
+@given(ins=_decls, outs=_decls)
+def test_harness_structure_invariant(
+    ins: list[tuple[str, str]], outs: list[tuple[str, str]]
+) -> None:
+    import tempfile
+
+    src = (
+        "FUNCTION_BLOCK F\nVAR_INPUT\n"
+        + "".join(f"  {n} : {t};\n" for n, t in ins)
+        + "END_VAR\nVAR_OUTPUT\n"
+        + "".join(f"  {n} : {t};\n" for n, t in outs)
+        + "END_VAR\n"
+    )
+    with tempfile.TemporaryDirectory() as td:
+        target = Path(td) / "o"
+        if not ins and not outs:
+            with pytest.raises(ValueError, match="requires I/O declarations for F"):
+                VerifExporter().export_comparison_sources(src, "m", "F", "M", target)
+            assert not target.exists()
+            return
+        text = (
+            VerifExporter()
+            .export_comparison_sources(src, "m", "F", "M", target)[2]
+            .read_text(encoding="utf-8")
+        )
+    ls = text.split("\n")
+    call = ", ".join(f"{n} := {n}" for n, _ in ins)
+    assert f"  original({call});" in ls
+    assert f"  mutant({call});" in ls
+    for n, t in ins:
+        assert f"  {n} : {t};" in ls
+    for n, t in outs:
+        assert f"  {n}_o, {n}_m : {t};" in ls
+        assert f"  {n}_o := original.{n};" in ls
+        assert f"  {n}_m := mutant.{n};" in ls
+    match = (
+        "  outputs_match := "
+        + (" AND ".join(f"({n}_o = {n}_m)" for n, _ in outs) if outs else "TRUE")
+        + ";"
+    )
+    assert match in ls
+    assert ls[0] == "FUNCTION_BLOCK aggr"
+    assert text.endswith("END_FUNCTION_BLOCK\n")
+    assert "\r" not in text
+
+
+# --------------------------------------------------------------------- normalize_plcverif_source
+
+
+def norm(text: str) -> str:
+    return VerifExporter.normalize_plcverif_source(text)
+
+
+def test_is_a_static_method() -> None:
+    assert norm("x") == VerifExporter().normalize_plcverif_source("x") == "x"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("BIT_OF_DWORD(x, 0)", "((x AND DWORD#1) <> DWORD#0)"),
+        ("bit_of_dword(x,0)", "((x AND DWORD#1) <> DWORD#0)"),
+        ("Bit_Of_DWord( my_var_2 ,  0 )", "((my_var_2 AND DWORD#1) <> DWORD#0)"),
+        ("y := BIT_OF_DWORD(IN0, 0) OR q;", "y := ((IN0 AND DWORD#1) <> DWORD#0) OR q;"),
+        (
+            "BIT_OF_DWORD(a, 0) AND BIT_OF_DWORD(b, 0)",
+            "((a AND DWORD#1) <> DWORD#0) AND ((b AND DWORD#1) <> DWORD#0)",
+        ),
+    ],
+)
+def test_bit_of_dword_zero(source: str, expected: str) -> None:
+    assert norm(source) == expected
+
+
+@pytest.mark.parametrize(
+    "source", ["BIT_OF_DWORD(x, 1)", "BIT_OF_DWORD(x, 10)", "BIT_OF_DWORD(x, 31)"]
+)
+def test_other_bit_numbers_are_left_alone(source: str) -> None:
+    assert norm(source) == source
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("SHR(x, 1)", "(x / DWORD#2)"),
+        ("shr(x,1)", "(x / DWORD#2)"),
+        ("Shr( val_3 ,  1 )", "(val_3 / DWORD#2)"),
+        ("y := SHR(in0, 1) + SHR(in1, 1);", "y := (in0 / DWORD#2) + (in1 / DWORD#2);"),
+    ],
+)
+def test_shr_one(source: str, expected: str) -> None:
+    assert norm(source) == expected
+
+
+@pytest.mark.parametrize("source", ["SHR(x, 2)", "SHR(x, 10)", "SHR(x, 0)"])
+def test_other_shift_counts_are_left_alone(source: str) -> None:
+    assert norm(source) == source
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("  count : INT := 5;", "  count : INT;"),
+        ("count : INT := 5;", "count : INT;"),
+        ("\t\tflag : BOOL := TRUE; (* note *)", "\t\tflag : BOOL; (* note *)"),
+        ("  t : TIME := T#5s; // comment", "  t : TIME; // comment"),
+        ("  x : DWORD := DWORD#1;", "  x : DWORD;"),
+        ("  n : STRING[10] := 'hi';", "  n : STRING[10];"),
+        ("  a : INT := 1; b : INT := 2;", "  a : INT; b : INT := 2;"),
+        ("VAR\n  a : INT := 1;\n  b : INT := 2;\nEND_VAR", "VAR\n  a : INT;\n  b : INT;\nEND_VAR"),
+    ],
+)
+def test_declaration_initial_values_are_dropped(source: str, expected: str) -> None:
+    assert norm(source) == expected
+
+
+def test_crlf_lines_keep_their_line_endings() -> None:
+    assert norm("  a : INT := 1;\r\n  b : INT;\r\n") == "  a : INT;\r\n  b : INT;\r\n"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "x := 1;",
+        "  x := 1;",
+        "  x : INT;",
+        "IF a THEN b := 2; END_IF;",
+        "y := f(a : = 1);",
+        "(* c : INT := 3; *) x := 1;",
+    ],
+)
+def test_assignments_and_plain_declarations_are_unchanged(source: str) -> None:
+    assert norm(source) == source
+
+
+def test_all_three_rewrites_together() -> None:
+    src = (
+        "VAR\n  n : INT := 3; (* count *)\nEND_VAR\n"
+        "y := BIT_OF_DWORD(in0, 0);\n"
+        "z := SHR(in0, 1);\n"
+        "k := BIT_OF_DWORD(in0, 2) + SHR(in0, 3);\n"
+    )
+    assert norm(src) == (
+        "VAR\n  n : INT; (* count *)\nEND_VAR\n"
+        "y := ((in0 AND DWORD#1) <> DWORD#0);\n"
+        "z := (in0 / DWORD#2);\n"
+        "k := BIT_OF_DWORD(in0, 2) + SHR(in0, 3);\n"
+    )
+
+
+@given(st.text(alphabet="abcxyz \n\tXYZ_01+*-/<>=;", max_size=80))
+def test_text_without_the_patterns_is_returned_unchanged(text: str) -> None:
+    # no ":" and no "(" in the alphabet: none of the three rewrites can apply
+    assert norm(text) == text
+
+
+@given(
+    st.text(alphabet="abc xyz\n", max_size=40),
+    st.from_regex(r"[a-z][a-z0-9_]{0,5}", fullmatch=True),
+)
+def test_surrounding_text_is_kept_around_a_rewrite(prefix: str, ident: str) -> None:
+    out = norm(f"{prefix} BIT_OF_DWORD({ident}, 0) {prefix}")
+    assert out == f"{prefix} (({ident} AND DWORD#1) <> DWORD#0) {prefix}"
