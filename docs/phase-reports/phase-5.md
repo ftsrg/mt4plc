@@ -673,3 +673,81 @@ gate passed
 
 The one remaining xfail is the phase 4 contract mark (`test_prepare_requires_a_check[codesys]`).
 Phase 3's renderer xfail is gone.
+
+## Final gates after the review fixes and the merge
+
+The triager (Claude Opus 5.5) ran `MT4PLC_MUTATE_JOBS=2 WSLENV=MT4PLC_MUTATE_JOBS uv run nox -s gates` once on e6eed10. That commit
+holds the clean-room tests for the triage clauses (35a6576), the builder's review fixes, and the
+merge of `main` with phase 3. Before the run, the clone's `mutants/mutmut-stats.json` was moved
+aside, so that mutmut collected fresh statistics. The run exited 0 after 41 minutes:
+
+```
+1897 passed, 1 skipped, 1 xfailed in 110.15s
+Required test coverage of 90% reached. Total coverage: 99.49%
+
+branch coverage per package (gate 95 %)
+ok    config     100.00 %
+ok    model      100.00 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.92 %
+ok    report     100.00 %
+ok    plcverif   100.00 %
+gate passed
+ANTLR sync check OK (8 files, ANTLR 4.13.2)
+
+mutate: rerunning 3 suspicious mutants once
+mutation score per package (gate 85 %)
+ok    config     100.00 % (killed 422)
+ok    model      100.00 % (killed 1225)
+ok    analysis   100.00 % (killed 68, timeout 1)
+ok    mutation   100.00 % (killed 135)
+ok    plans      100.00 % (killed 498, timeout 4)
+ok    app         99.90 % (killed 1958, survived 2)
+ok    report     100.00 % (killed 185)
+ok    plcverif    98.14 % (killed 1364, survived 26, timeout 7)
+ok    platforms   99.18 % (killed 1437, survived 12, timeout 20)
+gate passed
+```
+
+### Survivors (40)
+
+- **`app/verify._owner` (2, new code, review fix).** The first loop's `target.fb.upper()` was
+  mutated to `lower()`, and `pou.upper()` to `pou.lower()`. Either way that loop never matches,
+  and the second loop then picks the first owner that reaches the POU.
+  - **Killed by a new test** (bca02dd,
+    `test_a_target_fb_is_judged_on_its_own_target_before_an_owner_that_reaches_it`).
+    FB_Conveyor (first in the config) lists FB_Pump as a helper and reaches it. FB_Pump's own
+    mutants are still judged on the target spelt `fb_pump`.
+  - The expected values come from `_owner`'s docstring.
+  - Rerun: `uv run nox -s mutate -- app` on bca02dd exited 0, with
+    `ok app 100.00 % (killed 1960)`.
+- **Copied `plcverif` (26).** These are exactly the 26 equivalent mutants of proposals P1–P14
+  above:
+
+  | Module | Equivalent mutants |
+  |---|---|
+  | `results` | 7 |
+  | `cli._text` | 2 |
+  | `outcomes` | 8 |
+  | `harness` | 9 |
+
+  They stay as proposals for the author. **All 40 killable survivors of the first triage are now
+  killed** by the clean-room tests of RES-T1..6, CLI-T1..3, OUT-T1..3 and HAR-T1..2. None of the
+  40 is in the list.
+- **Copied `platforms/codesys/counit.py` (12).** These are phase 3's equivalent mutants P1–P6
+  (`sanitize_test_method_name` 5, `infer_type` 57–59, `format_iec_literal` 5, 61, 62, 95,
+  `generate_test_method_st` 32, 33, `suite_fb_st` 7, 8). They are unchanged and stay as the
+  author's proposals.
+- No other new survivor. The merge's new mutants (plans, renderer, `textfile.long_path`) are all
+  killed or timed out.
+- mutmut reran the 3 suspicious mutants once, as designed, and none of them survived.
+
+### Changes
+
+- **Gate changes:** none. Row 13 of `docs/mutation-exclusions.md` remains a proposal for the
+  author.
+- No new pragma, exclusion, threshold or snapshot.
+- No new contract clause: nothing new survives in the copied code.
+- Commits: bca02dd (the `_owner` test) and this section.
