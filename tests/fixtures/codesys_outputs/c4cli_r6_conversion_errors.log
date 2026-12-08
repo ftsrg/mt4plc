@@ -1,0 +1,25 @@
+Command: "C:\Program Files\CODESYS-4\c4-cli.exe" bootapp compile C:\m4w\R6.fbsdev\Application.iecapp^ C:\m4w\out
+Exit code: 1
+
+STDOUT
+Waiting for background processing to finish.
+Initializing Compiler: 00:00:00.0012615
+Triggering compilation: 00:00:00.0037787
+------ Build started: Application: R6.Application -------
+Typify code...
+Generate code...
+Cannot convert type 'DINT' to type 'INT' 
+C:\m4w\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (12, 0, length: 2)
+Cannot convert type 'INT' to type 'BYTE' 
+C:\m4w\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (13, 0, length: 2)
+Cannot convert type 'REAL' to type 'INT' 
+C:\m4w\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (14, 0, length: 2)
+Cannot convert type 'Unknown type: 'noSuchVariable'' to type 'INT' 
+C:\m4w\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (15, 0, length: 15)
+Identifier 'noSuchVariable' not defined 
+C:\m4w\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (15, 6, length: 14)
+Build complete -- 5 errors, 0 warnings : No download possible
+Compilation failed: 00:00:04.1049531
+
+
+STDERR
