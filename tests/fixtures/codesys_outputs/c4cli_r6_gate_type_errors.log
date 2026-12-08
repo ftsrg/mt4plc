@@ -1,0 +1,24 @@
+Command: "C:\Program Files\CODESYS-4\c4-cli.exe" bootapp compile C:\Users\xxxxx\AppData\Local\mt4plc\w\r65cdf4c3a3\g1.fbsdev\Application.iecapp^ C:\Users\xxxxx\AppData\Local\mt4plc\w\r65cdf4c3a3\out
+Exit code: 1
+
+STDOUT
+Waiting for background processing to finish.
+Initializing Compiler: 00:00:00.0014157
+Triggering compilation: 00:00:00.0040158
+------ Build started: Application: g1.Application -------
+Typify code...
+Generate code...
+Cannot convert type 'UDINT' to type 'TIME' 
+C:\Users\xxxxx\AppData\Local\mt4plc\w\r65cdf4c3a3\g1.fbsdev\Application.iecapp^\
+Mutants\FB_Valve_Mut_m_ed131edd.fb.st^\Call.meth.st (12, 0, length: 11)
+Cannot convert type 'TIME' to type 'UDINT' 
+C:\Users\xxxxx\AppData\Local\mt4plc\w\r65cdf4c3a3\g1.fbsdev\Application.iecapp^\
+Mutants\FB_Valve_Mut_m_ed131edd.fb.st^\Call.meth.st (12, 15, length: 9)
+Cannot convert type 'TIME' to type 'UDINT' 
+C:\Users\xxxxx\AppData\Local\mt4plc\w\r65cdf4c3a3\g1.fbsdev\Application.iecapp^\
+Mutants\FB_Valve_Mut_m_ed131edd.fb.st^\Call.meth.st (12, 27, length: 6)
+Build complete -- 3 errors, 0 warnings : No download possible
+Compilation failed: 00:00:04.7782524
+
+
+STDERR

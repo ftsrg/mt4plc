@@ -258,3 +258,24 @@ def test_recorded_r6_baselines_pass_with_and_without_the_suite_prefix(
     assert result.failures == {test_fb: ()}
     assert result.results == {}
     assert result.missing == ()
+
+
+def test_recorded_r6_gate_maps_the_time_mutant() -> None:
+    # Recorded gate of the first real R6 run (SOURCE.md): R6's B9 (`Ramp + T#50MS` -> `*`) in the
+    # mutant copy's Call.meth.st, line 12, three errors, paths wrapped at 80 columns.
+    log = _read("c4cli_r6_gate_type_errors.log")
+    found = diagnostics(log)
+    assert [str(d) for d in found] == [
+        "Call.meth.st line 12: Cannot convert type 'UDINT' to type 'TIME'",
+        "Call.meth.st line 12: Cannot convert type 'TIME' to type 'UDINT'",
+        "Call.meth.st line 12: Cannot convert type 'TIME' to type 'UDINT'",
+    ]
+    assert gate_errors(log) == (
+        {
+            "m_ed131edd": (
+                "Cannot convert type 'UDINT' to type 'TIME'",
+                "Cannot convert type 'TIME' to type 'UDINT'",
+            )
+        },
+        (),
+    )
