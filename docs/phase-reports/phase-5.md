@@ -625,3 +625,51 @@ ok    report     100.00 %
 ok    plcverif   100.00 %
 gate passed
 ```
+
+## Merge with main (phase 3)
+
+`git merge main` (no rebase) brought in `main` at 509beae (phase 3: plans, the Koziolek
+reader and writer, `plan merge` by test case, the CoUnit renderer). The merge commit is 8ec106f.
+
+**There were no textual conflicts.** Git merged `plans/plan.py`, `plans/__init__.py`, `cli/main.py`,
+`TODO.md` and `tests/contract/test_platform_contract.py` on its own. Phase 5 never changed
+`plans/`, `model/session.py` or `textfile.py`, and phase 3 made no change to
+`docs/mutation-exclusions.md` or `app/__init__.py` on this side. Git committed the merge without
+the trailer, so I amended the merge commit's message only; both parents are kept.
+
+What I checked and changed after the merge:
+- **The `--emit-plan` seam.** Phase 3 kept `plans.write_csv` / `plans.read_csv` as the plan's CSV
+  writer and reader, so `app.verify.write_plan` already writes with phase 3's writer. No code
+  change was needed.
+  - A new test, `test_an_emitted_plan_reads_back_imports_and_renders`, checks the round trip:
+    the emitted file read back with `read_csv` gives the same plan id, the plan's target is
+    `FB_Conveyor` and every variable starts with `FB_Conveyor.`.
+  - `plan import --origin plcverif:v0001` records it under the same id, path and target, and
+    `plan render` renders it (fake platform).
+- **The FB name.** Emitted plans already use the target FB's name, not `sut`. Phase 3's TODO item
+  is ticked with this evidence.
+  - Phase 3's checks of a plan's FB against `target.fb` all ignore case
+    (`app/workspace.py`, `platforms/codesys/renderer.py`, `plans.merge`). So the case-mismatch
+    fix in "Review fixes" also holds for rendering.
+- **`docs/mutation-exclusions.md`.** Row 13 had a blank line in front of it, so it was not part of
+  the table; the line is removed. It is marked as a proposal for the author. Phase 3 added no
+  rows, so nothing was renumbered.
+
+`uv run nox -s tests` on the merged code (exit 0):
+
+```
+============ 1897 passed, 1 skipped, 1 xfailed in 97.34s (0:01:37) ============
+branch coverage per package (gate 95 %)
+ok    config     100.00 %
+ok    model      100.00 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.92 %
+ok    report     100.00 %
+ok    plcverif   100.00 %
+gate passed
+```
+
+The one remaining xfail is the phase 4 contract mark (`test_prepare_requires_a_check[codesys]`).
+Phase 3's renderer xfail is gone.

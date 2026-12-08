@@ -100,9 +100,12 @@ Phase 3:
 - [ ] **Array values** (`n(x)` repetition) are expanded when a plan is read, up to 65 536 elements
       (larger plans are refused). The MatIEC renderer (release 2) truncates arrays to 250 elements in
       the campaign; that belongs to that renderer, not to the plan.
-- [ ] **For phase 5**: PLCverif's counterexample CSV names the FB `sut` (`sut.x0`), not the target FB;
+- [x] **For phase 5**: PLCverif's counterexample CSV names the FB `sut` (`sut.x0`), not the target FB;
       a `TestPlan` has one FB name and the renderer checks it against `target.fb`, so phase 5 must
-      write the target's name when it builds the plan.
+      write the target's name when it builds the plan. *Done in phase 5:* `plcverif/analyse.py`
+      parses with `sut_name=<target FB>`, so emitted plans read `FB_Conveyor.x0`. Checked after the
+      merge by `test_an_emitted_plan_reads_back_imports_and_renders` (read_csv gives the same id;
+      `plan import` and `plan render` accept it).
 - [ ] **Mutation gate scope: top-level modules** (triager, phase 3). `nox -s mutate` runs mutmut on
       `mt4plc.<package>.*` for the §6.3 packages only, so the modules directly in `src/mt4plc/`
       (`textfile.py`, which now holds the long-path code of the rendered store; `errors.py`) are never
