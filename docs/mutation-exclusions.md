@@ -22,7 +22,11 @@ starts on a pragma line, including "drop this argument" mutants.
 | 9 | `app/runlock.py` `_create`, `encoding=ENCODING` | same | The lock record is `json.dump(asdict(holder))`: pure ASCII, as in 7. |
 | 10 | `app/check.py` `init`, the `ws.config.config_hash` argument of the fresh `Session` | `None` | `init` hands the session to `save_session`, which replaces `config_hash` by `config.config_hash` (`with_config_hash`) before anything is written or returned. The constructor argument is overwritten before it can be seen. |
 | 11 | `platforms/base.py` `PlatformRegistry.__getitem__`, `location.partition(":")` | `rpartition(":")` | A registry location is `"<module>:<attribute>"`, which has exactly one colon; module names and attribute names cannot contain one. `partition` and `rpartition` split a string with one separator identically. The pragma also covers the `":"` literal on that line, which tests would kill (a wrong separator fails to import the CODESYS platform). |
-| 12 | `platforms/codesys/__init__.py` `CodesysRunner.check`, default `baseline: bool = True` | `baseline: bool = False` | The stub only raises `NotImplementedError("the codesys runner arrives in phase 4")` and never reads `baseline`. Phase 4 replaces the body, and the default then becomes testable through the contract tests. Revisit then. |
+
+Row 12 (the default `baseline: bool = True` of the stub `CodesysRunner.check`) was removed in
+phase 4: the stub is replaced by `platforms/codesys/runner.py`, whose `check` reads `baseline`, and
+`tests/unit/platforms/codesys/test_runner.py` calls it without the argument and expects the baseline
+run, so the `False` mutant is killed. No pragma is left there.
 
 ## Not a pragma: the `ENCODING` constant
 
