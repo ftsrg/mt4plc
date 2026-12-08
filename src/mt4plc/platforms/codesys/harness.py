@@ -28,7 +28,11 @@ Changes (listed in the phase 4 report):
 * :func:`schedule_runner` is copied from the old ``core/manager.py``
   (``_schedule_native_runner``), as a function of the project root;
 * fix (phase 4 clean-room finding): every generated file is written with LF line endings
-  (``newline="\\n"``); the old code wrote CRLF under Windows text defaults.
+  (``newline="\\n"``); the old code wrote CRLF under Windows text defaults;
+* fix (phase 4 clean-room finding): an FB helper's mutant copy is declared in the target's copy
+  whatever the spacing (``h : H;``). The old pattern ``\\b:\\s*H\\s*;`` needed a word character
+  right before the colon, so ``h : H;`` kept the original FB and its mutants could never be
+  killed (R3's 7 ``DELAY`` mutants in the campaign and in the old tool).
 """
 
 from __future__ import annotations
@@ -238,7 +242,7 @@ def generate_native_artifacts(
                 _replace_pou_calls(original, auxiliary_name, auxiliary_mutant_name)
                 if is_function
                 else re.sub(
-                    rf"(\b:\s*){re.escape(auxiliary_name)}(\s*;)",
+                    rf"(:\s*){re.escape(auxiliary_name)}(\s*;)",
                     rf"\1{auxiliary_mutant_name}\2",
                     original,
                     flags=re.IGNORECASE,
