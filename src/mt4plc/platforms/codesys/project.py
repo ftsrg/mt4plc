@@ -146,6 +146,27 @@ class CodesysProject:
         _, s = self._structure(pou)
         return PouInterface(ref, pou.kind, s.inputs, s.outputs, s.in_outs, s.extends, s.locals)
 
+    def declarations(self) -> tuple[str, ...]:
+        """The ``*.st`` and ``*.alias`` objects of the application that are not POUs or children.
+
+        A file inside a ``^`` folder is never a declaration (it belongs to its object). Sorted by
+        path; texts are as stored.
+        """
+        prefix = self.app + "/"
+        found: list[str] = []
+        for path in sorted(self.files):
+            inner = path.removeprefix(prefix)
+            if inner == path or not inner.lower().endswith(SOURCE_SUFFIXES):
+                continue
+            folders = inner.split("/")[:-1]
+            if any(f.endswith("^") for f in folders) or _suffix(inner, POU_SUFFIXES):
+                continue
+            try:
+                found.append(self.files[path].decode(ENCODING))
+            except UnicodeDecodeError as error:
+                raise ConfigError(f"{path}: not UTF-8 text ({error.reason})") from None
+        return tuple(found)
+
     def working_copy(self, dest: Path) -> CodesysProject:
         source, target = self.root.resolve(), dest.resolve()
         if target == source or source in target.parents:

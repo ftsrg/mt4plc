@@ -417,6 +417,15 @@ def test_updates_return_new_sessions() -> None:
     assert empty.latest_check() is None
 
 
+def test_with_analysis_appends() -> None:
+    empty = Session("fake", "sha256:c")
+    first = AnalysisRecord("plcverif", 60.0, {"m_1": AnalysisResult("equivalent")})
+    second = AnalysisRecord("plcverif", 300.0)
+    session = empty.with_analysis(first).with_analysis(second)
+    assert empty.analyses == ()
+    assert session.analyses == (first, second)
+
+
 def test_latest_check_is_the_last_one() -> None:
     first, second = CheckRecord("a", True, True), CheckRecord("b", False, None)
     assert Session("f", "c").with_check(first).with_check(second).latest_check() is second

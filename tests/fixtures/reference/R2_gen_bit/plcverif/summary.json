@@ -1,0 +1,13 @@
+[
+  {
+    "id": "fb465ed5-fe03-418d-9153-e7c7abcdc92d",
+    "status": "live",
+    "rows": 0,
+    "error": null,
+    "outcome": "nusmv_timeout",
+    "runtime_s": 70.45,
+    "nusmv_timeout_s": 60,
+    "detail": "",
+    "construct": ""
+  }
+]

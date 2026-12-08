@@ -141,7 +141,6 @@ def test_a_codesys_project_folder_that_is_missing_exit_2(cli: Cli, tmp_path: Pat
 @pytest.mark.parametrize(
     ("argv", "message"),
     [
-        (["verify", "plcverif"], "phase 5"),
         (["report", "--html"], "phase 6"),
         (["run", "--plan", "sha256:ab"], "phase 3"),
     ],
@@ -151,6 +150,62 @@ def test_later_phases_exit_2(cli: Cli, config: str, argv: list[str], message: st
     result = cli(*argv, "--config", config)
     assert result.code == 2
     assert message in result.err
+
+
+def test_verify_with_nothing_selected_exits_0(cli: Cli, config: str) -> None:
+    _ready(cli, config)
+    result = cli("verify", "plcverif", "--config", config)  # default --mutants live: none yet
+    assert result.code == 0, result.err
+    assert result.out == "no mutant matches --mutants live; nothing analysed\n"
+    data = cli("verify", "plcverif", "--json", "--config", config).json()
+    assert (data["analysis"], data["mutants"]) == (None, [])
+
+
+def test_verify_text_output(cli: Cli, config: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mt4plc.app import verify
+    from tests.unit.app.test_verify import Scripted
+
+    monkeypatch.setattr(verify, "tool_from_env", lambda *_: Scripted())
+    _ready(cli, config)
+    result = cli("verify", "plcverif", "--mutants", "all", "--config", config)
+    assert result.code == 0, result.err
+    head, plan, details = result.out.splitlines()
+    # counts: tests/unit/app/test_verify.py::test_verify_all_mutants
+    assert head == (
+        "plcverif analysis v0001 (NuSMV timeout 60 s): 12 mutants: "
+        "1 equivalent, 7 counterexample, 4 nusmv_timeout"
+    )
+    assert plan.startswith("plan sha256:")
+    assert plan.endswith(" for FB_Conveyor: 1 cases, not written (use --emit-plan)")
+    assert details == "details: .mt4plc/work/v0001"
+
+
+def test_verify_without_tool_paths_exits_4(
+    cli: Cli, config: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MT4PLC_PLCVERIF", raising=False)
+    monkeypatch.delenv("MT4PLC_NUSMV", raising=False)
+    _ready(cli, config)
+    result = cli("verify", "plcverif", "--mutants", "all", "--config", config)
+    assert result.code == 4
+    assert "MT4PLC_PLCVERIF is not set" in result.err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [["--mutants", "some"], ["--nusmv-timeout", "x"]],
+)
+def test_verify_option_errors_exit_2(cli: Cli, config: str, argv: list[str]) -> None:
+    assert cli("verify", "plcverif", *argv, "--config", config).code == 2
+
+
+def test_verify_options() -> None:
+    args = build_parser().parse_args(["verify", "plcverif"])
+    assert (args.mutants, args.nusmv_timeout, args.emit_plan) == ("live", 60, False)
+    args = build_parser().parse_args(
+        ["verify", "plcverif", "--mutants", "all", "--nusmv-timeout", "300", "--emit-plan"]
+    )
+    assert (args.mutants, args.nusmv_timeout, args.emit_plan) == ("all", 300, True)
 
 
 # ====================================================================== output channels

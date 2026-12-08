@@ -1,0 +1,145 @@
+[
+  {
+    "id": "d1c18f9b-dcdb-43e0-b47e-25098e3909b9",
+    "status": "live",
+    "rows": 0,
+    "error": "Loaded project with 5 POUs and 0 ITFs\nTraceback (most recent call last):\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 550, in main\n    return handler(args)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 457, in cmd_plcverif_analyze\n    source_files = manager.prepare_plcverif_sources(\n        pou_name=args.pou_name,\n        mutant_id=args.mutant_id,\n        output_dir=args.output_dir,\n    )\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\core\\manager.py\", line 1121, in prepare_plcverif_sources\n    _mutated_source(original_source, mutant),\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\adapters\\codesys4_mutation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in DELAY at 22:23: expected '-', found ''\nError: Mutation token mismatch in DELAY at 22:23: expected '-', found ''",
+    "outcome": "source_generation_error",
+    "runtime_s": 3.38,
+    "nusmv_timeout_s": 60,
+    "detail": "tation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in DELAY at 22:23: expected '-', found ''\nError: Mutation token mismatch in DELAY at 22:23: expected '-', found ''",
+    "construct": ""
+  },
+  {
+    "id": "5259417b-72c3-41bc-8815-e80bd41f57e7",
+    "status": "live",
+    "rows": 0,
+    "error": "Loaded project with 5 POUs and 0 ITFs\nTraceback (most recent call last):\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 550, in main\n    return handler(args)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 457, in cmd_plcverif_analyze\n    source_files = manager.prepare_plcverif_sources(\n        pou_name=args.pou_name,\n        mutant_id=args.mutant_id,\n        output_dir=args.output_dir,\n    )\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\core\\manager.py\", line 1121, in prepare_plcverif_sources\n    _mutated_source(original_source, mutant),\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\adapters\\codesys4_mutation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in DELAY at 22:23: expected '-', found ''\nError: Mutation token mismatch in DELAY at 22:23: expected '-', found ''",
+    "outcome": "source_generation_error",
+    "runtime_s": 3.23,
+    "nusmv_timeout_s": 60,
+    "detail": "tation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in DELAY at 22:23: expected '-', found ''\nError: Mutation token mismatch in DELAY at 22:23: expected '-', found ''",
+    "construct": ""
+  },
+  {
+    "id": "5d4dbbcd-81ad-4c2a-96c5-35e1cd673a52",
+    "status": "live",
+    "rows": 0,
+    "error": "Loaded project with 5 POUs and 0 ITFs\nTraceback (most recent call last):\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 550, in main\n    return handler(args)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 467, in cmd_plcverif_analyze\n    csv_path = manager.analyze_live_mutants_with_plcverif(\n        plcverif_binary=args.plcverif_cli,\n    ...<9 lines>...\n        mutant_id=args.mutant_id,\n    )\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\core\\manager.py\", line 1063, in analyze_live_mutants_with_plcverif\n    verification_result = parse_verification_result(report_html)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\adapters\\plcverif_results.py\", line 27, in parse_verification_result\n    raise PlcverifResultError(f\"Unsupported PLCverif verification result: {result}\")\nplcmutation.adapters.plcverif_results.PlcverifResultError: Unsupported PLCverif verification result: error\nError: Unsupported PLCverif verification result: error",
+    "outcome": "parse_error",
+    "runtime_s": 7.9,
+    "nusmv_timeout_s": 60,
+    "detail": "The file '<USERPROFILE>\\c4-ws\\human_plcbead_FT_AVG_enhanced\\mutation_output\\plcverif-analysis\\5d4dbbcd-81ad-4c2a-96c5-35e1cd673a52\\dependencies\\oscat_delay_buf.alias' contains the following errors:",
+    "construct": ""
+  },
+  {
+    "id": "6dd46ef2-577a-48d6-a5c6-0f7c5a678225",
+    "status": "live",
+    "rows": 0,
+    "error": "Loaded project with 5 POUs and 0 ITFs\nTraceback (most recent call last):\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 550, in main\n    return handler(args)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 467, in cmd_plcverif_analyze\n    csv_path = manager.analyze_live_mutants_with_plcverif(\n        plcverif_binary=args.plcverif_cli,\n    ...<9 lines>...\n        mutant_id=args.mutant_id,\n    )\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\core\\manager.py\", line 1063, in analyze_live_mutants_with_plcverif\n    verification_result = parse_verification_result(report_html)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\adapters\\plcverif_results.py\", line 27, in parse_verification_result\n    raise PlcverifResultError(f\"Unsupported PLCverif verification result: {result}\")\nplcmutation.adapters.plcverif_results.PlcverifResultError: Unsupported PLCverif verification result: error\nError: Unsupported PLCverif verification result: error",
+    "outcome": "parse_error",
+    "runtime_s": 7.6,
+    "nusmv_timeout_s": 60,
+    "detail": "The file '<USERPROFILE>\\c4-ws\\human_plcbead_FT_AVG_enhanced\\mutation_output\\plcverif-analysis\\6dd46ef2-577a-48d6-a5c6-0f7c5a678225\\FT_AVG_Mut_6dd46ef2_577a_48d6_a5c6_0f7c5a678225.scl' contains the following errors:",
+    "construct": ""
+  },
+  {
+    "id": "a0d9bf3f-e33f-41b9-a381-de523642b305",
+    "status": "live",
+    "rows": 0,
+    "error": "Loaded project with 5 POUs and 0 ITFs\nTraceback (most recent call last):\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 550, in main\n    return handler(args)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 467, in cmd_plcverif_analyze\n    csv_path = manager.analyze_live_mutants_with_plcverif(\n        plcverif_binary=args.plcverif_cli,\n    ...<9 lines>...\n        mutant_id=args.mutant_id,\n    )\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\core\\manager.py\", line 1063, in analyze_live_mutants_with_plcverif\n    verification_result = parse_verification_result(report_html)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\adapters\\plcverif_results.py\", line 27, in parse_verification_result\n    raise PlcverifResultError(f\"Unsupported PLCverif verification result: {result}\")\nplcmutation.adapters.plcverif_results.PlcverifResultError: Unsupported PLCverif verification result: error\nError: Unsupported PLCverif verification result: error",
+    "outcome": "parse_error",
+    "runtime_s": 7.67,
+    "nusmv_timeout_s": 60,
+    "detail": "The file '<USERPROFILE>\\c4-ws\\human_plcbead_FT_AVG_enhanced\\mutation_output\\plcverif-analysis\\a0d9bf3f-e33f-41b9-a381-de523642b305\\dependencies\\DELAY.fb.st' contains the following errors:",
+    "construct": ""
+  },
+  {
+    "id": "f2a5f3b8-c800-4a76-9438-848dfb9e64ce",
+    "status": "live",
+    "rows": 0,
+    "error": "Loaded project with 5 POUs and 0 ITFs\nTraceback (most recent call last):\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 550, in main\n    return handler(args)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 457, in cmd_plcverif_analyze\n    source_files = manager.prepare_plcverif_sources(\n        pou_name=args.pou_name,\n        mutant_id=args.mutant_id,\n        output_dir=args.output_dir,\n    )\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\core\\manager.py\", line 1121, in prepare_plcverif_sources\n    _mutated_source(original_source, mutant),\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\adapters\\codesys4_mutation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in DELAY at 28:13: expected '<', found 'U'\nError: Mutation token mismatch in DELAY at 28:13: expected '<', found 'U'",
+    "outcome": "source_generation_error",
+    "runtime_s": 3.5,
+    "nusmv_timeout_s": 60,
+    "detail": "tion.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in DELAY at 28:13: expected '<', found 'U'\nError: Mutation token mismatch in DELAY at 28:13: expected '<', found 'U'",
+    "construct": ""
+  },
+  {
+    "id": "b7aad157-9eb7-43fc-849a-22281eefec47",
+    "status": "live",
+    "rows": 0,
+    "error": "Loaded project with 5 POUs and 0 ITFs\nTraceback (most recent call last):\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 550, in main\n    return handler(args)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 457, in cmd_plcverif_analyze\n    source_files = manager.prepare_plcverif_sources(\n        pou_name=args.pou_name,\n        mutant_id=args.mutant_id,\n        output_dir=args.output_dir,\n    )\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\core\\manager.py\", line 1121, in prepare_plcverif_sources\n    _mutated_source(original_source, mutant),\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\adapters\\codesys4_mutation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in DELAY at 28:13: expected '<', found 'U'\nError: Mutation token mismatch in DELAY at 28:13: expected '<', found 'U'",
+    "outcome": "source_generation_error",
+    "runtime_s": 3.41,
+    "nusmv_timeout_s": 60,
+    "detail": "tion.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in DELAY at 28:13: expected '<', found 'U'\nError: Mutation token mismatch in DELAY at 28:13: expected '<', found 'U'",
+    "construct": ""
+  },
+  {
+    "id": "66bb46ab-d490-4708-890a-6f0d9bc5720d",
+    "status": "live",
+    "rows": 0,
+    "error": "Loaded project with 5 POUs and 0 ITFs\nTraceback (most recent call last):\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 550, in main\n    return handler(args)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 457, in cmd_plcverif_analyze\n    source_files = manager.prepare_plcverif_sources(\n        pou_name=args.pou_name,\n        mutant_id=args.mutant_id,\n        output_dir=args.output_dir,\n    )\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\core\\manager.py\", line 1121, in prepare_plcverif_sources\n    _mutated_source(original_source, mutant),\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\adapters\\codesys4_mutation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in INC1 at 8:6: expected '>=', found 'VA'\nError: Mutation token mismatch in INC1 at 8:6: expected '>=', found 'VA'",
+    "outcome": "source_generation_error",
+    "runtime_s": 3.16,
+    "nusmv_timeout_s": 60,
+    "detail": "tation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in INC1 at 8:6: expected '>=', found 'VA'\nError: Mutation token mismatch in INC1 at 8:6: expected '>=', found 'VA'",
+    "construct": ""
+  },
+  {
+    "id": "947a1d08-dfae-4315-81bf-548febcd9d54",
+    "status": "live",
+    "rows": 0,
+    "error": "Loaded project with 5 POUs and 0 ITFs\nTraceback (most recent call last):\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 550, in main\n    return handler(args)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 457, in cmd_plcverif_analyze\n    source_files = manager.prepare_plcverif_sources(\n        pou_name=args.pou_name,\n        mutant_id=args.mutant_id,\n        output_dir=args.output_dir,\n    )\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\core\\manager.py\", line 1121, in prepare_plcverif_sources\n    _mutated_source(original_source, mutant),\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\adapters\\codesys4_mutation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in INC1 at 8:6: expected '>=', found 'VA'\nError: Mutation token mismatch in INC1 at 8:6: expected '>=', found 'VA'",
+    "outcome": "source_generation_error",
+    "runtime_s": 3.41,
+    "nusmv_timeout_s": 60,
+    "detail": "tation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in INC1 at 8:6: expected '>=', found 'VA'\nError: Mutation token mismatch in INC1 at 8:6: expected '>=', found 'VA'",
+    "construct": ""
+  },
+  {
+    "id": "a428e092-e706-4ee1-8786-496bd8293e1f",
+    "status": "live",
+    "rows": 0,
+    "error": "Loaded project with 5 POUs and 0 ITFs\nTraceback (most recent call last):\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 550, in main\n    return handler(args)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 457, in cmd_plcverif_analyze\n    source_files = manager.prepare_plcverif_sources(\n        pou_name=args.pou_name,\n        mutant_id=args.mutant_id,\n        output_dir=args.output_dir,\n    )\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\core\\manager.py\", line 1121, in prepare_plcverif_sources\n    _mutated_source(original_source, mutant),\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\adapters\\codesys4_mutation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in INC1 at 8:11: expected '-', found ''\nError: Mutation token mismatch in INC1 at 8:11: expected '-', found ''",
+    "outcome": "source_generation_error",
+    "runtime_s": 3.15,
+    "nusmv_timeout_s": 60,
+    "detail": "4_mutation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in INC1 at 8:11: expected '-', found ''\nError: Mutation token mismatch in INC1 at 8:11: expected '-', found ''",
+    "construct": ""
+  },
+  {
+    "id": "e84a389a-29a0-4bfe-a7a8-f73a2a5ba345",
+    "status": "live",
+    "rows": 0,
+    "error": "Loaded project with 5 POUs and 0 ITFs\nTraceback (most recent call last):\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 550, in main\n    return handler(args)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 457, in cmd_plcverif_analyze\n    source_files = manager.prepare_plcverif_sources(\n        pou_name=args.pou_name,\n        mutant_id=args.mutant_id,\n        output_dir=args.output_dir,\n    )\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\core\\manager.py\", line 1121, in prepare_plcverif_sources\n    _mutated_source(original_source, mutant),\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\adapters\\codesys4_mutation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in INC1 at 8:11: expected '-', found ''\nError: Mutation token mismatch in INC1 at 8:11: expected '-', found ''",
+    "outcome": "source_generation_error",
+    "runtime_s": 3.39,
+    "nusmv_timeout_s": 60,
+    "detail": "4_mutation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in INC1 at 8:11: expected '-', found ''\nError: Mutation token mismatch in INC1 at 8:11: expected '-', found ''",
+    "construct": ""
+  },
+  {
+    "id": "82bfb033-f97a-4f57-9acd-2ba1e07bce23",
+    "status": "live",
+    "rows": 0,
+    "error": "Loaded project with 5 POUs and 0 ITFs\nTraceback (most recent call last):\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 550, in main\n    return handler(args)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 457, in cmd_plcverif_analyze\n    source_files = manager.prepare_plcverif_sources(\n        pou_name=args.pou_name,\n        mutant_id=args.mutant_id,\n        output_dir=args.output_dir,\n    )\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\core\\manager.py\", line 1121, in prepare_plcverif_sources\n    _mutated_source(original_source, mutant),\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\adapters\\codesys4_mutation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in INC1 at 11:13: expected '+', found ';'\nError: Mutation token mismatch in INC1 at 11:13: expected '+', found ';'",
+    "outcome": "source_generation_error",
+    "runtime_s": 3.14,
+    "nusmv_timeout_s": 60,
+    "detail": "tation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in INC1 at 11:13: expected '+', found ';'\nError: Mutation token mismatch in INC1 at 11:13: expected '+', found ';'",
+    "construct": ""
+  },
+  {
+    "id": "93827b1e-e3ad-44fb-9f32-05ad5f997840",
+    "status": "live",
+    "rows": 0,
+    "error": "Loaded project with 5 POUs and 0 ITFs\nTraceback (most recent call last):\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 550, in main\n    return handler(args)\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\cli\\main.py\", line 457, in cmd_plcverif_analyze\n    source_files = manager.prepare_plcverif_sources(\n        pou_name=args.pou_name,\n        mutant_id=args.mutant_id,\n        output_dir=args.output_dir,\n    )\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\core\\manager.py\", line 1121, in prepare_plcverif_sources\n    _mutated_source(original_source, mutant),\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<USERPROFILE>\\Egyetem\\student-serban-bsc\\new-src\\src\\plcmutation\\adapters\\codesys4_mutation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in INC1 at 11:13: expected '+', found ';'\nError: Mutation token mismatch in INC1 at 11:13: expected '+', found ';'",
+    "outcome": "source_generation_error",
+    "runtime_s": 3.37,
+    "nusmv_timeout_s": 60,
+    "detail": "tation.py\", line 786, in _mutated_source\n    raise Codesys4MutationError(\n    ...<3 lines>...\n    )\nplcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in INC1 at 11:13: expected '+', found ';'\nError: Mutation token mismatch in INC1 at 11:13: expected '+', found ';'",
+    "construct": ""
+  }
+]
