@@ -35,6 +35,9 @@ def test_surrounding_whitespace_is_dropped() -> None:
         ("\"'[1, 2]'\"", "[1,2]"),
         ('""x""', "x"),  # wrappers come off until none is left
         ('"', '"'),  # a lone quote is no wrapper
+        ('""', ""),  # two quotes are a wrapper around nothing
+        ("1]'", "1]'"),  # ends like '[...]' but does not start like it: no wrapper
+        ("'[1]", "'[1]"),  # starts like it but does not end like it
         ("'[]'", "[]"),
         ("'abc'", "'abc'"),  # single quotes are a STRING literal, not a wrapper
     ],
@@ -78,6 +81,8 @@ def test_scientific_notation_gets_a_decimal_point(text: str, expected: str) -> N
         ('["x,y", "z"]', '["x,y","z"]'),
         ("[f(1,2), 3]", "[f(1,2),3]"),  # a call keeps its commas
         ('"[1, 2]"', "[1,2]"),
+        ("[5(), 1]", "[1]"),  # a repetition of nothing is nothing
+        ("[X, Y]", "[X,Y]"),  # letters are neither quotes nor brackets
     ],
 )
 def test_arrays(text: str, expected: str) -> None:
@@ -91,6 +96,22 @@ def test_array_elements() -> None:
     assert array_elements("TRUE") is None
     assert array_elements("[1,2") is None
     assert array_elements("1,2]") is None
+
+
+@pytest.mark.parametrize(
+    ("text", "elements"),
+    [
+        ("[X, Y]", ["X", "Y"]),
+        ("[a, b, c]", ["a", "b", "c"]),
+        ("[[[1], 2], 3]", ["[[1],2]", "3"]),  # the comma after ``[1]`` is still two levels deep
+        ("[(1, (2)), 3]", ["(1, (2))", "3"]),
+        ("['$'', 1]", ["'$''", "1"]),  # ``$'`` is the escape, the next ``'`` ends the string
+        ("['$$', 1]", ["'$$'", "1"]),  # ``$$`` is an escaped ``$``: the quote after it ends it
+        ("[3()]", []),
+    ],
+)
+def test_array_elements_are_cut_at_the_top_level_commas(text: str, elements: list[str]) -> None:
+    assert array_elements(text) == elements
 
 
 def test_an_array_that_is_too_large_is_refused() -> None:

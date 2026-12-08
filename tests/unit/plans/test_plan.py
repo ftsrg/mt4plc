@@ -67,6 +67,17 @@ def test_row_fb_and_var() -> None:
     assert row.var == "st.x"
 
 
+@pytest.mark.parametrize("variable", [".x", ".x.y", "FB_A.", "FB_A", ""])
+def test_the_fb_is_the_part_before_the_first_dot_and_neither_part_is_empty(variable: str) -> None:
+    with pytest.raises(PlanFormatError, match=r"is not 'fb_name.var'"):
+        PlanRow("t", "s", "i", variable, "1")
+
+
+def test_a_value_of_two_double_quotes_is_empty() -> None:
+    with pytest.raises(PlanFormatError, match=r"^FB_A.x: the value is empty$"):
+        PlanRow("t", "s", "i", "FB_A.x", '""')
+
+
 def test_the_unquoted_array_is_one_value() -> None:
     # The LLM writes the array with commas and no quotes: the fifth and later fields are the value.
     text = "test1, state1, i, FB_A.Data, [1, 2, 3]\ntest1, state1, o, FB_A.Sum, 6\n"

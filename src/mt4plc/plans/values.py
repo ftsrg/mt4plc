@@ -17,6 +17,7 @@ Normalizing is idempotent.
 
 from __future__ import annotations
 
+import itertools
 import re
 
 from mt4plc.plans.errors import PlanFormatError
@@ -74,18 +75,17 @@ def _array(text: str) -> str:
 
 def _split(text: str) -> list[str]:
     """``text`` cut at the commas outside quotes, brackets and parentheses."""
-    parts: list[str] = []
+    cuts = [-1]  # the index of each cutting comma, after a virtual one before the text
     depth = 0
-    quote = ""
-    start = 0
+    quote: str | None = None  # the quote character of the string we are in
     index = 0
     while index < len(text):
         char = text[index]
-        if quote:
+        if quote is not None:
             if char == "$":  # IEC escape: ``$'`` is a quote inside a string
                 index += 1
             elif char == quote:
-                quote = ""
+                quote = None
         elif char in "'\"":
             quote = char
         elif char in "[(":
@@ -93,11 +93,9 @@ def _split(text: str) -> list[str]:
         elif char in "])":
             depth -= 1
         elif char == "," and depth == 0:
-            parts.append(text[start:index])
-            start = index + 1
+            cuts.append(index)
         index += 1
-    parts.append(text[start:])
-    return parts
+    return [text[start + 1 : end] for start, end in itertools.pairwise([*cuts, len(text)])]
 
 
 def _elements(text: str) -> list[str]:
@@ -111,7 +109,9 @@ def _elements(text: str) -> list[str]:
         if repetition:
             body = _elements(repetition.group(2))
             count = int(repetition.group(1))
-            if count * len(body) + len(found) > MAX_ARRAY_ELEMENTS:
+            # Checked before the list is built, so that ``99999999(0)`` allocates nothing; the
+            # total with the elements found so far is checked below, after the extend.
+            if count * len(body) > MAX_ARRAY_ELEMENTS:
                 raise PlanFormatError(f"an array of more than {MAX_ARRAY_ELEMENTS} elements")
             found.extend(body * count)
         else:

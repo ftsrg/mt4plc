@@ -153,7 +153,7 @@ def test_the_fb_must_be_in_the_project() -> None:
 def test_only_codesys_projects_are_rendered_into() -> None:
     plan = TestPlan((PlanRow("t", "s", "i", "A.x", "1"),))
     project = FakeProject({"a.st": "FUNCTION_BLOCK A\nEND_FUNCTION_BLOCK\n"})
-    with pytest.raises(TypeError, match="renders into CODESYS 4 projects"):
+    with pytest.raises(TypeError, match=r"^the codesys renderer renders into CODESYS 4 projects$"):
         CounitRenderer().render(plan, Target("A", plan="p.csv"), project)
 
 
