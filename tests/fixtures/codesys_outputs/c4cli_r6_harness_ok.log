@@ -1,0 +1,21 @@
+Waiting for background processing to finish.
+Initializing Compiler: 00:00:00.0014081
+Triggering compilation: 00:00:00.0038790
+------ Build started: Application: R6.Application -------
+Typify code...
+Generate code...
+Generate global initializations...
+Generate code initialization...
+Generate relocations...
+Memory area 0 contains  Data, Input, Output, Memory and Nonsafe data: size: 
+223887872 bytes, highest used address: 172221424, largest contiguous memory gap:
+51666448 bytes (23 %)
+Memory area 3 contains  Code: size: 1048576 bytes, highest used address: 259112,
+largest contiguous memory gap: 789464 bytes (75 %)
+Build complete -- 0 errors, 0 warnings : Ready for download
+Compilation successful: 00:00:05.8673458
+Writing boot application at C:\m4\h1\Application.app: 00:00:05.8676147
+Code generator: CODESYS.C4.Codex86-64.Ap.Codex86-64.Impl, Version=3.5.22.30 
+(little endian).
+BootApp finished: 00:00:06.0131702 C:\m4\h1\R6.fbsdev\Application.iecapp^\
+codesys_lock: command exited 0 after 26.5s
