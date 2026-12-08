@@ -3,7 +3,9 @@
 Copied (plan §9.0, copy-first) from the old tool, ``adapters/codesys4_project.py`` at the commit
 pinned in ``docs/reference-pins.md``. It is the input of the copied conversion, materializer and
 harness (device, libraries, tasks and source files of a project). Changes: typing only (mypy
-strict). The mutation positions come from ``project.py`` (the ``Project`` protocol), not from here.
+strict); fix (phase 4 clean-room finding): a ``TaskConfiguration.json`` that is not an object
+(``[]``, ``null``) is a ``Codesys4ProjectError``, not an ``AttributeError``. The mutation
+positions come from ``project.py`` (the ``Project`` protocol), not from here.
 """
 
 from __future__ import annotations
@@ -409,7 +411,7 @@ def _task_groups(path: Path) -> tuple[dict[str, object], ...]:
                 }
             result.append({"name": group_name, "tasks": normalized_tasks})
         return tuple(result)
-    except (OSError, TypeError, ValueError, json.JSONDecodeError) as error:
+    except (OSError, AttributeError, TypeError, ValueError, json.JSONDecodeError) as error:
         raise Codesys4ProjectError(
             f"Invalid CODESYS 4 task configuration: {path}: {error}"
         ) from error
