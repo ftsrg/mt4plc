@@ -1,0 +1,113 @@
+# Contract: `mt4plc.platforms.codesys.harness` (copied, plan §4, §9.0)
+
+Generates the CoUnit mutation harness directly in the source files of a **copy** of a CODESYS 4
+project: for each target an interface, a wrapper of the real FB, one copy of the FB per mutant
+(implementing the interface), a shadow test suite typed on the interface; and one `MUT_RUNNER`
+program for all targets of a run, scheduled in the project's task.
+
+Source: the old tool, `adapters/codesys4_mutation.py` (harness part) and `core/manager.py`
+(`_schedule_native_runner`) at the pinned commit. Approved changes (plan §3.3a, TODO.md Decided
+2026-12-07): several targets in one `MUT_RUNNER`; user METHODs and PROPERTYs carried and mutated;
+helper copies named `<helper>_HMut_<id>`.
+
+## Interface
+
+- `copy_native_project(layout, output_root) -> Path`: copies `layout.project_root` to
+  `output_root` (must not exist: `FileExistsError`) without `.bootapp`, `.compileContexts`,
+  `.intermediate` and `.library-cache`; then copies `.library-cache` separately (robocopy on
+  Windows, which handles paths near 260 characters; robocopy exit code >= 8 is a
+  `RuntimeError`). Returns the new root (no `\\?\` prefix).
+- `generate_native_artifacts(layout, project_root, target_name, suite_name, mutants,
+  auxiliary_mutants=None) -> RunnerTarget`: writes the harness of one target into
+  `<project_root>/Application.iecapp^` (the layout is of the same project). `mutants` are mt4plc
+  `Mutant`s located in `target_name` (its file or one of its METHOD/PROPERTY files);
+  `auxiliary_mutants` is a sequence of `(helper POU name, its mutants)`.
+- `write_runner(project_root, targets: Sequence[RunnerTarget])`: writes `MUT_RUNNER.prg.st`.
+- `schedule_runner(project_root)`: in `Application.iecapp^/TaskConfiguration.json`, the first task
+  of the first group calls only `MUT_RUNNER`, every other task calls nothing (JSON rewritten
+  with indent 2 and a final newline). No file: `FileNotFoundError`; no task: `ValueError`.
+- `interface_name_for(target_name)`: `ITF_<name without a leading FB_>` (`FB_Valve` ->
+  `ITF_Valve`, `Motor` -> `ITF_Motor`).
+- `RunnerTarget` (frozen): `target_name`, `wrapper_name`, `shadow_name`, `mutant_ids` (the ids
+  of `mutants` followed by those of `auxiliary_mutants`, in order).
+- `Codesys4MutationError(ValueError)`.
+
+## Generated objects for target `T` with test suite `S`
+
+All files are UTF-8, `\n` line endings. `I = interface_name_for(T)`.
+
+- **Interface** `I.itf` (`INTERFACE I` / `END_INTERFACE`) and `I.itf^/`:
+  - per VAR_INPUT / VAR_OUTPUT variable `v : type` of `T` (not VAR_IN_OUT): `v.prop` with
+    `PROPERTY_GET v : type` / `END_PROPERTY` and `PROPERTY_SET v : type` / `END_PROPERTY`
+    (type without an initial value);
+  - `Call.meth` (`METHOD Call`, empty VAR_INPUT) and `FB_Init.meth` (`METHOD FB_Init : BOOL` with
+    `bInitRetains : BOOL; bInCopyCode : BOOL;`);
+  - per user METHOD file of `T` (`T.fb.st^/<m>.meth.st`, not named `Call` or `FB_Init`): `<m>.meth`
+    with the METHOD header and its VAR_INPUT / VAR_OUTPUT / VAR_IN_OUT sections (local `VAR`,
+    `VAR_TEMP`, `VAR_STAT`, `VAR_INST` sections and the body removed), ending `END_METHOD`;
+  - per user PROPERTY file (`<p>.prop.st`): `<p>.prop` with one `PROPERTY_GET|SET p : type` /
+    `END_PROPERTY` per accessor the file has.
+- **Wrapper** `T_Wrapper.fb.st`: `FUNCTION_BLOCK T_Wrapper IMPLEMENTS I` with empty VAR_INPUT /
+  VAR_OUTPUT and `VAR fbReal : T; END_VAR`; in `T_Wrapper.fb.st^/`: per interface variable `v`,
+  `v.prop.st` whose GET reads `fbReal.v` and whose SET writes `fbReal.v` (empty SET for outputs);
+  `Call.meth.st` calling `fbReal();`; `FB_Init.meth.st`; per user METHOD `m` a `m.meth.st` with
+  the interface signature and the body `m := fbReal.m(<in> := <in>, <out> => <out>, ...);` (or
+  `fbReal.m(...);` without a return type); per user PROPERTY `p` a `p.prop.st` forwarding each
+  accessor to `fbReal.p`.
+- **Mutant copies** `Mutants/T_Mut_<id>.fb.st` for each mutant: `FUNCTION_BLOCK T_Mut_<id>
+  IMPLEMENTS I` with `T`'s declaration sections in which every interface variable `v` is renamed
+  `_mut_v` (a leading `_` of `v` dropped first); in `T_Mut_<id>.fb.st^/`: `v.prop.st` (GET/SET of
+  `_mut_v`), `Call.meth.st` holding `T`'s body with those renames (named arguments `v :=` inside a
+  call keep their name; member accesses `x.v` are not renamed), `FB_Init.meth.st`, and every user
+  METHOD/PROPERTY file of `T` with the same renames in its body lines (not in its headers or VAR
+  sections; names the METHOD declares itself shadow the FB's and are not renamed).
+  A mutant located in `T`'s own file is applied to `T`'s text; a mutant located in a METHOD or
+  PROPERTY file (`mutant.ref.child` set; the file is matched by its name,
+  case-insensitively) is applied to that file in this copy only. No such file:
+  `Codesys4MutationError`.
+- **Helper mutants** (`auxiliary_mutants`): per `(H, mutants)` and mutant `m`: a renamed copy
+  `Mutants/H_HMut_<id>.fn.st` (FUNCTION; the function's result variable renamed too) or
+  `.fb.st` (FB, with its METHOD/PROPERTY files copied into `H_HMut_<id>.fb.st^/`, the mutated one
+  mutated), and a copy `Mutants/T_Mut_<id>` of `T` (as above, unmutated) whose calls `H(` (FUNCTION)
+  or declarations `: H;` (FB) use `H_HMut_<id>`. A FUNCTION/FB declaration that cannot be renamed
+  is a `Codesys4MutationError`.
+- **Shadow suite** `S_Shadow.fb.st`: `S`'s text with its header replaced by `FUNCTION_BLOCK
+  S_Shadow EXTENDS coUnit.FB_TestSuite` and `: T;` replaced by `: I;`; its METHOD files are copied
+  into `S_Shadow.fb.st^/` with `sut()` replaced by `sut.Call()`.
+
+## Applying a mutant (`line`, `col`, `original`, `replacement`)
+
+`line` is 1-based, `col` the 1-based character column. If the text at that place is not
+`original` (case-insensitive), the unique occurrence of `original` on the line is used, or else
+the one within one column of `col`; otherwise `Codesys4MutationError("Mutation token mismatch
+...")`. A line outside the file is a `Codesys4MutationError`. A space is added before/after the
+replacement when it starts/ends with a letter or digit and touches a letter, digit or `_` (so
+`AND` -> `OR` stays a separate word).
+
+## `MUT_RUNNER.prg.st`
+
+For targets numbered `k = 1, 2, ...` in the given order: variables `fbReal_T<k> : <wrapper>`,
+`fbTestSuiteReal_T<k> : <shadow>`, `bBaselinePassed_T<k> : BOOL`, and per mutant id `<id>` of
+that target `fbMutant_<id>_T<k> : <target>_Mut_<id>`, `fbTestSuiteMutant_<id>_T<k> : <shadow>`,
+`bMutant_<id>_T<k>Killed : BOOL`; plus `iState`, `bStart`, `stResults : CoUnit.ST_TestSuiteResults`,
+`i : UINT`. State 0 binds every suite to its FB (`fbTestSuiteReal_T<k>(sut := fbReal_T<k>)`,
+`fbTestSuiteMutant_<id>_T<k>(sut := fbMutant_<id>_T<k>)`); 10 waits for
+`CoUnit.GVL_coUnit.coUnitRunner.AllTestSuitesFinished`; 11 copies the results; 12 sets the flags
+from `NumberOfFailedTests` by suite name. `CoUnit.RUN();` is called every cycle. A mutant
+evaluated by two targets appears once per target.
+
+## Observed
+
+- c4-cli compiles the generated harness of R6 for both targets with a METHOD mutant and a
+  PROPERTY mutant (`tests/fixtures/codesys_outputs/c4cli_r6_harness_ok.log`).
+- CODESYS 4 accepts interface objects as `*.itf` with `*.meth` / `*.prop` children (phase 4
+  probe).
+
+## Fixtures
+
+- R6 (`tests/fixtures/reference/R6_handmade`): two targets (`FB_Valve` with METHOD `Open` and
+  PROPERTY `IsOpen`; `FB_Pump` using an `FB_Valve` instance), shared helper `Fn_Clamp`, suites
+  `TS_Valve` / `TS_Pump` with METHOD tests. Mutants are built by hand (`Mutant(id, SourceRef(pou,
+  file, child), line, col, operator, original, replacement)`, `file` relative to the application
+  folder) or with `mt4plc.mutation.generate`.
+- R1-R5 for single-FB targets. Everything is file generation: no CODESYS is needed.
