@@ -12,6 +12,7 @@ import errno
 import hashlib
 import json
 import os
+import pathlib
 from datetime import UTC, timedelta
 from typing import TYPE_CHECKING
 
@@ -309,6 +310,35 @@ def test_a_failed_save_leaves_no_half_written_store(
     assert ws.all_rendered() == []
 
 
+def test_a_save_that_fails_before_any_folder_exists_raises_its_own_error(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The clean-up of the staging folder must not replace the error when there is nothing to
+    # clean up yet.
+    ws = _workspace(env)
+
+    def boom(self: object, *args: object, **kwargs: object) -> None:
+        raise OSError(errno.ENOSPC, "no space left")
+
+    monkeypatch.setattr(pathlib.Path, "mkdir", boom)
+    with pytest.raises(OSError, match="no space left") as raised:
+        ws.save_rendered(_rendered(FILES))
+    assert raised.value.errno == errno.ENOSPC
+    monkeypatch.undo()
+    assert ws.load_rendered(f"sha256:{HEX}") is None
+
+
+def test_an_invalid_store_is_reported_with_its_plain_path(env: Env) -> None:
+    ws = _workspace(env)
+    ws.save_rendered(_rendered(FILES))
+    (env.root / ".mt4plc" / "rendered" / HEX / "manifest.json").write_bytes(b"{")
+    shown = ws.rendered_dir(f"sha256:{HEX}") / "manifest.json"  # as the user's paths are written
+    with pytest.raises(UsageError) as raised:
+        ws.load_rendered(f"sha256:{HEX}")
+    assert str(raised.value).startswith(f"{shown} is not a valid rendered plan: ")
+    assert "\\\\?\\" not in str(raised.value)
+
+
 def test_a_leftover_staging_folder_is_not_a_rendered_plan(env: Env) -> None:
     ws = _workspace(env)
     ws.save_rendered(_rendered({"a.st": "a\n"}))
@@ -318,9 +348,13 @@ def test_a_leftover_staging_folder_is_not_a_rendered_plan(env: Env) -> None:
         (env.root / ".mt4plc" / "rendered" / HEX / "manifest.json").read_bytes()
     )
     assert [r.manifest.test_fb for r in ws.all_rendered()] == ["TS_X"]
-    # Saving again replaces a stale staging folder.
+    # Saving again replaces a stale staging folder: nothing of it reaches the store.
+    (staging / "files").mkdir()
+    (staging / "files" / "stale.st").write_bytes(b"stale\n")
     ws.save_rendered(_rendered({"a.st": "b\n"}))
     assert not staging.exists()
+    final = env.root / ".mt4plc" / "rendered" / HEX
+    assert sorted(p.name for p in (final / "files").iterdir()) == ["a.st"]
     loaded = ws.load_rendered(f"sha256:{HEX}")
     assert loaded is not None
     assert dict(loaded.files) == {"a.st": "b\n"}
