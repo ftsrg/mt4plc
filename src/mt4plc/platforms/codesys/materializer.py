@@ -6,7 +6,8 @@ commit pinned in ``docs/reference-pins.md``. Changes: imports; typing (``adapter
 validation, which writes the object inventory of the check record there (plan §3.3). Fix
 (phase 4 clean-room review): the manifest is written with LF line endings (CRLF under Windows
 text defaults before; mt4plc writes no CR, phase 1); a manifest that is JSON but not an object
-is treated as damaged (rebuild) instead of raising ``AttributeError``.
+is treated as damaged (rebuild) instead of raising ``AttributeError``, and so is one that is not
+UTF-8 (it raised ``UnicodeDecodeError``).
 """
 
 from __future__ import annotations
@@ -131,7 +132,7 @@ class Codesys4Materializer:
             return None
         try:
             manifest: dict[str, Any] = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):  # ValueError: not UTF-8 (UnicodeDecodeError), not JSON
             return None
         if not isinstance(manifest, dict):  # damaged: valid JSON, but not a manifest
             return None
