@@ -248,3 +248,55 @@ def test_real_os_lock_excludes_a_second_holder(tmp_path: Path) -> None:
         pass  # pragma: no cover - the lock is never acquired
     with codesys_lock("third", wait_s=0, environ=environ):
         pass
+
+
+# ---------------------------------------------------------------------- mutation triage (phase 4)
+
+
+def test_lock_dir_without_localappdata_is_the_developer_tools_fallback() -> None:
+    # tools/codesys_lock.py: Path.home() / ".local" / "state" / "mt4plc" without LOCALAPPDATA.
+    from pathlib import Path
+
+    assert lock_dir({}) == Path.home() / ".local" / "state" / "mt4plc"
+
+
+def _told_while_held_by(tmp_path: Path, record: bytes) -> list[str]:
+    directory = tmp_path / "mt4plc"
+    directory.mkdir()
+    (directory / "codesys.lock.json").write_bytes(record)
+    told: list[str] = []
+    clock = _Clock()
+    with codesys_lock(
+        "x",
+        wait_s=10,
+        environ={"LOCALAPPDATA": str(tmp_path)},
+        on_wait=told.append,
+        try_lock=_FakeOsLock(busy_polls=1).try_lock,
+        unlock=lambda handle: None,
+        sleep=clock.sleep,
+        monotonic=clock.monotonic,
+    ):
+        pass
+    return told
+
+
+def test_a_holder_without_a_label_is_named_by_its_command(tmp_path: Path) -> None:
+    record = {"pid": 42, "label": "", "command": ["pytest", "-m", "codesys"]}
+    told = _told_while_held_by(tmp_path, json.dumps(record).encode())
+    assert told == ["waiting for the CODESYS lock (held by pid 42: ['pytest', '-m', 'codesys'])"]
+
+
+def test_the_holder_record_is_read_as_utf8(tmp_path: Path, windows_text_defaults: None) -> None:
+    told = _told_while_held_by(tmp_path, '{"pid": 42, "label": "Prüfung"}'.encode())
+    assert told == ["waiting for the CODESYS lock (held by pid 42: Prüfung)"]
+
+
+def test_a_record_without_a_pid_names_no_pid(tmp_path: Path) -> None:
+    # _holder_pid: "" when the record has no pid (so no MT4PLC_CODESYS_LOCK_HELD value matches).
+    from mt4plc.platforms.codesys.lock import _holder_pid
+
+    info = tmp_path / "codesys.lock.json"
+    info.write_text('{"label": "x"}', encoding="utf-8")
+    assert _holder_pid(info) == ""
+    info.write_text('{"pid": 7}', encoding="utf-8")
+    assert _holder_pid(info) == "7"

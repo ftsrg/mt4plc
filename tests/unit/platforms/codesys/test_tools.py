@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -72,7 +73,7 @@ def test_no_user_means_no_login_and_no_stale_login_in_the_child(tmp_path: Path) 
 @pytest.mark.parametrize(
     ("missing", "what"),
     [
-        ("MT4PLC_C4CLI", "c4-cli"),
+        ("MT4PLC_C4CLI", "c4-cli (CODESYS 4 compiler)"),
         ("MT4PLC_CODESYS35", "CODESYS 3.5"),
         ("MT4PLC_PLC_SERVICE", "the virtual PLC service"),
     ],
@@ -80,7 +81,7 @@ def test_no_user_means_no_login_and_no_stale_login_in_the_child(tmp_path: Path) 
 def test_a_missing_key_names_it(tmp_path: Path, missing: str, what: str) -> None:
     environ = _tools_dir(tmp_path)
     del environ[missing]
-    with pytest.raises(ConfigError, match=f"{what}.*set {missing}"):
+    with pytest.raises(ConfigError, match=rf"^{re.escape(what)}: set {missing} \(looked in "):
         codesys_tools(load_env(_project(tmp_path), environ), {})
 
 
