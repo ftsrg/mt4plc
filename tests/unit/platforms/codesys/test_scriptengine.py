@@ -56,6 +56,12 @@ RECORDED_RUN = FIXTURES / "codesys_outputs" / "counit_r6_run_all.xml"
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="CODESYS.exe stand-in is a .cmd")
 
 
+@pytest.fixture(autouse=True)
+def _short_drain_join(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stand-in that leaves a grandchild holding the pipes must not cost 30 s per reader."""
+    monkeypatch.setattr(scriptengine._Drain, "JOIN_SECONDS", 3.0)
+
+
 # ----------------------------------------------------------------------------- helpers
 
 
@@ -520,16 +526,47 @@ class TestCampaignScript:
 # ----------------------------------------------------------------------------- the adapter's proces
 
 
+# Every stand-in starts with this: `hang()` waits like a CODESYS that does not quit, but ends by
+# itself when its parent is gone (on POSIX the adapter's `process.kill()` ends only the shell that
+# `shell=True` starts, so the stand-in would otherwise linger and keep the pipes open).
+STAND_IN_PRELUDE = """\
+import os as _os
+import time as _time
+
+_PARENT = _os.getppid()
+
+
+def hang(seconds=120):
+    end = _time.time() + seconds
+    while _time.time() < end and (_os.name == "nt" or _os.getppid() == _PARENT):
+        _time.sleep(0.2)
+
+
+"""
+
+
 def _stand_in(tmp_path: Path, body: str) -> str:
-    """A CODESYS.cmd that runs ``body`` (Python) with the arguments CODESYS would get."""
+    """A CODESYS stand-in that runs ``body`` (Python) with the arguments CODESYS would get.
+
+    Windows: ``CODESYS.cmd``. POSIX: an executable ``#!/bin/sh`` script (contract S-T7: the
+    adapter starts its command text through the shell, so an executable at a path without spaces
+    or quotes runs there too).
+    """
     root = tmp_path / "install"
     (root / "Common").mkdir(parents=True)
     (root / "Profiles").mkdir()
     (root / "Profiles" / "Test Profile.profile.xml").write_text("<profile/>", encoding="utf-8")
     program = root / "standin.py"
-    program.write_text(textwrap.dedent(body), encoding="utf-8")
-    command = root / "Common" / "CODESYS.cmd"
-    command.write_text(f'@"{sys.executable}" "{program}" %*\r\n', encoding="utf-8")
+    program.write_text(STAND_IN_PRELUDE + textwrap.dedent(body), encoding="utf-8")
+    if sys.platform == "win32":
+        command = root / "Common" / "CODESYS.cmd"
+        command.write_text(f'@"{sys.executable}" "{program}" %*\r\n', encoding="utf-8")
+    else:
+        command = root / "Common" / "CODESYS"
+        command.write_text(
+            f'#!/bin/sh\nexec "{sys.executable}" "{program}" "$@"\n', encoding="utf-8"
+        )
+        command.chmod(0o755)
     return str(command)
 
 
@@ -577,7 +614,6 @@ def _record(tmp_path: Path) -> dict[str, Any]:
     return record
 
 
-@windows_only
 class TestRunScript:
     def test_command_line_script_file_and_result(self, tmp_path: Path) -> None:
         adapter = Codesys35Adapter(
@@ -707,13 +743,19 @@ class TestRunScript:
 
 
 def _alive(pid: int) -> bool:
-    out = subprocess.run(
-        ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout
-    return re.search(rf"\b{pid}\b", out) is not None
+    if sys.platform == "win32":
+        out = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        return re.search(rf"\b{pid}\b", out) is not None
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+    return state != "Z"  # a zombie has ended; only its parent has not collected it yet
 
 
 def _wait_dead(pid: int, seconds: float = 8.0) -> bool:
@@ -731,7 +773,7 @@ HANGING = """
     open(os.environ["PIDS"], "w").write(f"{os.getpid()} {child.pid}")
     script = [a.split("=", 1)[1] for a in sys.argv if a.startswith("--runscript=")][0]
     open(os.environ["SCRIPT_PATH"], "w").write(script)
-    time.sleep(120)
+    hang()
 """
 
 
@@ -1192,14 +1234,16 @@ JOB_RUNNER = """
     sys.stdout.flush()
     if os.environ.get("MARKER_WRITE") and marker:
         written = os.environ["MARKER_WRITE"]
-        open(marker, "w").write("" if written == "EMPTY" else written)
-        time.sleep(120)
+        open(marker + ".tmp", "w").write("" if written == "EMPTY" else written)
+        os.replace(marker + ".tmp", marker)
+        hang()
+        os._exit(0)  # the job itself is not run: it would write its own marker over this one
 
 
     class System:
         def exit(self, code=0):
             if os.environ.get("AFTER_EXIT") == "hang":
-                time.sleep(120)
+                hang()
             raise SystemExit(code)
 
 
@@ -1226,7 +1270,6 @@ def _run_job(tmp_path: Path, job: str, **env: str) -> subprocess.CompletedProces
     return _job(tmp_path, **env)._run_script(str(tmp_path / "p.project"), job)
 
 
-@windows_only
 class TestStepNameAndScriptFile:
     @pytest.mark.parametrize(
         ("step", "expected"),
@@ -1297,7 +1340,6 @@ class TestStepNameAndScriptFile:
         assert not Path(record["script_path"]).exists()
 
 
-@windows_only
 class TestCompletionMarker:
     """The job writes the marker just before it ends; the adapter ends the process and takes the
     marker's integer as the result (empty -> 0)."""
@@ -1360,7 +1402,6 @@ class TestCompletionMarker:
             _run_job(tmp_path, "exit_code = 5\n")
 
 
-@windows_only
 class TestTheJobsErrorHook:
     def test_except_exception_with_exit_code_one_writes_the_traceback(self, tmp_path: Path) -> None:
         job = (
@@ -1382,7 +1423,6 @@ class TestTheJobsErrorHook:
 # ----------------------------------------------------------------------------- the command line
 
 
-@windows_only
 class TestCommandLine:
     def _argv(self, tmp_path: Path, **kwargs: Any) -> list[str]:
         adapter = Codesys35Adapter(_stand_in(tmp_path, RECORDING), env=_env(tmp_path))
@@ -1436,7 +1476,7 @@ class TestCommandLine:
     def test_the_profile_is_the_file_name_without_the_suffix(self, tmp_path: Path) -> None:
         # `Path(binary).resolve().parent.parent / "Profiles"`: a path with `..` resolves too
         binary = _stand_in(tmp_path, RECORDING)
-        indirect = str(Path(binary).parent / ".." / "Common" / "CODESYS.cmd")
+        indirect = str(Path(binary).parent / ".." / "Common" / Path(binary).name)
         Codesys35Adapter(indirect, env=_env(tmp_path))._run_script(
             str(tmp_path / "p.project"), "pass\n"
         )
@@ -1465,6 +1505,7 @@ class TestCommandLine:
         Codesys35Adapter(binary, env=_env(tmp_path))._run_script(str(tmp_path / "p"), "pass\n")
         assert _record(tmp_path)["argv"][0] == "--profile=Test Profile"
 
+    @windows_only
     def test_paths_are_given_without_the_extended_prefix(self, tmp_path: Path) -> None:
         extended = "\\\\?\\" + str(tmp_path / "p.project")
         adapter = Codesys35Adapter(_stand_in(tmp_path, RECORDING), env=_env(tmp_path))
@@ -1515,7 +1556,6 @@ class TestCommandLine:
 # ----------------------------------------------------------------------------- waiting
 
 
-@windows_only
 class TestWaiting:
     def test_a_job_that_prints_a_lot_on_both_streams_still_ends(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1542,7 +1582,7 @@ class TestWaiting:
             script = [a.split("=", 1)[1] for a in sys.argv if a.startswith("--runscript=")][0]
             json.dump({"script": script, "pid": os.getpid()}, open(os.environ["REC"], "w"))
             print("still working with pw-timeout-secret", flush=True)
-            time.sleep(120)
+            hang()
         """
         adapter = Codesys35Adapter(
             _stand_in(tmp_path, body), env=_env(tmp_path), secrets=("pw-timeout-secret",)
@@ -1565,7 +1605,7 @@ SLEEPER = """
     import json, os, sys, time
     script = [a.split("=", 1)[1] for a in sys.argv if a.startswith("--runscript=")][0]
     json.dump({"script": script, "pid": os.getpid()}, open(os.environ["REC"], "w"))
-    time.sleep(8)
+    hang(8)
 """
 
 REAL_RUN = subprocess.run
