@@ -421,3 +421,175 @@ def test_recorded_r6_gate_maps_the_time_mutant() -> None:
         },
         (),
     )
+
+
+# ---------------------------------------------------------------------- mutation triage (phase 4)
+# Expected values follow the docstrings of outcomes.py, worked out by hand for each input.
+
+
+def test_a_namespaced_report_is_read_by_local_tag_names(tmp_path: Path) -> None:
+    # ElementTree names a namespaced tag "{uri}testcase"; the namespace is not part of the name.
+    path = tmp_path / "ns.xml"
+    path.write_text(
+        '<testsuites xmlns="urn:counit"><testsuite>'
+        + _case("fbTestSuiteReal_T1", "T_a")
+        + _case("fbTestSuiteMutant_m_00000001_T1", "T_a", failure=True)
+        + "</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    result = evaluate(path, [RunTarget("TS_A", ("m_00000001",))])
+    assert result.baseline == {"TS_A": True}
+    assert result.results == {
+        "m_00000001": MutantResult(MutantStatus.DEAD, ("TS_A",), ("TS_A.T_a",))
+    }
+
+
+def test_testcases_of_other_programs_and_without_a_classname_are_skipped(tmp_path: Path) -> None:
+    report = _write(
+        tmp_path,
+        '<testcase name="x"><failure/></testcase>',  # no classname
+        f'<testcase name="y" classname="{SUITE.replace("MUT_RUNNER.", "PLC_PRG.")}suite"/>',
+        _case("fbTestSuiteReal_T1", "T_a"),
+        _case("fbTestSuiteMutant_m_00000001_T1", "T_a"),
+    )
+    result = evaluate(report, [RunTarget("TS_A", ("m_00000001",))])
+    assert result.baseline == {"TS_A": True}
+    assert result.results == {"m_00000001": MutantResult(MutantStatus.LIVE, ("TS_A",), ())}
+
+
+def test_a_failing_testcase_without_a_name_is_named_unnamed(tmp_path: Path) -> None:
+    from mt4plc.platforms.codesys.outcomes import UNNAMED
+
+    report = _write(
+        tmp_path,
+        _case("fbTestSuiteReal_T1", "T_a"),
+        f'<testcase classname="{SUITE}fbTestSuiteMutant_m_00000001_T1"><failure/></testcase>',
+    )
+    result = evaluate(report, [RunTarget("TS_A", ("m_00000001",))])
+    assert result.results["m_00000001"].killing_tests == (f"TS_A.{UNNAMED}",)
+
+
+def test_evaluate_a_test_fb_used_twice_fails_when_its_first_baseline_fails(tmp_path: Path) -> None:
+    report = _write(
+        tmp_path,
+        _case("fbTestSuiteReal_T1", "T_a", failure=True),
+        _case("fbTestSuiteReal_T2", "T_b"),
+    )
+    result = evaluate(report, [RunTarget("TS_A", ()), RunTarget("TS_A", ())])
+    assert result.baseline == {"TS_A": False}
+    assert result.failures == {"TS_A": ("T_a",)}
+
+
+def test_evaluate_a_missing_suite_does_not_hide_the_next_mutants(tmp_path: Path) -> None:
+    report = _write(
+        tmp_path,
+        _case("fbTestSuiteReal_T1", "T_a"),
+        _case("fbTestSuiteReal_T2", "T_c"),
+        # target 1: m_00000001 has no suite, m_00000002 and m_00000003 have one
+        _case("fbTestSuiteMutant_m_00000002_T1", "T_a", failure=True),
+        _case("fbTestSuiteMutant_m_00000003_T1", "T_a"),
+        # target 2: m_00000002 has no suite (so it is incomplete), m_00000004 has one
+        _case("fbTestSuiteMutant_m_00000004_T2", "T_c"),
+    )
+    targets = [
+        RunTarget("TS_A", ("m_00000001", "m_00000002", "m_00000003")),
+        RunTarget("TS_B", ("m_00000002", "m_00000004")),
+    ]
+    result = evaluate(report, targets)
+    assert result.missing == ("m_00000001", "m_00000002")
+    assert result.results == {
+        "m_00000003": MutantResult(MutantStatus.LIVE, ("TS_A",), ()),
+        "m_00000004": MutantResult(MutantStatus.LIVE, ("TS_B",), ()),
+    }
+
+
+def test_a_diagnostic_without_locations_prints_its_message() -> None:
+    from mt4plc.platforms.codesys.outcomes import Diagnostic
+
+    assert str(Diagnostic("Build failed", ())) == "Build failed"
+
+
+def test_a_line_that_starts_a_new_location_ends_an_unfinished_one() -> None:
+    # The first path line never reaches "(line, column, length: n)": the next line starts a path
+    # of its own, so only that one is a location, and the message is the line before it.
+    output = "Identifier 'X' not defined\nC:\\a\\b.st\nC:\\c\\d.st (1, 0, length: 1)\n"
+    (found,) = diagnostics(output)
+    assert found.locations == ("C:\\c\\d.st (1, 0, length: 1)",)
+    assert found.message == "C:\\a\\b.st"
+
+
+def test_locations_after_a_related_position_belong_to_the_same_message() -> None:
+    output = (
+        "Duplicate definition 'X'\n"
+        "C:\\a\\b.st (1, 0, length: 1)\n"
+        "Related position C:\\a\\c.st\n"
+        "C:\\a\\d.st (2, 0, length: 1)\n"
+    )
+    (found,) = diagnostics(output)
+    assert found.message == "Duplicate definition 'X'"
+    assert found.locations == (
+        "C:\\a\\b.st (1, 0, length: 1)",
+        "Related position C:\\a\\c.st",
+        "C:\\a\\d.st (2, 0, length: 1)",
+    )
+
+
+def test_locations_with_no_message_before_them_are_no_diagnostic() -> None:
+    output = "C:\\a\\b.st (1, 0, length: 1)\nC:\\a\\c.st (2, 0, length: 1)\n"
+    assert diagnostics(output) == ()
+
+
+@pytest.mark.parametrize(
+    ("word", "continues"),
+    [("b" * 9, False), ("b" * 10, True)],  # 70 + blank + 9 = 80 fits; 70 + blank + 10 does not
+)
+def test_a_line_continues_only_when_the_next_word_did_not_fit_in_80_columns(
+    word: str, continues: bool
+) -> None:
+    from mt4plc.platforms.codesys.outcomes import WRAP, _continues
+
+    assert WRAP == 80
+    assert _continues("a" * 70, f"{word} rest of it") is continues
+    assert _continues("a" * 70 + "  ", f"{word} rest of it") is continues  # trailing blanks
+
+
+def test_a_wrapped_message_is_joined_back_only_as_far_as_it_wraps() -> None:
+    # Two progress lines, then a message wrapped over two lines (its second line's first word
+    # did not fit after the 77-character first line, whose wrapping blank stays at its end),
+    # then its location.
+    first = "Cannot convert " + "x" * 59 + " to "
+    output = (
+        f"Typify code...\nGenerate code...\n{first}\nTIME_TYPE \nC:\\a\\b.st (1, 0, length: 1)\n"
+    )
+    (found,) = diagnostics(output)
+    assert found.message == f"{first}TIME_TYPE"
+    assert found.message.startswith("Cannot convert ")
+
+
+def test_an_error_count_mismatch_names_both_counts() -> None:
+    output = (
+        "Identifier 'X' not defined\nC:\\a\\b.st (1, 0, length: 1)\n"
+        "Build complete -- 2 errors, 3 warnings : No download possible\n"
+    )
+    with pytest.raises(ToolFailure) as failure:
+        gate_errors(output)
+    assert str(failure.value) == (
+        "c4-cli reported 2 errors and 3 warnings, but 1 messages with a location were read; "
+        "warnings cannot be told from errors"
+    )
+
+
+def test_errors_in_no_mutant_are_listed_by_file_line_and_message() -> None:
+    output = "Identifier 'X' not defined\nC:\\a\\PLC_PRG.prg.st (4, 0, length: 1)\n"
+    assert gate_errors(output) == ({}, ("PLC_PRG.prg.st line 4: Identifier 'X' not defined",))
+
+
+def test_code_generator_reads_a_line_wrapped_between_words() -> None:
+    output = "Code \ngenerator: CODESYS.Native, \nVersion=3.5.22.30\n"
+    assert code_generator(output) == "CODESYS.Native 3.5.22.30"
+
+
+def test_inventory_is_read_as_utf8(tmp_path: Path, windows_text_defaults: None) -> None:
+    path = tmp_path / "inventory.txt"
+    path.write_bytes("Application\nPr\u00fcfstand\n".encode())
+    assert inventory(path) == ("Application", "Pr\u00fcfstand")

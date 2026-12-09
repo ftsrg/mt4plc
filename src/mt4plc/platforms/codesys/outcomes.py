@@ -41,6 +41,7 @@ MAX_LOCATION_LINES = 12  # a location path of up to about 900 characters
 _SUMMARY = re.compile(r"(?i)Build complete -- (\d+) errors?, (\d+) warnings?")
 _NOT_AN_ERROR = "will be reported in future versions"
 _CODE_GENERATOR = re.compile(r"Code generator:\s*([^,\s]+),\s*Version=([0-9][0-9.]*[0-9])")
+UNNAMED = "?"  # the name of a <testcase> without a name attribute
 
 
 @dataclass(frozen=True)
@@ -60,7 +61,7 @@ class Evaluation:
 
 
 def _local(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1]
+    return tag.rpartition("}")[2]
 
 
 def _cases(path: Path) -> dict[tuple[str | None, int], list[tuple[str, bool]]]:
@@ -69,12 +70,13 @@ def _cases(path: Path) -> dict[tuple[str | None, int], list[tuple[str, bool]]]:
     for case in ET.parse(path).getroot().iter():
         if _local(case.tag) != "testcase":
             continue
-        match = _SUITE.search(case.attrib.get("classname", ""))
+        classname = case.attrib.get("classname")
+        match = None if classname is None else _SUITE.search(classname)
         if match is None:
             continue
         failed = any(_local(child.tag) in {"failure", "error"} for child in case)
         key = (match.group(1), int(match.group(2)))
-        suites.setdefault(key, []).append((case.attrib.get("name", "?"), failed))
+        suites.setdefault(key, []).append((case.attrib.get("name", UNNAMED), failed))
     return suites
 
 
@@ -152,16 +154,16 @@ def _location_end(lines: Sequence[str], start: int) -> int | None:
     A location starts on a line that begins with a drive (``C:\\``) or ``\\\\`` and takes the
     following lines until the text joined so far ends with ``(<line>, <column>, length: <n>)``.
     No line length is assumed: c4-cli word-wraps, and breaks a word longer than a line anywhere.
+    A following line that starts a location of its own (a drive, ``\\\\`` or ``Related
+    position``) ends the search: the location started at ``start`` is then not one.
     """
     if not _PATH_START.match(lines[start]):
         return None
-    joined = ""
     for end in range(start, min(len(lines), start + MAX_LOCATION_LINES)):
         line = lines[end]
         if end > start and (_PATH_START.match(line) or line.startswith(_RELATED)):
             return None
-        joined += line
-        if _POSITION_END.search(joined):
+        if _POSITION_END.search("".join(lines[start : end + 1])):
             return end + 1
     return None
 
@@ -185,7 +187,7 @@ def _locations(lines: Sequence[str], start: int) -> tuple[list[str], int]:
 
 def _continues(line: str, following: str) -> bool:
     """Whether ``following`` is the wrapped rest of ``line`` (its first word did not fit)."""
-    first_word = following.split(" ", 1)[0]
+    first_word = following.partition(" ")[0]
     return len(line.rstrip()) + 1 + len(first_word) > WRAP
 
 
