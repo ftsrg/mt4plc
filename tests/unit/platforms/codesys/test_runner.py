@@ -556,3 +556,543 @@ def test_waiting_for_the_lock_is_told_on_stderr(capsys: pytest.CaptureFixture[st
     tell_waiting("waiting for the CODESYS lock (held by pid 42: check R6)")
     err = capsys.readouterr().err
     assert err == "mt4plc: waiting for the CODESYS lock (held by pid 42: check R6)\n"
+
+
+# ---------------------------------------------------------------------- mutation triage (phase 4)
+# Each test below kills mutants that survived the phase 4 mutation run (docs/phase-reports/
+# phase-4.md, "Mutation gate"). The work-folder layout and the log names are what a user sees:
+# messages name the logs, `run` keeps them in the run's workdir, and the gate log of a real run is
+# recorded as `c4cli_gate_1.log` (tests/fixtures/codesys_outputs/SOURCE.md). The work folders are
+# `<work root>\<letter><10 hex>`, 11 characters (phase 4 report, change 7: short work roots).
+
+
+class RecordingBackend(FakeBackend):
+    """A fake backend that records every argument and, like the real tools, writes its logs."""
+
+    def __init__(self, report: str = "", compile_outputs: tuple[str, ...] = ()) -> None:
+        super().__init__(report, compile_outputs)
+        self.args: list[tuple[str, tuple[Path, ...]]] = []
+        self.compiled: list[Compiled] = []
+        self.versions_of: list[Compiled] = []
+
+    def restore(self, project_root: Path, log: Path) -> None:
+        self.args.append(("restore", (project_root, log)))
+        log.write_text("restore\n", encoding="utf-8")
+        super().restore(project_root, log)
+
+    def compile(self, project_root: Path, out: Path, log: Path) -> Compiled:
+        self.args.append(("compile", (project_root, out, log)))
+        log.write_text("compile\n", encoding="utf-8")
+        compiled = super().compile(project_root, out, log)
+        self.compiled.append(compiled)
+        return compiled
+
+    def materialize(self, project_root: Path, project35: Path, logs: Path) -> tuple[str, ...]:
+        self.args.append(("materialize", (project_root, project35, logs)))
+        (logs / "p35_inventory.txt").write_text("Application\n", encoding="utf-8")
+        return super().materialize(project_root, project35, logs)
+
+    def execute(self, project35: Path, result: Path, messages: Path) -> None:
+        self.args.append(("execute", (project35, result, messages)))
+        super().execute(project35, result, messages)
+        (result.parent / "plc_dump.bin").write_bytes(b"\x00\x01")
+
+    def versions(self, compiled: Compiled) -> dict[str, str]:
+        self.versions_of.append(compiled)
+        return super().versions(compiled)
+
+
+def _work_folder(path: Path, letter: str, parent: Path) -> None:
+    assert path.parent == parent
+    assert path.name[0] == letter
+    assert len(path.name) == 11
+    int(path.name[1:], 16)  # 10 hex digits
+
+
+def test_check_gives_each_tool_step_its_folder_and_log(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    report = _report(_case("fbTestSuiteReal_T1", "Test_Open"))
+    backend = RecordingBackend(report)
+    record = _runner(backend, tmp_path).check(r6.targets[0], TestRef("TS_Valve"), project)
+
+    assert record.ok is True
+    assert record.messages == ()
+    steps = [step for step, _ in backend.args]
+    assert steps == ["restore", "compile", "materialize", "compile", "materialize", "execute"]
+    copy = backend.args[0][1][0]
+    c_folder = copy.parent
+    _work_folder(c_folder, "c", work_root({"LOCALAPPDATA": str(tmp_path / "local")}))
+    assert copy == c_folder / "p.fbsdev"
+    assert backend.args[0][1] == (copy, c_folder / "c4cli_restore.log")
+    assert backend.args[1][1] == (copy, c_folder / "out", c_folder / "c4cli_compile.log")
+    assert backend.versions_of == [backend.compiled[0]]
+    assert backend.args[2][1] == (copy, c_folder / PROJECT35, c_folder)
+    harness = backend.args[3][1][0]
+    t_folder = harness.parent
+    _work_folder(t_folder, "t", c_folder)
+    assert harness == t_folder / "p.fbsdev"
+    assert backend.args[3][1] == (harness, t_folder / "out", t_folder / "c4cli_harness.log")
+    assert backend.args[4][1] == (harness, t_folder / PROJECT35, t_folder)
+    assert backend.args[5][1] == (t_folder / PROJECT35, t_folder / RESULT, t_folder / MESSAGES)
+
+
+def test_check_failures_are_false_not_just_falsy_and_name_the_log(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    output = "Identifier 'G1' not defined \nC:\\x\\PLC_PRG.prg.st (11, 0, length: 2)\n"
+    backend = RecordingBackend(compile_outputs=(output,))
+    record = _runner(backend, tmp_path).check(r6.targets[0], TestRef("TS_Valve"), project)
+    assert record.ok is False
+    assert record.inventory == ()
+    compile_log = backend.args[1][1][2]
+    assert record.messages[-1] == f"c4-cli log: {compile_log}"
+
+    bad_harness = "'Open' is no component \nC:\\w\\TS_Valve_Shadow.fb.st (3, 4, length: 4)\n"
+    backend = RecordingBackend(compile_outputs=("", bad_harness))
+    record = _runner(backend, tmp_path / "2").check(r6.targets[0], TestRef("TS_Valve"), project)
+    assert record.ok is False
+    assert record.messages[-1] == f"c4-cli log: {backend.args[3][1][2]}"
+
+
+def test_check_lists_at_most_max_compile_messages_diagnostics(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    from mt4plc.platforms.codesys.runner import MAX_COMPILE_MESSAGES
+
+    count = MAX_COMPILE_MESSAGES + 3
+    output = "".join(
+        f"Identifier 'G{i}' not defined \nC:\\x\\PLC_PRG.prg.st ({i + 1}, 0, length: 2)\n"
+        for i in range(count)
+    )
+    record = _runner(RecordingBackend(compile_outputs=(output,)), tmp_path).check(
+        r6.targets[0], TestRef("TS_Valve"), project
+    )
+    assert len(record.messages) == MAX_COMPILE_MESSAGES + 1
+    assert record.messages[MAX_COMPILE_MESSAGES - 1].endswith(
+        f"'G{MAX_COMPILE_MESSAGES - 1}' not defined"
+    )
+    assert record.messages[-1].startswith("c4-cli log: ")
+
+
+def test_a_copy_with_a_library_cache_is_not_restored(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    # Module docstring, check step 1: libraries are restored only when the copy has no cache.
+    import shutil
+
+    from mt4plc.platforms.codesys.project import open_project
+
+    root = tmp_path / "R6.fbsdev"
+    shutil.copytree(project.root, root)
+    (root / ".library-cache" / "lib").mkdir(parents=True)
+    (root / ".library-cache" / "lib" / "a.library").write_bytes(b"LIB")
+    cached = open_project(root, project.settings)
+    backend = RecordingBackend()
+    _runner(backend, tmp_path).check(r6.targets[0], TestRef("TS_Valve"), cached, baseline=False)
+    assert [step for step, _ in backend.args] == ["compile", "materialize"]
+
+
+def test_the_backend_factory_gets_the_project_and_the_lock_labels_name_the_step(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = RecordingBackend(_all_suites_report())
+    opened: list[object] = []
+    labels: list[str] = []
+
+    @contextlib.contextmanager
+    def lock(label: str) -> Iterator[None]:
+        labels.append(label)
+        yield
+
+    def factory(codesys: CodesysProject) -> FakeBackend:
+        opened.append(codesys)
+        return backend
+
+    runner = CodesysRunner(
+        factory, environ={"LOCALAPPDATA": str(tmp_path / "local")}, lock=lock, clock=Steps()
+    )
+    run = _plan(r6, project, tmp_path, runner)
+    runner.execute(runner.prepare(run))
+    assert opened == [project, project, project]
+    assert labels == ["mt4plc check FB_Valve", "mt4plc prepare r0001", "mt4plc execute r0001"]
+
+
+def test_the_default_lock_is_the_machine_lock_with_its_wait_and_message(
+    r6: Config, project: CodesysProject, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mt4plc.platforms.codesys import runner as runner_module
+
+    taken: list[tuple[str, dict[str, object]]] = []
+
+    @contextlib.contextmanager
+    def machine_lock(label: str, **kwargs: object) -> Iterator[None]:
+        taken.append((label, kwargs))
+        yield
+
+    monkeypatch.setattr(runner_module, "codesys_lock", machine_lock)
+    runner = CodesysRunner(
+        lambda codesys: FakeBackend(), environ={"LOCALAPPDATA": str(tmp_path)}, clock=Steps()
+    )
+    runner.check(r6.targets[0], TestRef("TS_Valve"), project, baseline=False)
+    assert taken == [
+        (
+            "mt4plc check FB_Valve",
+            {"wait_s": runner_module.LOCK_WAIT_S, "on_wait": runner_module.tell_waiting},
+        )
+    ]
+
+
+def test_tell_waiting_flushes_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The line must show while mt4plc waits, also when stderr is a buffered stream.
+    import io
+
+    class Buffered(io.StringIO):
+        flushed = 0
+
+        def flush(self) -> None:
+            Buffered.flushed += 1
+            super().flush()
+
+    stream = Buffered()
+    monkeypatch.setattr("sys.stderr", stream)
+    tell_waiting("waiting")
+    assert stream.getvalue() == "mt4plc: waiting\n"
+    assert Buffered.flushed >= 1
+
+
+def test_execute_needs_a_codesys_project_and_its_own_state_messages(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    runner = _runner(FakeBackend(), tmp_path)
+    run = _plan(r6, project, tmp_path, runner)
+    with pytest.raises(UsageError, match=r"^execute needs a run prepared by the codesys runner$"):
+        runner.execute(PreparedRun(run, {}, state=None))
+    with pytest.raises(TypeError, match=r"needs a CODESYS project, not object$"):
+        runner.check(r6.targets[0], TestRef("TS_Valve"), object())  # type: ignore[arg-type]
+
+
+# ---- prepare
+
+
+def test_prepare_gives_the_gate_and_the_build_their_folders_and_logs(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = RecordingBackend(_all_suites_report())
+    runner = _runner(backend, tmp_path)
+    run = _plan(r6, project, tmp_path, runner)
+    backend.args.clear()
+    prepared = runner.prepare(run)
+
+    assert [step for step, _ in backend.args] == ["restore", "compile", "materialize"]
+    pristine = backend.args[0][1][0]
+    r_folder = pristine.parent
+    _work_folder(r_folder, "r", work_root({"LOCALAPPDATA": str(tmp_path / "local")}))
+    assert pristine == r_folder / "pristine.fbsdev"
+    assert backend.args[0][1] == (pristine, r_folder / "c4cli_restore.log")
+    gate = r_folder / "g1.fbsdev"
+    assert backend.args[1][1] == (gate, r_folder / "out", r_folder / "c4cli_gate_1.log")
+    assert backend.args[2][1] == (gate, r_folder / PROJECT35, r_folder)
+
+    backend.args.clear()
+    runner.execute(prepared)
+    assert backend.args[-1] == (
+        "execute", (r_folder / PROJECT35, r_folder / RESULT, r_folder / MESSAGES),
+    )  # fmt: skip
+    # The logs and the report are kept in the run's workdir; other files are not.
+    kept = {p.name for p in run.workdir.iterdir()}
+    assert kept == {
+        "c4cli_restore.log", "c4cli_gate_1.log", "p35_inventory.txt", RESULT, MESSAGES,
+    }  # fmt: skip
+
+
+def test_each_run_has_its_own_work_folder_and_a_rerun_starts_fresh(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = RecordingBackend(_all_suites_report())
+    runner = _runner(backend, tmp_path)
+    run = _plan(r6, project, tmp_path, runner)
+    other = dataclasses.replace(run, workdir=tmp_path / "state" / "work" / "r0002")
+    backend.args.clear()
+    runner.prepare(run)
+    first = backend.args[0][1][0].parent
+    (first / "leftover.log").write_text("old\n", encoding="utf-8")
+    runner.prepare(other)
+    second = backend.args[3][1][0].parent
+    assert second != first
+    runner.prepare(run)
+    assert backend.args[6][1][0].parent == first
+    assert not (first / "leftover.log").exists()
+
+
+def test_prepare_writes_rendered_tests_into_new_folders_as_utf8(
+    r6: Config,
+    project: CodesysProject,
+    tmp_path: Path,
+    windows_text_defaults: None,
+) -> None:
+    from mt4plc.plans import Manifest
+    from mt4plc.platforms.base import RenderedTests
+
+    source = (project.root / APP / "TS_Valve.fb.st").read_text(encoding="utf-8")
+    text = source.replace("TS_Valve", "TS_Gen") + "// Prüfung\n"
+    relative = f"{APP}/Generated/Tests/TS_Gen.fb.st"
+    rendered = RenderedTests({relative: text}, Manifest("p1", "counit", "TS_Gen", {}))
+    backend = RecordingBackend()
+    runner = _runner(backend, tmp_path)
+    valve, _ = r6.targets
+    check = runner.check(valve, TestRef("TS_Valve"), project, baseline=False)
+    run = RunPlan(
+        project, tmp_path / "state" / "work" / "r0003", check,
+        (Suite(valve, TestRef("TS_Gen", rendered)),), (M_VALVE,), {M_VALVE.id: ("TS_Gen",)},
+    )  # fmt: skip
+    runner.prepare(run)
+    gate = backend.compiled_roots[-1]
+    written = (gate / relative).read_bytes().decode("utf-8")
+    assert written.replace("\r\n", "\n") == text
+    assert (gate / APP / "TS_Gen_Shadow.fb.st").is_file()
+
+
+def _gate_report(*errors: tuple[str, str]) -> str:
+    """c4-cli output with one error per (object, message); objects under the gate's Mutants."""
+    lines = ["Typify code...", "Generate code..."]
+    for object_name, message in errors:
+        lines.append(f"{message} ")
+        lines.append(
+            f"C:\\w\\r0123456789\\g1.fbsdev\\Application.iecapp^\\Mutants\\{object_name}.fb.st^"
+            "\\Call.meth.st (3, 4, length: 2)"
+        )
+    lines.append(f"Build complete -- {len(errors)} errors, 0 warnings : No download possible")
+    return "\n".join(lines) + "\n"
+
+
+def _extra_valve_mutants(count: int) -> tuple[Mutant, ...]:
+    """More mutants at M_VALVE's position (R6 FB_Valve line 19, column 26), distinct ids."""
+    return tuple(
+        dataclasses.replace(M_VALVE, id=f"m_000000{0xD0 + i:02x}", replacement=op)
+        for i, op in zip(range(count), itertools.cycle(["<", "<=", "=", "<>"]), strict=False)
+    )
+
+
+def test_prepare_drops_every_mutant_of_one_gate_at_once_and_joins_their_messages(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = RecordingBackend()
+    runner = _runner(backend, tmp_path)
+    run = _plan(r6, project, tmp_path, runner)
+    backend.compile_outputs = [
+        _gate_report(
+            ("FB_Valve_Mut_m_0000000a", "Cannot convert type 'UDINT' to type 'TIME'"),
+            ("FB_Valve_Mut_m_0000000a", "Type mismatch"),
+            ("FB_Valve_Mut_m_0000000b", "Type mismatch"),
+            ("FB_Valve_Mut_m_0000000c", "Type mismatch"),
+        ),
+        "",
+    ]
+    prepared = runner.prepare(run)
+    assert prepared.compile_errors == {
+        "m_0000000a": "Cannot convert type 'UDINT' to type 'TIME'; Type mismatch",
+        "m_0000000b": "Type mismatch",
+        "m_0000000c": "Type mismatch",
+    }
+
+
+def test_prepare_fails_when_the_gate_has_errors_in_mutants_and_outside_them(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = RecordingBackend()
+    runner = _runner(backend, tmp_path)
+    run = _plan(r6, project, tmp_path, runner)
+    output = _gate_report(("FB_Valve_Mut_m_0000000a", "Type mismatch")).replace(
+        "Build complete -- 1 errors",
+        "Identifier 'X' not defined \nC:\\w\\MUT_RUNNER.prg.st (1, 0, length: 1)\n"
+        "Build complete -- 2 errors",
+    )
+    backend.compile_outputs = [output]
+    with pytest.raises(ToolFailure, match=r"not mutants \(MUT_RUNNER\.prg\.st line 1: Identifier"):
+        runner.prepare(run)
+
+
+def test_prepare_names_at_most_shown_unmapped_errors_and_the_gate_log(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    from mt4plc.platforms.codesys.runner import SHOWN_UNMAPPED
+
+    backend = RecordingBackend()
+    runner = _runner(backend, tmp_path)
+    run = _plan(r6, project, tmp_path, runner)
+    output = "".join(
+        f"Identifier 'X{i}' not defined \nC:\\w\\MUT_RUNNER.prg.st ({i + 1}, 0, length: 1)\n"
+        for i in range(SHOWN_UNMAPPED + 1)
+    )
+    backend.compile_outputs = [output]
+    with pytest.raises(ToolFailure) as failure:
+        runner.prepare(run)
+    shown = "; ".join(
+        f"MUT_RUNNER.prg.st line {i + 1}: Identifier 'X{i}' not defined"
+        for i in range(SHOWN_UNMAPPED)
+    )
+    gate_log = backend.args[-1][1][2]
+    assert str(failure.value) == (
+        "the generated harness does not compile for reasons that are not mutants "
+        f"({shown}); see {gate_log}"
+    )
+
+
+def test_prepare_says_so_when_a_failed_gate_has_no_diagnostics(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = RecordingBackend()
+    runner = _runner(backend, tmp_path)
+    run = _plan(r6, project, tmp_path, runner)
+    backend.compile_outputs = ["c4-cli: internal error\n"]
+    with pytest.raises(ToolFailure, match=r"not mutants \(no mutant diagnostics\); see "):
+        runner.prepare(run)
+
+
+def test_prepare_gives_up_after_gate_attempts_each_with_its_own_copy_and_log(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    from mt4plc.platforms.codesys.runner import GATE_ATTEMPTS
+
+    backend = RecordingBackend()
+    runner = _runner(backend, tmp_path)
+    run = _plan(r6, project, tmp_path, runner)
+    extra = _extra_valve_mutants(GATE_ATTEMPTS + 1)
+    run = dataclasses.replace(
+        run,
+        mutants=run.mutants + extra,
+        evaluators={**run.evaluators, **{m.id: ("TS_Valve",) for m in extra}},
+    )
+    # Every attempt reports a new mutant; the attempt after the last would compile.
+    backend.compile_outputs = [
+        _gate_report((f"FB_Valve_Mut_{m.id}", "Type mismatch")) for m in extra[:GATE_ATTEMPTS]
+    ] + [""]
+    backend.args.clear()
+    with pytest.raises(ToolFailure) as failure:
+        runner.prepare(run)
+    compiles = [args for step, args in backend.args if step == "compile"]
+    r_folder = compiles[0][0].parent
+    assert [args[0].name for args in compiles] == [
+        f"g{n}.fbsdev" for n in range(1, GATE_ATTEMPTS + 1)
+    ]
+    assert [args[2] for args in compiles] == [
+        r_folder / f"c4cli_gate_{n}.log" for n in range(1, GATE_ATTEMPTS + 1)
+    ]
+    assert str(failure.value) == (
+        f"the harness still does not compile after {GATE_ATTEMPTS} attempts; "
+        f"see {r_folder / f'c4cli_gate_{GATE_ATTEMPTS}.log'}"
+    )
+
+
+def test_stage_timings_add_up_over_attempts_to_the_millisecond(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    class Ticks:
+        def __init__(self) -> None:
+            self.n = 0
+
+        def __call__(self) -> float:
+            self.n += 1
+            return self.n * 1.2344
+
+    backend = RecordingBackend(_all_suites_report())
+    runner = CodesysRunner(
+        lambda codesys: backend,
+        environ={"LOCALAPPDATA": str(tmp_path / "local")},
+        lock=_no_lock,
+        clock=Ticks(),
+    )
+    run = _plan(r6, project, tmp_path, runner)
+    backend.compile_outputs = [_gate_report(("FB_Valve_Mut_m_0000000a", "Type mismatch")), ""]
+    result = runner.execute(runner.prepare(run))
+    # Each stage lasts one tick (1.2344 s), kept to the millisecond; "gate" ran twice.
+    assert result.timings_s["copy"] == 1.234
+    assert result.timings_s["gate"] == 2.468
+
+
+# ---- execute
+
+
+def _prepared_with_missing(
+    r6: Config, project: CodesysProject, tmp_path: Path, runner: CodesysRunner, count: int
+) -> PreparedRun:
+    from mt4plc.platforms.codesys.outcomes import RunTarget
+    from mt4plc.platforms.codesys.runner import _State
+
+    run = _plan(r6, project, tmp_path, runner)
+    folder = tmp_path / "w" / "r0123456789"
+    folder.mkdir(parents=True)
+    ids = tuple(f"m_{n:08x}" for n in range(1, count + 1))
+    return PreparedRun(
+        run, {}, _State(folder, folder / PROJECT35, (RunTarget("TS_Valve", ids),), {})
+    )
+
+
+@pytest.mark.parametrize(
+    ("count", "listed"),
+    [
+        (10, "m_00000001, m_00000002, m_00000003, m_00000004, m_00000005, m_00000006, "
+             "m_00000007, m_00000008, m_00000009, m_0000000a"),
+        (11, "m_00000001, m_00000002, m_00000003, m_00000004, m_00000005, m_00000006, "
+             "m_00000007, m_00000008, m_00000009, m_0000000a and 1 more"),
+        (13, "m_00000001, m_00000002, m_00000003, m_00000004, m_00000005, m_00000006, "
+             "m_00000007, m_00000008, m_00000009, m_0000000a and 3 more"),
+    ],
+)  # fmt: skip
+def test_execute_lists_at_most_ten_mutants_without_a_result(
+    r6: Config, project: CodesysProject, tmp_path: Path, count: int, listed: str
+) -> None:
+    runner = _runner(FakeBackend(_report(_case("fbTestSuiteReal_T1", "Test_Open"))), tmp_path)
+    prepared = _prepared_with_missing(r6, project, tmp_path, runner, count)
+    with pytest.raises(ToolFailure) as failure:
+        runner.execute(prepared)
+    assert str(failure.value) == (
+        f"the test report has no complete result for {count} mutant(s) ({listed}); the run "
+        f"cannot be completed; see {prepared.run.workdir / RESULT}"
+    )
+
+
+def test_a_runtime_fault_message_is_read_as_utf8_with_replacement(
+    r6: Config, project: CodesysProject, tmp_path: Path, windows_text_defaults: None
+) -> None:
+    backend = RecordingBackend('<testsuites tests="0" errors="0" />')
+    runner = _runner(backend, tmp_path)
+    prepared = runner.prepare(_plan(r6, project, tmp_path, runner))
+    # The detail starts with X (so a strip of other characters than ":" shows), and the line has
+    # a UTF-8 "é" and a byte that is no UTF-8 at all.
+    backend.messages = ""
+    original_execute = backend.execute
+
+    def execute(project35: Path, result: Path, messages: Path) -> None:
+        original_execute(project35, result, messages)
+        messages.write_bytes(b"RUNTIME ERROR: Xml \xc3\xa9 \xff\n")
+
+    backend.execute = execute  # type: ignore[method-assign]
+    with pytest.raises(ToolFailure, match="runtime fault \\(Xml \u00e9 \ufffd\\)"):
+        runner.execute(prepared)
+
+
+# ---- which mutants a suite evaluates
+
+
+def test_a_suite_takes_its_mutants_by_evaluator_and_orders_helpers_as_configured(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    from mt4plc.platforms.codesys.runner import _suite_mutants
+
+    def mutant(n: int, pou: str) -> Mutant:
+        return Mutant(f"m_{n:08x}", SourceRef(pou, f"{pou}.fn.st"), 1, 1, "ROR", ">", ">=")
+
+    own = mutant(1, "fb_valve")
+    z, b, c, a = mutant(2, "Fn_Z"), mutant(3, "Fn_B"), mutant(4, "Fn_C"), mutant(5, "Fn_A")
+    unevaluated = mutant(6, "Fn_A")
+    target = dataclasses.replace(r6.targets[0], mutate_helpers=("fn_c", "Fn_A", "FN_B"))
+    run = RunPlan(
+        project, tmp_path, None, (), (z, b, own, c, unevaluated, a),
+        {m.id: ("TS_Valve",) for m in (own, z, b, c, a)},
+    )  # fmt: skip
+    mine, helpers = _suite_mutants(run, "TS_Valve", target, set())
+    assert mine == [own]
+    # configured order (case-insensitive), then helpers that are not configured
+    assert helpers == [("Fn_C", [c]), ("Fn_A", [a]), ("Fn_B", [b]), ("Fn_Z", [z])]

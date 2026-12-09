@@ -64,6 +64,7 @@ from mt4plc.platforms.codesys.outcomes import (
     gate_errors,
 )
 from mt4plc.platforms.codesys.project import CodesysProject
+from mt4plc.textfile import ENCODING
 
 if TYPE_CHECKING:
     from mt4plc.config.schema import Target
@@ -83,6 +84,11 @@ PROJECT35 = "p35/p.project"
 RESULT = "counit.xml"
 MESSAGES = "codesys_messages.log"
 RUNTIME_FAULT = "RUNTIME ERROR"
+# What a message lists at most (the rest is in the log or report it names).
+MAX_COMPILE_MESSAGES = 20  # c4-cli diagnostics in a check record
+SHOWN_UNMAPPED = 5  # gate diagnostics that are in no mutant
+SHOWN_MISSING = 10  # mutants without a complete result
+TIMING_DECIMALS = 3  # stage timings are kept to the millisecond
 
 
 @dataclass(frozen=True)
@@ -129,7 +135,6 @@ class _Original:
     messages: tuple[str, ...]
     inventory: tuple[str, ...]
     versions: Mapping[str, str]
-    timings_s: Mapping[str, float]
 
 
 @dataclass(frozen=True)
@@ -172,7 +177,7 @@ def _write_rendered(project_root: Path, rendered: RenderedTests | None) -> None:
     for relative, text in rendered.files.items():
         path = to_extended_path(project_root / relative)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        path.write_text(text, encoding=ENCODING)
 
 
 def _suite_mutants(
@@ -238,11 +243,11 @@ class CodesysRunner:
             compiled = backend.compile(root, folder / "out", folder / "c4cli_compile.log")
         versions = backend.versions(compiled)
         if not compiled.ok:
-            original = _Original(folder, False, _compile_messages(compiled), (), versions, stages)
+            original = _Original(folder, False, _compile_messages(compiled), (), versions)
         else:
             with self._timed(stages, "build"):
                 inventory = backend.materialize(root, folder / PROJECT35, folder)
-            original = _Original(folder, True, (), inventory, versions, stages)
+            original = _Original(folder, True, (), inventory, versions)
         self._originals[source_hash] = original
         timings.update(stages)
         return original
@@ -267,11 +272,10 @@ class CodesysRunner:
             )
             if not original.ok or not baseline:
                 return record
-            return self._baseline(codesys, backend, target, tests, original, record, timings)
+            return self._baseline(backend, target, tests, original, record, timings)
 
     def _baseline(
         self,
-        project: CodesysProject,
         backend: Backend,
         target: Target,
         tests: TestRef,
@@ -279,7 +283,7 @@ class CodesysRunner:
         record: CheckRecord,
         timings: dict[str, float],
     ) -> CheckRecord:
-        folder = _fresh(original.folder / f"t{_key(target.fb.upper())}")
+        folder = _fresh(original.folder / f"t{_key(target.fb)}")
         with self._timed(timings, "harness"):
             root = copy_native_project(
                 discover_codesys4_project(original.folder / PROJECT_NAME), folder / PROJECT_NAME
@@ -330,7 +334,7 @@ class CodesysRunner:
                     break
                 failing, unmapped = gate_errors(compiled.output)
                 if unmapped or not failing or not set(failing) <= known - set(compile_errors):
-                    shown = "; ".join(unmapped[:5])
+                    shown = "; ".join(unmapped[:SHOWN_UNMAPPED])
                     raise ToolFailure(
                         "the generated harness does not compile for reasons that are not "
                         f"mutants ({shown or 'no mutant diagnostics'}); see {compiled.log}"
@@ -356,9 +360,7 @@ class CodesysRunner:
         excluded: Mapping[str, str],
     ) -> tuple[Path, tuple[RunTarget, ...]]:
         """A fresh copy of ``pristine`` with the harness of every suite (``excluded`` left out)."""
-        dest = folder / f"g{attempt}.fbsdev"
-        if dest.exists():
-            shutil.rmtree(to_extended_path(dest))
+        dest = folder / f"g{attempt}.fbsdev"  # folder is fresh: attempts never share a copy
         root = copy_native_project(discover_codesys4_project(pristine), dest)
         layout = discover_codesys4_project(root)
         generated = []
@@ -400,10 +402,9 @@ class CodesysRunner:
         finally:
             _keep_logs(state.folder, run.workdir)
         if evaluation.missing:
-            shown = ", ".join(evaluation.missing[:10])
-            more = (
-                f" and {len(evaluation.missing) - 10} more" if len(evaluation.missing) > 10 else ""
-            )
+            shown = ", ".join(evaluation.missing[:SHOWN_MISSING])
+            hidden = len(evaluation.missing) - SHOWN_MISSING
+            more = f" and {hidden} more" if hidden > 0 else ""
             raise ToolFailure(
                 f"the test report has no complete result for {len(evaluation.missing)} "
                 f"mutant(s) ({shown}{more}); the run cannot be completed; see "
@@ -414,7 +415,7 @@ class CodesysRunner:
 
 def _compile_messages(compiled: Compiled) -> tuple[str, ...]:
     found = [str(diagnostic) for diagnostic in diagnostics(compiled.output)]
-    return (*found[:20], f"c4-cli log: {compiled.log}")
+    return (*found[:MAX_COMPILE_MESSAGES], f"c4-cli log: {compiled.log}")
 
 
 def _runtime_fault(folder: Path) -> None:
@@ -422,7 +423,7 @@ def _runtime_fault(folder: Path) -> None:
     messages = folder / MESSAGES
     if not messages.is_file():
         return
-    text = messages.read_text(encoding="utf-8", errors="replace")
+    text = messages.read_text(encoding=ENCODING, errors="replace")
     for line in text.splitlines():
         if line.startswith(RUNTIME_FAULT):
             detail = line.removeprefix(RUNTIME_FAULT).lstrip(":").strip()
@@ -460,7 +461,8 @@ class _Timer(AbstractContextManager["_Timer"]):
 
     def __exit__(self, *exc: object) -> None:
         elapsed = self.clock() - self.started
-        self.timings[self.stage] = round(self.timings.get(self.stage, 0.0) + elapsed, 3)
+        total = self.timings.get(self.stage, 0.0) + elapsed
+        self.timings[self.stage] = round(total, TIMING_DECIMALS)
 
 
 def _tool_backend(project: CodesysProject) -> Backend:  # pragma: no cover - the real tools
