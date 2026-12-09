@@ -70,3 +70,15 @@ script_content=..., step_name=...)` and `validate_project_build(project, message
   (`tests/fixtures/reference/RECORDED_OUTPUTS.md` section 2), and the phase 4 R6 logs
   (`tests/fixtures/codesys_outputs/SOURCE.md`).
 - A real materialization is a `pytest -m codesys` test under `tools/codesys_lock.py`.
+
+## Mutation triage clauses (phase 4)
+
+Written by the triager from the phase 4 mutation run; each was checked against the copied code.
+
+- **M-T1 (exact error text).** Missing device metadata is `ValueError` with exactly the text
+  `CODESYS 4 project does not provide complete device metadata` (test with `==` or an anchored
+  match: a substring match also accepts a longer text).
+- **M-T2 (`default=list` in the hash).** Values in the layout's metadata that JSON cannot encode
+  but that are iterable are hashed as lists: a hand-built layout whose task group holds
+  `{"calls": frozenset({"PLC_PRG"})}` hashes like the same layout with `{"calls": ["PLC_PRG"]}`
+  (no error).

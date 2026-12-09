@@ -48,3 +48,19 @@ An unreadable or malformed file raises the XML parser's error (`ET.ParseError`) 
   `tests/fixtures/reference/RECORDED_OUTPUTS.md` section 3): use them for the document layout.
 - Phase 4 records a two-target report from R6 under `tests/fixtures/codesys_outputs/` (see its
   `SOURCE.md`); small reports in the layout above are easily written in `tmp_path`.
+
+## Mutation triage clauses (phase 4)
+
+Written by the triager from the phase 4 mutation run; each was checked against the copied code.
+
+- **R-T1 (namespaced reports).** `parse_xunit_statuses` and `baseline_targets` find
+  `<testcase>`, `<failure>` and `<error>` elements by their local name, so a report whose root
+  declares a default namespace (`<testsuites xmlns="urn:x">`) gives the same statuses and targets
+  as the same report without it. Quirk (kept, copy-first): `baseline_failures` (and the
+  baseline check of `parse_xunit_statuses`) finds the testcases by local name too, but looks for
+  their `failure`/`error` children **without** a namespace, so in such a report a failing
+  baseline test counts only when its `<failure>`/`<error>` element has no namespace
+  (`<failure xmlns="" message="m"/>`); with the default namespace it is not seen.
+- **R-T2 (other testcases do not hide baseline failures).** Testcases of other suites (mutant
+  suites, testcases without a `classname`) anywhere in the report, also before a failing
+  baseline testcase, are skipped and the baseline failures after them are still reported.

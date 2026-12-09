@@ -93,3 +93,22 @@ non-empty and its first kind differs from the header kind: error.
   that have one) or can be written in `tmp_path`.
 - The recorded `conversion.log` files of R1-R5 (`tests/fixtures/reference/RECORDED_OUTPUTS.md`
   section 2) list the objects the old tool produced from those sources.
+
+## Mutation triage clauses (phase 4)
+
+Written by the triager from the phase 4 mutation run; each was checked against the copied code.
+
+- **V-T1 (exact error texts).** `Codesys4ConversionError` messages, `<rel>` being
+  `source.relative_path`: `Unable to identify a supported declaration in <rel>`; `Source metadata
+  does not match declaration in <rel>` (e.g. `declarations` says `FUNCTION` and the header is
+  `FUNCTION_BLOCK`); `Unable to identify alias base type in <rel>`; `Unable to identify function
+  return type in <rel>`; `Property has no GET or SET accessor in <rel>`.
+- **V-T2 (the source is kept).** Every result, of every kind (TYPE, FUNCTION, other POUs, both
+  property layouts, a lone `PROPERTY_GET`), has `result.source is source`.
+- **V-T3 (property type: after the first colon).** In the CODESYS 4 property layout, the type is
+  everything after the **first** `:` of the header line: `PROPERTY_GET P : INT // unit: mm`
+  gives the accessor declaration `PROPERTY P : INT // unit: mm`.
+- **V-T4 (terminators before the header).** Only terminator lines **after** the header count: a
+  block comment before the header that holds a line `END_FUNCTION_BLOCK` (`(*` /
+  `END_FUNCTION_BLOCK` / `*)` / `FUNCTION_BLOCK F` / `VAR` / `END_VAR` / `x := 1;` /
+  `END_FUNCTION_BLOCK`) does not cut the body: implementation `x := 1;`.

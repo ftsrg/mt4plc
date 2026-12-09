@@ -147,3 +147,65 @@ never substituted again (fixed after the clean-room review).
 - Script text is testable without CODESYS: render with `ScriptBuilder` and check the parts above
   (paths, `repr` of the payload, no credential value). `_run_script` is testable with a stand-in
   executable.
+
+## Mutation triage clauses (phase 4)
+
+Written by the triager from the phase 4 mutation run; each was checked against the copied code.
+S-T1 to S-T5 need no CODESYS and no stand-in: `_run_script` can be replaced on the adapter
+instance (a fake that records its keyword arguments and writes or raises as the case needs).
+
+- **S-T1 (exact `ValueError` texts).** `A project path is required` (all three builders), `A
+  conversion log path is required`, `A messages path is required`, `An inventory path is
+  required`, `A result path is required`, `A remote result path is required`, `Each campaign
+  harness must provide a name`; `run_campaign_in_project`: `ValueError("No campaign harnesses
+  supplied")`, `FileNotFoundError("CODESYS project not found: <project path>")`; the missing
+  report: `CodesysCampaignResultMissing("CODESYS campaign produced no fresh CoUnit result report.
+  The PLC report was deleted before execution; inspect the campaign log and runtime messages.")`;
+  `validate_project_build` without a messages file afterwards: `FileNotFoundError("CODESYS build
+  validation did not produce message log: <messages path>")`. Test them with `==` or an
+  anchored match (a substring match also accepts a longer text).
+- **S-T2 (credentials block).** With `with_credentials=True` (the default of both
+  `build_run_campaign_script` and `run_campaign_in_project`) the campaign script holds exactly
+  these five lines (each ending with `\n`, four-space indents) where the template has
+  `__CREDENTIALS_BLOCK__`:
+
+  ```
+  online.set_specific_credentials(
+      online_device.device,
+      os.environ['MT4PLC_CODESYS_USER'],
+      os.environ.get('MT4PLC_CODESYS_PASSWORD'),
+  )
+  ```
+
+  With `False` the marker is
+  replaced by nothing: the script equals the `True` script with exactly that block removed.
+  `run_campaign_in_project` passes its `with_credentials` on unchanged.
+- **S-T3 (default report path).** `build_run_campaign_script` without `result_path` uses
+  `coUnit_xunit_testresults.xml` (case as written): the script holds
+  `'coUnit_xunit_testresults.xml'` and the messages path `'coUnit_xunit_testresults.xml.codesys.log'`.
+- **S-T4 (object payload keys).** In the materialize script, each object of `__OBJECTS__` is a
+  dict literal with exactly the keys `name`, `kind`, `parent`, `folder` (a list), `declaration`,
+  `implementation`, `base_type`, `return_type`, `accessors` (a list of dicts with exactly `name`,
+  `declaration`, `implementation`); the template reads them under these names. E.g. a FUNCTION
+  in folder `("A", "B")` with return type `INT` gives `'folder': ['A', 'B']` and `'return_type':
+  'INT'` in the script; a property's accessors give `'name': 'GET'`, `'declaration': ...`,
+  `'implementation': ...`.
+- **S-T5 (recovered build: the exact text).** When the build job fails only with "build produced
+  no completion messages" and the error text shows `Build complete -- 0 errors` and no `Build:
+  Error:`/`Build: Fatal:` line, the messages file gets exactly `"\nCODESYS PROCESS OUTPUT\n" +
+  str(error) + "\n\nBUILD RESULT\nPASSED\nCompiler output confirmed 0 errors; the headless Script
+  Engine did not expose build messages.\n"` appended, as UTF-8 (a
+  non-ASCII error text is kept). Quirk (kept, copy-first): it is appended through the built-in
+  `open` in text mode without `newline`, so on Windows each `\n` is written as `\r\n`; compare
+  after normalising line endings.
+- **S-T6 (`_Drain`, with a stand-in).** The collected stdout and stderr are the streams' full
+  texts, unchanged (no separator between chunks, also for output over 8192 characters), and
+  `collect` returns after at most `JOIN_SECONDS` per reader even when a grandchild process keeps
+  a pipe open (set `JOIN_SECONDS` small in the test).
+- **S-T7 (stand-in on POSIX).** `_run_script` starts the argument list directly, or, when
+  `--noUI` is among the extra arguments (headless), the `subprocess.list2cmdline` text with
+  `shell=True`, which on POSIX runs through `/bin/sh`. Either way an executable `#!/bin/sh`
+  stand-in at a path without spaces or quotes runs there as well. Proposal
+  for the clean-room tester (phase 4 report): port the `.cmd` stand-in so that the `_run_script`
+  tests also run where the mutation gate runs (WSL); today they are Windows-only and the 378
+  `_run_script` mutants, 21 `_kill_tree` and 27 `_Drain` mutants have no test there.

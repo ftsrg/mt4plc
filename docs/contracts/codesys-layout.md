@@ -111,3 +111,41 @@ kept as copied). The nearest `^` folder wins, so in `FB.fb.st^/M.meth.st^/X.st` 
   `DefaultTask` (interval 200000, calls `PLC_PRG`).
 - `tests/fixtures/reference/R1_*` .. `R5_*`: single-FB projects (R1-R5 sources from the campaign).
 - Error cases need small hand-made projects in `tmp_path`.
+
+## Mutation triage clauses (phase 4)
+
+Written by the triager from the phase 4 mutation run; each was checked against the copied code.
+
+- **L-T1 (`to_normal_path` on every system).** `to_normal_path` is string handling only and
+  behaves the same on every OS, so its tests need not be Windows-only: `str(p)` starting with
+  `\?\` or `//?/` loses exactly those 4 characters (`Path("\\?\C:\x")` gives the path
+  `C:\x`, `Path("//?/C:/x")` gives `C:/x`; on POSIX both are single-name paths, compare
+  `str(...)`), any other path is returned unchanged (`Path("/a/b")`, `Path("C:/a")`).
+- **L-T2 (`to_extended_path`, the Windows branch).** The branch depends only on `os.name ==
+  "nt"`, `str(p)` and `os.path.abspath`: with `os.name` set to `"nt"` for the call (e.g.
+  `monkeypatch.setattr(layout.os, "name", "nt")`; pathlib and `os.path` keep the host's flavour),
+  `to_extended_path("/x/y")` is `Path("\\?\\" + os.path.abspath("/x/y"))`, and a path whose
+  text starts with `\?\` or `//?/` is returned as `Path(text)` unchanged. With any other
+  `os.name` the path is returned as `Path(p)`.
+- **L-T3 (exact error texts).** `Codesys4ProjectError` messages: `CODESYS 4 project directory not
+  found: <path>`; `Expected exactly one .fbsdev directory in <resolved>, found <n>`; `Expected
+  exactly one CODESYS 4 application directory under <project_root>, found <n>`; `Multiple
+  POU/object declarations are not supported in one source file: <relative_path> (<kind> <name>,
+  <kind> <name>)` (each declaration as `<kind> <name>`, joined by `, `); `Object '<name>' is
+  represented by multiple source files in the same parent: <previous path> and <relative_path>`;
+  and the wrapped JSON errors `Invalid CODESYS 4 device metadata: <path>: <reason>`, `Invalid
+  CODESYS 4 library metadata: <path>: <reason>`, `Invalid CODESYS 4 task configuration: <path>:
+  <reason>`, where `<reason>` is one of (exact): `managed library reference has no libraryId`,
+  `placeholder library reference has no placeholder`, `no CODESYS 3.5 default resolution is known
+  for placeholder '<p>'`, `taskGroups must be an array`, `task group must be an object`, `task
+  group has no groupName`, `task group tasks must be an object`, `task must have a string name and
+  object value`, `invalid task fields: <task>`, `invalid task interval or priority: <task>`,
+  `invalid task watchdog settings: <task>`, `task interval is not a whole number of milliseconds:
+  <task>`. Test them with `==` or an anchored match (a substring match also accepts a longer
+  text).
+- **L-T4 (validation cases).** A placeholder reference whose `placeholder` is `""` or not a
+  string (e.g. `5`) is `placeholder library reference has no placeholder`. A task whose value is
+  not an object (`"tasks": {"T": 5}`) is `task must have a string name and object value`. An
+  interval of `1` (µs) passes the positivity check and fails as `task interval is not a whole
+  number of milliseconds: <task>`. `interval_ms` is an `int` (`interval // 1000`: `20000` gives
+  `20`, `type(...) is int`).

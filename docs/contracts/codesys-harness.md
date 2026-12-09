@@ -164,3 +164,170 @@ only: mt4plc takes every verdict from the xUnit report, matching suite names exa
   file, child), line, col, operator, original, replacement)`, `file` relative to the application
   folder) or with `mt4plc.mutation.generate`.
 - R1-R5 for single-FB targets. Everything is file generation: no CODESYS is needed.
+
+## Mutation triage clauses (phase 4)
+
+Written by the triager from the phase 4 mutation run; each was checked against the copied code.
+They make behaviour the clauses above leave implicit explicit, so that the clean-room tests can
+pin it. `windows_text_defaults` is the fixture in `tests/conftest.py` (cp1252, CRLF defaults).
+
+- **H-T1 (text encoding).** Every file the harness writes (interface and its children, wrapper,
+  mutant copies and their children, helper copies, shadow suite and its METHODs, `MUT_RUNNER`,
+  the rewritten `TaskConfiguration.json`) is UTF-8 with `\n` line endings **also under
+  `windows_text_defaults`**: with a non-ASCII comment (for example `(* Prüfung *)`) in `T`, in a
+  METHOD of `T`, in `S`, in a METHOD of `S` and in a helper, the generated files hold that text
+  as UTF-8 bytes and no `\r`. Sources (`T`, `S`, their METHOD/PROPERTY files, helpers) are read as
+  UTF-8 with an optional BOM; a BOM is not copied into any generated file.
+  `TaskConfiguration.json` is read as UTF-8 (a task named `Tâche` survives a rewrite under
+  `windows_text_defaults`; JSON is written with `json.dumps(..., indent=2)`, i.e. ASCII escapes).
+- **H-T2 (`MUT_RUNNER` text).** For `write_runner(root, [RunnerTarget("FB_Valve",
+  "FB_Valve_Wrapper", "TS_Valve_Shadow", ("m_00000001",))])` the file
+  `Application.iecapp^/MUT_RUNNER.prg.st` is exactly (each line ends with `\n`, the last one too;
+  indentation is spaces as shown):
+
+  ```
+  PROGRAM MUT_RUNNER
+  VAR
+      iState : INT := 0;
+      bStart : BOOL := TRUE;
+      fbReal_T1 : FB_Valve_Wrapper;
+      fbTestSuiteReal_T1 : TS_Valve_Shadow;
+      bBaselinePassed_T1 : BOOL;
+      fbMutant_m_00000001_T1 : FB_Valve_Mut_m_00000001;
+      fbTestSuiteMutant_m_00000001_T1 : TS_Valve_Shadow;
+      bMutant_m_00000001_T1Killed : BOOL;
+      stResults : CoUnit.ST_TestSuiteResults;
+      i : UINT;
+  END_VAR
+
+  CASE iState OF
+  0:
+      IF bStart THEN
+          bStart := FALSE;
+              bMutant_m_00000001_T1Killed := FALSE;
+              fbTestSuiteReal_T1(sut := fbReal_T1);
+              fbTestSuiteMutant_m_00000001_T1(sut := fbMutant_m_00000001_T1);
+          iState := 10;
+      END_IF;
+  10:
+      IF CoUnit.GVL_coUnit.coUnitRunner.AllTestSuitesFinished THEN
+          iState := 11;
+      END_IF;
+  11:
+      stResults := CoUnit.GVL_coUnit.coUnitRunner.TestResults.TestSuiteResults;
+      iState := 12;
+  12:
+      FOR i := 1 TO CoUnit.GVL_coUnit.NumberOfInitializedTestSuites DO
+          IF FIND(stResults.TestSuiteResults[i].Name, 'fbTestSuiteReal_T1') > 0 THEN
+              bBaselinePassed_T1 := (stResults.TestSuiteResults[i].NumberOfFailedTests = 0);
+          END_IF;
+          IF FIND(stResults.TestSuiteResults[i].Name, 'fbTestSuiteMutant_m_00000001_T1') > 0 THEN
+              bMutant_m_00000001_T1Killed := (stResults.TestSuiteResults[i].NumberOfFailedTests > 0);
+          END_IF;
+      END_FOR;
+  END_CASE;
+  CoUnit.RUN();
+  END_PROGRAM
+  ```
+
+  With several targets and mutants: the declarations are per target (its three lines, then its
+  mutants' three lines each); in state 0 all `...Killed := FALSE;` lines of all targets come
+  first, then all suite bindings (per target: the real suite, then its mutants); in state 12 the
+  checks are per target (the real suite, then its mutants).
+- **H-T3 (exact texts of fixed generated files).** Every `FB_Init.meth.st` (wrapper and mutant
+  copies) is exactly the six lines below (each ending with `\n`, four-space indents):
+
+  ```
+  METHOD FB_Init : BOOL
+  VAR_INPUT
+      bInitRetains : BOOL;
+      bInCopyCode : BOOL;
+  END_VAR
+  END_METHOD
+  ```
+
+  The wrapper's `Call.meth.st` is exactly the Python string
+  `"METHOD Call\nVAR_INPUT\nEND_VAR\n\nfbReal();\nEND_METHOD\n"`. A mutant copy's `Call.meth.st`
+  is `"METHOD Call\nVAR_INPUT\nEND_VAR\n\n" + <body> + "\nEND_METHOD\n"`; when `T` has no
+  implementation (its file ends right after its last `END_VAR` line), `<body>` is empty, i.e. the
+  file is exactly `"METHOD Call\nVAR_INPUT\nEND_VAR\n\n\nEND_METHOD\n"`.
+- **H-T4 (wrapper METHOD and PROPERTY files).** A wrapper METHOD file is the METHOD's signature
+  (its text up to the end of the last `END_VAR` line, local `VAR`/`VAR_TEMP`/`VAR_STAT`/`VAR_INST`
+  sections removed, **trailing whitespace removed**), then `\n\n    `, the forwarding statement,
+  and `\nEND_METHOD\n`: exactly one empty line between the signature's last line and the
+  statement, also when the user's METHOD has a body and blank lines after its last `END_VAR`. A
+  wrapper PROPERTY file for a property `p : T` with both accessors is exactly the Python string
+  `"PROPERTY_GET p : T\n    p := fbReal.p;\nEND_PROPERTY\n\nPROPERTY_SET p : T\n    fbReal.p :=
+  p;\nEND_PROPERTY\n"` (one space in `fbReal.p := p`; accessors in the order of the user's file,
+  joined by one `\n`).
+- **H-T5 (generated children are recognised in any case).** A user METHOD of `T` named `Call` or
+  `FB_Init` in any letter case (`fb_init.meth.st`, `CALL.meth.st`) gets no interface `.meth` and
+  is not copied (the generated one is used); user METHODs/PROPERTYs that come after it in the
+  layout's order (e.g. `Open.meth.st` after `FB_Init.meth.st`) still get their interface
+  `.meth`/`.prop` and are still carried.
+- **H-T6 (VAR_IN_OUT in mutant copies).** A `VAR_IN_OUT` variable of `T` keeps its name in the
+  mutant copy's declaration (it is not an interface variable and is not renamed), and
+  `VAR_INPUT`/`VAR_OUTPUT` variables declared **after** a `VAR_IN_OUT` section are still renamed
+  `_mut_<v>`.
+- **H-T7 (mutant copy header).** The copy's header becomes `<keyword> T_Mut_<id> IMPLEMENTS I`
+  also when `T`'s header is written in another case or is preceded by other lines (a
+  `{attribute ...}` pragma or a comment line); the keyword keeps the user's spelling
+  (`function_block fb_valve` gives `function_block FB_Valve_Mut_<id> IMPLEMENTS ITF_Valve`). Only
+  that first header line is changed: a later line of the declaration that starts with
+  `FUNCTION_BLOCK T` (e.g. inside a block comment) is kept.
+- **H-T8 (interface variable types).** The property type is the declared type without the initial
+  value, cut at the **first** `:=`: `a : ARRAY [1..3] OF INT := [1, 2, 3];` gives `ARRAY [1..3]
+  OF INT`, `p : ST_Point := (x := 1, y := 2);` gives `ST_Point`.
+- **H-T9 (renaming).** References are renamed case-insensitively (`NSPEED` in a body, for the
+  variable `nSpeed`, becomes `_mut_nSpeed`). `_mut_<v>` drops only leading underscores of `v`:
+  `XPos` gives `_mut_XPos`, `__a` gives `_mut_a`.
+- **H-T10 (METHOD/PROPERTY bodies of mutant copies).** In a copied METHOD/PROPERTY file, every
+  line from a `VAR...` line to its `END_VAR` line, and the `METHOD`, `PROPERTY_GET`,
+  `PROPERTY_SET`, `END_METHOD`, `END_PROPERTY` lines, are copied unchanged even when they mention
+  an FB variable, e.g. on the **second and later** lines of a multi-line `VAR` section
+  (`VAR` / `a : INT;` / `b : INT; (* was nSpeed *)` / `END_VAR`): the comment keeps `nSpeed`;
+  likewise a header line `METHOD Open : BOOL (* uses nSpeed *)`. The first body line after
+  `END_VAR` is renamed again.
+- **H-T11 (helper redirection).** FUNCTION helper calls are redirected case-insensitively
+  (`fn_clamp(` and `FN_CLAMP (` for `Fn_Clamp`); in the FUNCTION copy the result assignments are
+  renamed case-insensitively too (`FN_CLAMP := x;` in `Fn_Clamp` becomes `Fn_Clamp_HMut_<id> :=
+  x;`). An FB helper declared once in `T` and once in one of `T`'s METHOD files is redirected in
+  both, with no error. In an FB helper copy only the header line is renamed (a later line
+  starting with `FUNCTION_BLOCK H`, e.g. in a block comment, is kept).
+- **H-T12 (shadow suite header).** The suite's header is replaced case-insensitively
+  (`function_block ts_valve` becomes `FUNCTION_BLOCK TS_Valve_Shadow EXTENDS
+  coUnit.FB_TestSuite`), and only the first occurrence: a later line of the suite that matches
+  `FUNCTION_BLOCK <name>` (e.g. in a comment) is kept.
+- **H-T13 (applying a mutant: positions).** Given the 1-based `line`/`col`:
+  - a `line` equal to the number of lines + 1 is a `Codesys4MutationError("Mutation line is
+    outside source file: <pou> (line <n>)")` (exact text; `<pou>` is `mutant.pou`);
+  - the text at `col` wins over a nearby equal token: in `x := aaa;` the mutant (`col` 7,
+    `aa` -> `--`) gives `x := a--;`;
+  - the search finds a token that ends the line: `y := a + b` (then `\n`) with a wrong `col`
+    (1) and `original` `b` gives `y := a + c` for replacement `c`;
+  - a token at the very end of a file without a final newline is replaced: last line `y := a`
+    (no `\n`), mutant `a` -> `b` gives `y := b`;
+  - no space is added next to a space or a symbol: `x := a;` with `a` -> `b` gives exactly
+    `x := b;`;
+  - `_` counts as a word character on both sides: `a_b := 1;` with (`col` 1, `a` -> `c`)
+    gives `c _b := 1;` and with (`col` 3, `b` -> `c`) gives `a_ c := 1;`; `_x := 1;` with
+    (`col` 2, `x` -> `y`) gives `_ y := 1;`;
+  - a replacement at column 1 gets no leading space, also on the last line of a file without a
+    final newline (`a := b` with (`col` 1, `a` -> `c`) gives `c := b`).
+- **H-T14 (exact error texts).** `copy_native_project` to an existing folder:
+  `FileExistsError("Native project output already exists: <resolved output root>")` (with the
+  `\\?\` prefix on Windows). A mutant in a METHOD/PROPERTY file that `T` does not have:
+  `Codesys4MutationError("Mutant <id>: no METHOD or PROPERTY file <mutant.ref.file>")`. A helper
+  whose file does not declare `FUNCTION`/`FUNCTION_BLOCK <helper name>` (e.g. a hand-built layout):
+  `Codesys4MutationError("Could not rename native declaration for <helper>")`.
+  `schedule_runner`: `FileNotFoundError("Native task configuration not found: <path>")` and
+  `ValueError("Native task configuration contains no tasks")` (exact texts). A task group
+  without a `tasks` key is skipped (no error; the next group's first task gets `MUT_RUNNER`).
+- **H-T15 (library cache, Windows only).** On Windows the cache is copied with exactly
+  `subprocess.run(["robocopy", <source cache>, <destination cache>, "/E", "/COPY:DAT", "/R:0",
+  "/W:0", "/NFL", "/NDL", "/NJH", "/NJS"], check=False, capture_output=True, text=True)`
+  (paths without the `\\?\` prefix); exit code 7 is success, 8 is a `RuntimeError("Unable to copy
+  the CODESYS library cache with robocopy:\n" + (stderr or stdout))` (stderr when non-empty, else
+  stdout); an `OSError` is `RuntimeError("Unable to copy the CODESYS library cache")` with the
+  `OSError` as `__cause__`. Testable with a fake `subprocess.run` on Windows only (the mutation
+  run in WSL cannot see such a test; see the phase 4 report).

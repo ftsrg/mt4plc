@@ -75,3 +75,16 @@ the unmapped tuple.
   position` lines, exit 1).
 - `compile` itself needs a stand-in binary (for example a small script) in `tmp_path`; real
   c4-cli runs are `pytest -m codesys` under `tools/codesys_lock.py`.
+
+## Mutation triage clauses (phase 4)
+
+Written by the triager from the phase 4 mutation run; each was checked against the copied code.
+
+- **C-T1 (empty streams).** `result.stdout` / `result.stderr` are c4-cli's stdout and stderr as
+  decoded; an empty stream is `""` in the result and leaves its log section empty (the log is
+  then exactly `Command: <line>\nExit code: <n>\n\nSTDOUT\n\n\nSTDERR\n<stderr>` for an empty
+  stdout).
+- **C-T2 (joining stdout and stderr).** The two streams are joined with one `\n` only when both
+  are non-empty; nothing is added otherwise. So with stdout `x.st: error E1` (no final newline)
+  and an empty stderr, `diagnostics == ("x.st: error E1",)`; with an empty stdout and stderr
+  `y.st: warning W1`, `diagnostics == ("y.st: warning W1",)`.
