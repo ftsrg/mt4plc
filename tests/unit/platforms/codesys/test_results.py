@@ -596,3 +596,153 @@ def test_baseline_failures_match_what_was_written(ks: dict[int, list[str]]) -> N
     assert exc.value.failures == failures
     total = sum(len(v) for v in ks.values())
     assert f"{total} baseline test(s) failed" in str(exc.value)
+
+
+# ------------------------------------------------------------------ mutation triage clauses
+
+
+NS = 'xmlns="urn:x"'
+
+
+def namespaced(text: str) -> str:
+    return text.replace("<testsuites ", f"<testsuites {NS} ", 1)
+
+
+class TestRT1NamespacedReports:
+    SUITES = (
+        (real(1), PASS),
+        (real(2), PASS),
+        (mutant("m_00000001", 1), PASS),
+        (mutant("m_00000002", 1), FAIL),
+        (mutant("m_00000003", 2), ERR),
+        (mutant("m_00000004", 2), [Case("a"), Case("b", "fail", "x"), Case("c", "error", "y")]),
+    )
+
+    def test_statuses_are_the_same_with_and_without_the_namespace(self, tmp_path: Path) -> None:
+        plain = write(tmp_path, report(*self.SUITES), "plain.xml")
+        ns = write(tmp_path, namespaced(report(*self.SUITES)), "ns.xml")
+        expected = {
+            ("m_00000001", 1): MutantStatus.LIVE,
+            ("m_00000002", 1): MutantStatus.DEAD,
+            ("m_00000003", 2): MutantStatus.ERROR,
+            ("m_00000004", 2): MutantStatus.ERROR,
+        }
+        assert PARSER.parse_xunit_statuses(plain) == expected
+        assert PARSER.parse_xunit_statuses(ns) == expected
+
+    def test_baseline_targets_are_the_same_with_and_without_the_namespace(
+        self, tmp_path: Path
+    ) -> None:
+        ns = write(tmp_path, namespaced(report(*self.SUITES)))
+        assert PARSER.baseline_targets(ns) == {1, 2}
+
+    def test_the_boolean_report_agrees_under_a_namespace(self, tmp_path: Path) -> None:
+        ns = write(tmp_path, namespaced(report(*self.SUITES)))
+        assert PARSER.parse_xunit_report(ns) == {
+            ("m_00000001", 1): True,
+            ("m_00000002", 1): False,
+            ("m_00000003", 2): False,
+            ("m_00000004", 2): False,
+        }
+
+    def test_a_prefixed_namespace_is_ignored_too(self, tmp_path: Path) -> None:
+        text = (
+            '<x:testsuites xmlns:x="urn:x"><x:testsuite>'
+            f'<x:testcase name="t" classname="{mutant("m_0000000a", 1)}">'
+            '<x:failure message="m"/></x:testcase></x:testsuite></x:testsuites>'
+        )
+        f = write(tmp_path, text)
+        assert PARSER.parse_xunit_statuses(f, check_baseline=False) == {
+            ("m_0000000a", 1): MutantStatus.DEAD
+        }
+
+    def test_quirk_a_namespaced_failure_in_a_baseline_testcase_is_not_seen(
+        self, tmp_path: Path
+    ) -> None:
+        f = write(tmp_path, namespaced(report((real(1), [Case("t", "fail", "m")]))))
+        assert PARSER.baseline_failures(f) == {}
+        assert PARSER.parse_xunit_statuses(f) == {}  # the baseline check does not raise
+        assert PARSER.baseline_targets(f) == {1}
+
+    def test_quirk_a_namespaced_error_in_a_baseline_testcase_is_not_seen(
+        self, tmp_path: Path
+    ) -> None:
+        f = write(tmp_path, namespaced(report((real(1), [Case("t", "error", "m")]))))
+        assert PARSER.baseline_failures(f) == {}
+
+    def test_a_baseline_failure_without_a_namespace_counts_in_a_namespaced_report(
+        self, tmp_path: Path
+    ) -> None:
+        cn = real(1)
+        text = (
+            f'<testsuites {NS}><testsuite><testcase name="t" classname="{cn}">'
+            '<failure xmlns="" message="m"/></testcase></testsuite></testsuites>'
+        )
+        f = write(tmp_path, text)
+        assert PARSER.baseline_failures(f) == {1: ("t: m",)}
+        with pytest.raises(CoUnitBaselineFailure) as exc:
+            PARSER.parse_xunit_statuses(f)
+        assert exc.value.failures == {1: ("t: m",)}
+
+    def test_a_no_namespace_error_beats_the_failure_in_a_namespaced_report(
+        self, tmp_path: Path
+    ) -> None:
+        cn = real(1)
+        text = (
+            f'<testsuites {NS}><testsuite><testcase name="t" classname="{cn}">'
+            '<failure xmlns="" message="f"/><error xmlns="" message="e"/></testcase>'
+            "</testsuite></testsuites>"
+        )
+        assert PARSER.baseline_failures(write(tmp_path, text)) == {1: ("t: e",)}
+
+
+class TestRT2OtherTestcasesDoNotHideBaselineFailures:
+    @pytest.mark.parametrize(
+        "before",
+        [
+            [(mutant("m_0000000a", 1), PASS)],
+            [(mutant("m_0000000a", 1), FAIL)],
+            [("Other.Suite", FAIL)],
+            [(real(2), PASS)],
+            [(mutant("m_0000000a", 1), FAIL), (mutant("m_0000000b", 2), ERR), ("Other", PASS)],
+        ],
+    )
+    def test_baseline_failures_after_other_suites_are_reported(
+        self, tmp_path: Path, before: list[tuple[str, list[Case]]]
+    ) -> None:
+        f = write(tmp_path, report(*before, (real(1), [Case("t", "fail", "m")])))
+        assert PARSER.baseline_failures(f) == {1: ("t: m",)}
+        with pytest.raises(CoUnitBaselineFailure):
+            PARSER.parse_xunit_statuses(f)
+
+    def test_testcases_without_a_classname_before_a_failing_baseline_testcase(
+        self, tmp_path: Path
+    ) -> None:
+        cn = real(1)
+        text = (
+            '<testsuites><testsuite><testcase name="orphan"><failure message="o"/></testcase>'
+            '<testcase name="orphan2"/>'
+            f'<testcase name="t" classname="{cn}"><failure message="m"/></testcase>'
+            "</testsuite></testsuites>"
+        )
+        assert PARSER.baseline_failures(write(tmp_path, text)) == {1: ("t: m",)}
+
+    def test_other_testcases_between_failing_baseline_testcases(self, tmp_path: Path) -> None:
+        f = write(
+            tmp_path,
+            report(
+                (real(1), [Case("a", "fail", "x")]),
+                (mutant("m_0000000a", 1), FAIL),
+                (real(1), [Case("b", "error", "y")]),
+                ("Other", FAIL),
+                (real(3), [Case("c", "fail", "z")]),
+            ),
+        )
+        assert PARSER.baseline_failures(f) == {1: ("a: x", "b: y"), 3: ("c: z",)}
+
+    def test_a_passing_baseline_testcase_in_between_changes_nothing(self, tmp_path: Path) -> None:
+        f = write(
+            tmp_path,
+            report((real(1), [Case("ok"), Case("a", "fail", "x"), Case("ok2")])),
+        )
+        assert PARSER.baseline_failures(f) == {1: ("a: x",)}

@@ -926,3 +926,151 @@ class TestEndPropertyQuirk:
         assert impl.startswith("a;\n")
         assert impl.endswith("b;")
         assert "END_PROPERTY" not in impl
+
+
+# ------------------------------------------------------------------ mutation triage clauses
+
+
+def rel_of(sf: Codesys4SourceFile) -> str:
+    return str(sf.relative_path)
+
+
+class TestV1ExactErrorTexts:
+    def test_no_declaration(self) -> None:
+        sf = source("Weird", "prg")
+        with pytest.raises(Codesys4ConversionError) as exc:
+            convert_source_file(sf, "nothing here\n")
+        assert str(exc.value) == f"Unable to identify a supported declaration in {sf.relative_path}"
+
+    def test_metadata_does_not_match(self) -> None:
+        sf = source("F", "fb", declarations=(("FUNCTION", "F"),))
+        with pytest.raises(Codesys4ConversionError) as exc:
+            convert_source_file(sf, "FUNCTION_BLOCK F\nEND_FUNCTION_BLOCK\n")
+        assert str(exc.value) == f"Source metadata does not match declaration in {sf.relative_path}"
+
+    def test_alias_base_type(self) -> None:
+        sf = source("T", "alias")
+        with pytest.raises(Codesys4ConversionError) as exc:
+            convert_source_file(sf, "TYPE T INT;\nEND_TYPE\n")
+        assert str(exc.value) == f"Unable to identify alias base type in {sf.relative_path}"
+
+    def test_alias_without_end_type(self) -> None:
+        sf = source("T", "alias")
+        with pytest.raises(Codesys4ConversionError) as exc:
+            convert_source_file(sf, "TYPE T : INT;\n")
+        assert str(exc.value) == f"Unable to identify alias base type in {sf.relative_path}"
+
+    def test_function_return_type(self) -> None:
+        sf = source("F", "fn")
+        with pytest.raises(Codesys4ConversionError) as exc:
+            convert_source_file(sf, "FUNCTION F\nEND_FUNCTION\n")
+        assert str(exc.value) == f"Unable to identify function return type in {sf.relative_path}"
+
+    def test_property_without_accessor(self) -> None:
+        sf = source("P", "prop", parent="FB")
+        with pytest.raises(Codesys4ConversionError) as exc:
+            convert_source_file(sf, "PROPERTY P : INT\nEND_PROPERTY\n")
+        assert str(exc.value) == f"Property has no GET or SET accessor in {sf.relative_path}"
+
+    def test_the_text_names_the_relative_path_of_the_given_source(self) -> None:
+        sf = Codesys4SourceFile(
+            path=Path("/abs/elsewhere/Q.prg.st"),
+            relative_path=Path("Application.iecapp^") / "Lib" / "Q.prg.st",
+            object_name="Q",
+            object_kind="prg",
+            parent_object_name=None,
+            declarations=(),
+            folder_path=("Lib",),
+        )
+        with pytest.raises(Codesys4ConversionError) as exc:
+            convert_source_file(sf, "")
+        assert str(exc.value) == (
+            "Unable to identify a supported declaration in "
+            f"{Path('Application.iecapp^') / 'Lib' / 'Q.prg.st'}"
+        )
+
+
+class TestV2TheSourceIsKept:
+    @pytest.mark.parametrize(
+        ("kind", "text", "extra"),
+        [
+            ("alias", "TYPE T : INT;\nEND_TYPE\n", {}),
+            ("fn", "FUNCTION F : INT\nEND_FUNCTION\n", {}),
+            ("fb", "FUNCTION_BLOCK F\nVAR\nEND_VAR\nEND_FUNCTION_BLOCK\n", {}),
+            ("prg", "PROGRAM F\nEND_PROGRAM\n", {}),
+            ("meth", "METHOD F : INT\nEND_METHOD\n", {"parent": "FB"}),
+            ("itf", "INTERFACE F\nEND_INTERFACE\n", {}),
+            ("prop", "PROPERTY_GET F : INT\nF := 1;\nEND_PROPERTY\n", {"parent": "FB"}),
+            (
+                "prop",
+                "PROPERTY_GET F : INT\nF := 1;\nEND_PROPERTY\n"
+                "PROPERTY_SET F : INT\nx := F;\nEND_PROPERTY\n",
+                {"parent": "FB"},
+            ),
+            ("prop", "PROPERTY F : INT\nGET\n  F := 1;\nEND_PROPERTY\n", {"parent": "FB"}),
+            ("prop", "PROPERTY_GET F\nF := 1;\nEND_PROPERTY\n", {"parent": "FB"}),
+        ],
+    )
+    def test_result_source_is_the_given_object(
+        self, kind: str, text: str, extra: dict[str, str]
+    ) -> None:
+        sf = source("F", kind, **extra)  # type: ignore[arg-type]
+        assert convert_source_file(sf, text).source is sf
+
+
+class TestV3PropertyTypeAfterTheFirstColon:
+    def test_a_colon_inside_the_type_text_is_kept(self) -> None:
+        text = "PROPERTY_GET P : INT // unit: mm\nP := 1;\nEND_PROPERTY\n"
+        obj = convert(text, name="P", kind="prop", parent="FB")
+        assert obj.accessors[0].declaration == "PROPERTY P : INT // unit: mm"
+        assert obj.declaration == "PROPERTY P : INT // unit: mm"
+
+    def test_every_accessor_gets_the_same_full_type(self) -> None:
+        text = (
+            "PROPERTY_GET P : STRING[10] (* a: b *)\nP := 1;\nEND_PROPERTY\n"
+            "PROPERTY_SET P : INT\nx := P;\nEND_PROPERTY\n"
+        )
+        obj = convert(text, name="P", kind="prop", parent="FB")
+        assert [a.declaration for a in obj.accessors] == ["PROPERTY P : STRING[10] (* a: b *)"] * 2
+
+
+class TestV4TerminatorsBeforeTheHeader:
+    def test_a_terminator_inside_a_block_comment_before_the_header_does_not_cut_the_body(
+        self,
+    ) -> None:
+        text = (
+            "(*\nEND_FUNCTION_BLOCK\n*)\nFUNCTION_BLOCK F\nVAR\nEND_VAR\nx := 1;\n"
+            "END_FUNCTION_BLOCK\n"
+        )
+        obj = convert(text)
+        assert obj.implementation == "x := 1;"
+        assert obj.declaration == "FUNCTION_BLOCK F\nVAR\nEND_VAR"
+
+    @pytest.mark.parametrize(
+        ("kind", "header", "end"),
+        [
+            ("prg", "PROGRAM P", "END_PROGRAM"),
+            ("fn", "FUNCTION P : INT", "END_FUNCTION"),
+            ("meth", "METHOD P", "END_METHOD"),
+            ("itf", "INTERFACE P", "END_INTERFACE"),
+        ],
+    )
+    def test_the_same_for_every_pou_kind(self, kind: str, header: str, end: str) -> None:
+        text = f"(*\n{end}\n*)\n{header}\nx := 1;\n{end}\n"
+        assert convert(text, name="P", kind=kind).implementation == "x := 1;"
+
+    def test_a_terminator_before_an_alias_header(self) -> None:
+        text = "(*\nEND_TYPE\n*)\nTYPE T : INT;\nEND_TYPE\n"
+        obj = convert(text, name="T", kind="alias")
+        assert obj.base_type == "INT"
+        assert obj.declaration == "TYPE T : INT;\nEND_TYPE"
+
+    def test_a_property_terminator_before_the_header(self) -> None:
+        text = "(*\nEND_PROPERTY\n*)\nPROPERTY_GET P : INT\nP := 1;\nEND_PROPERTY\n"
+        obj = convert(text, name="P", kind="prop", parent="FB")
+        assert obj.accessors[0].implementation == "P := 1;"
+
+    def test_a_property_block_terminator_before_the_header(self) -> None:
+        text = "(*\nEND_PROPERTY\n*)\nPROPERTY P : INT\nGET\n  P := 1;\nEND_PROPERTY\n"
+        obj = convert(text, name="P", kind="prop", parent="FB")
+        assert [a.implementation for a in obj.accessors] == ["P := 1;"]

@@ -880,3 +880,103 @@ class TestClassifyDocumentedRules:
     def test_an_id_split_by_whitespace_in_the_middle_of_the_prefix(self) -> None:
         text = "Error: x\nFB_Mu\nt_m_0000\n000a.fb.st\n"
         assert classify_mutant_build_errors(text) == ({"m_0000000a"}, ())
+
+
+# ------------------------------------------------------------------ mutation triage clauses
+
+
+def log_after_the_command_line(setup: dict[str, Path]) -> str:
+    text = setup["log"].read_bytes().decode("utf-8")
+    first, _, rest = text.partition("\n")
+    assert first.startswith("Command: ")
+    return rest
+
+
+class TestCT1EmptyStreams:
+    def test_empty_streams_are_empty_strings_in_the_result(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        result = run(setup)
+        assert result.stdout == ""
+        assert result.stderr == ""
+        assert result.diagnostics == ()
+
+    def test_an_empty_stdout_leaves_its_log_section_empty(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        fake.stderr = b"some stderr"
+        fake.returncode = 3
+        result = run(setup)
+        assert result.stdout == ""
+        assert result.stderr == "some stderr"
+        assert log_after_the_command_line(setup) == (
+            "Exit code: 3\n\nSTDOUT\n\n\nSTDERR\nsome stderr"
+        )
+
+    def test_both_streams_empty(self, fake: FakeC4, setup: dict[str, Path]) -> None:
+        run(setup)
+        assert log_after_the_command_line(setup) == "Exit code: 0\n\nSTDOUT\n\n\nSTDERR\n"
+
+    def test_an_empty_stderr_leaves_its_log_section_empty(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        fake.stdout = b"out text"
+        result = run(setup)
+        assert result.stderr == ""
+        assert result.stdout == "out text"
+        assert log_after_the_command_line(setup) == "Exit code: 0\n\nSTDOUT\nout text\n\nSTDERR\n"
+
+    def test_the_streams_are_c4clis_as_decoded(self, fake: FakeC4, setup: dict[str, Path]) -> None:
+        fake.stdout = "co♻e\n".encode()
+        fake.stderr = "árv\n".encode()
+        result = run(setup)
+        assert result.stdout == "co♻e\n"
+        assert result.stderr == "árv\n"
+
+    def test_the_command_line_is_the_first_log_line(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        run(setup)
+        first = setup["log"].read_bytes().decode("utf-8").split("\n")[0]
+        assert first.startswith("Command: ")
+        assert first[len("Command: ") :].strip()
+
+
+class TestCT2JoiningStdoutAndStderr:
+    def test_stdout_without_a_final_newline_and_an_empty_stderr(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        fake.stdout = b"x.st: error E1"
+        assert run(setup).diagnostics == ("x.st: error E1",)
+
+    def test_an_empty_stdout_and_a_stderr_line(self, fake: FakeC4, setup: dict[str, Path]) -> None:
+        fake.stderr = b"y.st: warning W1"
+        assert run(setup).diagnostics == ("y.st: warning W1",)
+
+    def test_both_non_empty_without_final_newlines_stay_separate_lines(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        fake.stdout = b"x.st: error E1"
+        fake.stderr = b"y.st: warning W1"
+        assert run(setup).diagnostics == ("x.st: error E1", "y.st: warning W1")
+
+    def test_both_non_empty_with_final_newlines(self, fake: FakeC4, setup: dict[str, Path]) -> None:
+        fake.stdout = b"x.st: error E1\n"
+        fake.stderr = b"y.st: warning W1\n"
+        assert run(setup).diagnostics == ("x.st: error E1", "y.st: warning W1")
+
+    def test_nothing_is_added_when_a_stream_is_empty(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        fake.stdout = b""
+        fake.stderr = b""
+        assert run(setup).diagnostics == ()
+        fake.stdout = b"plain\n"
+        assert run(setup).diagnostics == ()
+
+    def test_a_word_split_over_the_end_of_stdout_does_not_join_with_stderr(
+        self, fake: FakeC4, setup: dict[str, Path]
+    ) -> None:
+        fake.stdout = b"fine err"
+        fake.stderr = b"or at the start"
+        assert run(setup).diagnostics == ()

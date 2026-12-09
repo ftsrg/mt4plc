@@ -11,6 +11,7 @@ import dataclasses
 import json
 import os
 import sys
+import types
 from pathlib import Path
 from typing import Any
 
@@ -1190,3 +1191,373 @@ class TestSecondReviewDecisions:
         files = by_name(discover_codesys4_project(proj))
         assert files["M.meth.st"].parent_object_name == "FB"
         assert files["Y.prg.st"].parent_object_name is None
+
+
+# ------------------------------------------------------------------ mutation triage clauses
+
+BACKSLASH_PREFIX = "\\\\?\\"  # \\?\
+SLASH_PREFIX = "//?/"
+
+
+class TestLT1ToNormalPathOnEveryOs:
+    @pytest.mark.parametrize(
+        "text",
+        [
+            BACKSLASH_PREFIX + "C:\\x",
+            SLASH_PREFIX + "C:/x",
+            BACKSLASH_PREFIX + "rel",
+            SLASH_PREFIX + "rel",
+            BACKSLASH_PREFIX + "C:\\a b\\c.st",
+        ],
+    )
+    def test_the_prefix_loses_exactly_four_characters(self, text: str) -> None:
+        assert to_normal_path(text) == Path(text[4:])
+        assert str(to_normal_path(text)) == str(Path(text[4:]))
+
+    def test_the_documented_examples(self) -> None:
+        assert to_normal_path(BACKSLASH_PREFIX + "C:\\x") == Path("C:\\x")
+        assert to_normal_path(SLASH_PREFIX + "C:/x") == Path("C:/x")
+
+    def test_a_path_object_with_the_prefix_is_stripped_too(self) -> None:
+        stripped = to_normal_path(Path(SLASH_PREFIX + "C:/x"))
+        assert not str(stripped).startswith(BACKSLASH_PREFIX)
+        assert not str(stripped).startswith(SLASH_PREFIX)
+        assert stripped == Path("C:/x")
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "/a/b",
+            "C:/a",
+            "C:\\a\\b",
+            "rel/x",
+            "x",
+            "//server/share",
+            "\\\\server\\share",
+            "a" + SLASH_PREFIX + "b",
+            "\\\\.\\C:\\x",
+            "\\\\?C:\\x",
+            "//?",
+            "/?/x",
+        ],
+    )
+    def test_any_other_path_is_returned_unchanged(self, text: str) -> None:
+        assert to_normal_path(text) == Path(text)
+        assert to_normal_path(Path(text)) == Path(text)
+
+    def test_the_prefix_is_removed_once(self) -> None:
+        text = SLASH_PREFIX + SLASH_PREFIX + "x"
+        assert to_normal_path(text) == Path(text[4:])
+
+
+class TestLT2ToExtendedPathNtBranch:
+    @pytest.fixture
+    def nt(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(os, "name", "nt")
+
+    def test_the_prefix_is_put_before_the_absolute_path(self, nt: None) -> None:
+        assert to_extended_path("/x/y") == Path(BACKSLASH_PREFIX + os.path.abspath("/x/y"))
+
+    def test_a_relative_path_is_made_absolute_first(self, nt: None) -> None:
+        assert to_extended_path("rel/z") == Path(BACKSLASH_PREFIX + os.path.abspath("rel/z"))
+
+    def test_a_path_object_is_accepted(self, nt: None, tmp_path: Path) -> None:
+        assert to_extended_path(tmp_path) == Path(BACKSLASH_PREFIX + os.path.abspath(tmp_path))
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            BACKSLASH_PREFIX + "C:\\x",
+            SLASH_PREFIX + "C:/x",
+            BACKSLASH_PREFIX + "rel",
+            SLASH_PREFIX + "rel",
+        ],
+    )
+    def test_a_path_that_already_has_the_prefix_is_returned_unchanged(
+        self, nt: None, text: str
+    ) -> None:
+        result = to_extended_path(text)
+        assert result == Path(text)
+        assert str(result) == str(Path(text))
+
+    def test_the_prefix_is_added_once(self, nt: None) -> None:
+        once = to_extended_path("/x/y")
+        assert to_extended_path(once) == once
+        assert to_extended_path(str(once)) == once
+
+    @pytest.mark.parametrize("name", ["posix", "java", "other"])
+    def test_with_any_other_os_name_the_path_is_returned_as_it_is(
+        self, monkeypatch: pytest.MonkeyPatch, name: str
+    ) -> None:
+        # Only the module's view of os.name changes; pathlib keeps the host flavour.
+        stand_in = types.SimpleNamespace(name=name, path=os.path)
+        monkeypatch.setattr("mt4plc.platforms.codesys.layout.os", stand_in)
+        assert to_extended_path("/x/y") == Path("/x/y")
+        assert to_extended_path("rel/z") == Path("rel/z")
+        assert to_extended_path(BACKSLASH_PREFIX + "C:\\x") == Path(BACKSLASH_PREFIX + "C:\\x")
+
+
+class TestLT3ExactErrorTexts:
+    @staticmethod
+    def message(path: Path) -> str:
+        with pytest.raises(Codesys4ProjectError) as exc:
+            discover_codesys4_project(path)
+        return str(exc.value)
+
+    @staticmethod
+    def assert_same_parent(text: str, previous_rel: Path, relative: Path) -> None:
+        # The contract names the first path "<previous path>" and the second
+        # "<relative_path>": only the second is pinned as relative; the first
+        # must at least end with the first file's relative path.
+        head = "Object 'X' is represented by multiple source files in the same parent: "
+        tail = f" and {relative}"
+        assert text.startswith(head)
+        assert text.endswith(tail)
+        previous = text[len(head) : -len(tail)]
+        assert previous.endswith(str(previous_rel))
+
+    def test_project_directory_not_found(self, tmp_path: Path) -> None:
+        missing = tmp_path / "nope"
+        assert self.message(missing) == f"CODESYS 4 project directory not found: {missing}"
+
+    def test_no_fbsdev_directory(self, tmp_path: Path) -> None:
+        assert self.message(tmp_path) == (
+            f"Expected exactly one .fbsdev directory in {tmp_path.resolve()}, found 0"
+        )
+
+    def test_two_fbsdev_directories(self, tmp_path: Path) -> None:
+        make_project(tmp_path, name="One")
+        make_project(tmp_path, name="Two")
+        assert self.message(tmp_path) == (
+            f"Expected exactly one .fbsdev directory in {tmp_path.resolve()}, found 2"
+        )
+
+    def test_no_application_directory(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, app=None)
+        assert self.message(proj) == (
+            f"Expected exactly one CODESYS 4 application directory under {proj.resolve()}, found 0"
+        )
+
+    def test_two_application_directories(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        (proj / "Other.iecapp^").mkdir()
+        assert self.message(proj) == (
+            f"Expected exactly one CODESYS 4 application directory under {proj.resolve()}, found 2"
+        )
+
+    def test_multiple_declarations_in_one_file(self, tmp_path: Path) -> None:
+        proj = make_project(
+            tmp_path,
+            {"A.fb.st": "FUNCTION_BLOCK A\nEND_FUNCTION_BLOCK\nFUNCTION B : INT\nEND_FUNCTION\n"},
+        )
+        assert self.message(proj) == (
+            "Multiple POU/object declarations are not supported in one source file: "
+            f"{Path(APP) / 'A.fb.st'} (FUNCTION_BLOCK A, FUNCTION B)"
+        )
+
+    def test_three_declarations_are_joined_by_comma_and_space(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"A.prg.st": "PROGRAM A\nPROGRAM B\nMETHOD C : INT\n"})
+        assert self.message(proj) == (
+            "Multiple POU/object declarations are not supported in one source file: "
+            f"{Path(APP) / 'A.prg.st'} (PROGRAM A, PROGRAM B, METHOD C)"
+        )
+
+    def test_the_same_object_twice_in_the_same_parent(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"A/X.prg.st": "PROGRAM X\n", "B/X.prg.st": "PROGRAM X\n"})
+        self.assert_same_parent(
+            self.message(proj), Path(APP) / "A" / "X.prg.st", Path(APP) / "B" / "X.prg.st"
+        )
+
+    def test_the_same_object_name_with_two_kinds(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"X.fb.st": "(* a *)\n", "X.fn.st": "(* b *)\n"})
+        self.assert_same_parent(self.message(proj), Path(APP) / "X.fb.st", Path(APP) / "X.fn.st")
+
+    # -- wrapped JSON errors
+
+    def device_message(self, tmp_path: Path, content: Any) -> tuple[str, Path]:
+        proj = make_project(tmp_path)
+        write_device(proj, content)
+        return self.message(proj), proj / "Devices" / "DeviceTree.json"
+
+    def test_device_error_prefix(self, tmp_path: Path) -> None:
+        text, path = self.device_message(tmp_path, {"deviceName": "D"})
+        prefix = f"Invalid CODESYS 4 device metadata: {path.resolve()}: "
+        assert text.startswith(prefix)
+        assert len(text) > len(prefix)
+
+    def test_device_error_prefix_for_malformed_json(self, tmp_path: Path) -> None:
+        text, path = self.device_message(tmp_path, "{not json")
+        assert text.startswith(f"Invalid CODESYS 4 device metadata: {path.resolve()}: ")
+
+    def library_message(self, tmp_path: Path, references: Any) -> str:
+        proj = make_project(tmp_path)
+        write_libraries(proj, references)
+        text = self.message(proj)
+        prefix = (
+            f"Invalid CODESYS 4 library metadata: {(proj / APP / 'Libraries.json').resolve()}: "
+        )
+        assert text.startswith(prefix)
+        return text[len(prefix) :]
+
+    @pytest.mark.parametrize(
+        "reference",
+        [
+            {"$type": "ManagedLibrary"},
+            {"$type": "ManagedLibrary", "libraryId": ""},
+            {"$type": "ManagedLibrary", "libraryId": 5},
+        ],
+    )
+    def test_managed_library_without_a_library_id(self, tmp_path: Path, reference: Any) -> None:
+        assert self.library_message(tmp_path, {"A": reference}) == (
+            "managed library reference has no libraryId"
+        )
+
+    @pytest.mark.parametrize("placeholder", ["", 5, None])
+    def test_placeholder_without_a_placeholder_name(self, tmp_path: Path, placeholder: Any) -> None:
+        reference = {"$type": "Placeholder", "placeholder": placeholder}
+        assert self.library_message(tmp_path, {"A": reference}) == (
+            "placeholder library reference has no placeholder"
+        )
+
+    def test_placeholder_reference_without_the_key(self, tmp_path: Path) -> None:
+        assert self.library_message(tmp_path, {"A": {"$type": "Placeholder"}}) == (
+            "placeholder library reference has no placeholder"
+        )
+
+    def test_unknown_placeholder(self, tmp_path: Path) -> None:
+        reference = {"$type": "Placeholder", "placeholder": "Mystery"}
+        assert self.library_message(tmp_path, {"A": reference}) == (
+            "no CODESYS 3.5 default resolution is known for placeholder 'Mystery'"
+        )
+
+    def task_message(self, tmp_path: Path, groups: Any) -> str:
+        proj = make_project(tmp_path)
+        write_tasks(proj, groups)
+        text = self.message(proj)
+        prefix = (
+            "Invalid CODESYS 4 task configuration: "
+            f"{(proj / APP / 'TaskConfiguration.json').resolve()}: "
+        )
+        assert text.startswith(prefix)
+        return text[len(prefix) :]
+
+    @pytest.mark.parametrize("groups", [None, {}, "x", 5])
+    def test_task_groups_not_an_array(self, tmp_path: Path, groups: Any) -> None:
+        assert self.task_message(tmp_path, groups) == "taskGroups must be an array"
+
+    @pytest.mark.parametrize("group", ["x", 5, None, []])
+    def test_task_group_not_an_object(self, tmp_path: Path, group: Any) -> None:
+        assert self.task_message(tmp_path, [group]) == "task group must be an object"
+
+    @pytest.mark.parametrize(
+        "group", [{"tasks": {}}, {"groupName": "", "tasks": {}}, {"groupName": 5, "tasks": {}}]
+    )
+    def test_task_group_without_a_group_name(self, tmp_path: Path, group: Any) -> None:
+        assert self.task_message(tmp_path, [group]) == "task group has no groupName"
+
+    @pytest.mark.parametrize("tasks", [[], "x", 5, None])
+    def test_task_group_tasks_not_an_object(self, tmp_path: Path, tasks: Any) -> None:
+        group = {"groupName": "G", "tasks": tasks}
+        assert self.task_message(tmp_path, [group]) == "task group tasks must be an object"
+
+    def test_a_task_value_that_is_not_an_object(self, tmp_path: Path) -> None:
+        group = {"groupName": "G", "tasks": {"T": 5}}
+        assert self.task_message(tmp_path, [group]) == (
+            "task must have a string name and object value"
+        )
+
+    @pytest.mark.parametrize("value", ["x", None, [], 1.5])
+    def test_other_task_values_that_are_not_objects(self, tmp_path: Path, value: Any) -> None:
+        group = {"groupName": "G", "tasks": {"T": value}}
+        assert self.task_message(tmp_path, [group]) == (
+            "task must have a string name and object value"
+        )
+
+    def test_invalid_task_fields(self, tmp_path: Path) -> None:
+        group = {"groupName": "G", "tasks": {"Tsk": {**GOOD_TASK, "type": "Nonsense"}}}
+        assert self.task_message(tmp_path, [group]) == "invalid task fields: Tsk"
+
+    def test_invalid_task_fields_for_calls(self, tmp_path: Path) -> None:
+        group = {"groupName": "G", "tasks": {"Tsk": {**GOOD_TASK, "calls": [""]}}}
+        assert self.task_message(tmp_path, [group]) == "invalid task fields: Tsk"
+
+    @pytest.mark.parametrize(
+        "bad",
+        [{"interval": 0}, {"interval": -1000}, {"priority": 0}, {"priority": -3}],
+    )
+    def test_invalid_task_interval_or_priority(self, tmp_path: Path, bad: dict[str, Any]) -> None:
+        group = {"groupName": "G", "tasks": {"Tsk": {**GOOD_TASK, **bad}}}
+        assert self.task_message(tmp_path, [group]) == "invalid task interval or priority: Tsk"
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            {"watchdogTime": -1},
+            {"watchdogSensitivity": -1},
+            {"watchdogTime": "1"},
+            {"watchdogSensitivity": 1.5},
+        ],
+    )
+    def test_invalid_task_watchdog_settings(self, tmp_path: Path, bad: dict[str, Any]) -> None:
+        group = {"groupName": "G", "tasks": {"Tsk": {**GOOD_TASK, **bad}}}
+        assert self.task_message(tmp_path, [group]) == "invalid task watchdog settings: Tsk"
+
+    @pytest.mark.parametrize("interval", [1, 999, 1500, 200001])
+    def test_task_interval_not_a_whole_number_of_milliseconds(
+        self, tmp_path: Path, interval: int
+    ) -> None:
+        group = {"groupName": "G", "tasks": {"Tsk": {**GOOD_TASK, "interval": interval}}}
+        assert self.task_message(tmp_path, [group]) == (
+            "task interval is not a whole number of milliseconds: Tsk"
+        )
+
+
+class TestLT4ValidationCases:
+    def test_interval_ms_is_an_int(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, one_group({**GOOD_TASK, "interval": 20000}))
+        (group,) = discover_codesys4_project(proj).task_groups
+        value = group["tasks"]["T"]["interval_ms"]  # type: ignore[index]
+        assert value == 20
+        assert type(value) is int
+
+    @pytest.mark.parametrize(("micro", "milli"), [(1000, 1), (200000, 200), (3_000_000, 3000)])
+    def test_interval_ms_is_the_floor_division_by_1000(
+        self, tmp_path: Path, micro: int, milli: int
+    ) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, one_group({**GOOD_TASK, "interval": micro}))
+        (group,) = discover_codesys4_project(proj).task_groups
+        value = group["tasks"]["T"]["interval_ms"]  # type: ignore[index]
+        assert value == milli
+        assert type(value) is int
+
+    def test_an_interval_of_one_microsecond_passes_positivity_and_fails_as_not_whole_ms(
+        self, tmp_path: Path
+    ) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, one_group({**GOOD_TASK, "interval": 1}, task_name="Tx"))
+        with pytest.raises(Codesys4ProjectError) as exc:
+            discover_codesys4_project(proj)
+        assert str(exc.value).endswith(": task interval is not a whole number of milliseconds: Tx")
+
+    def test_a_placeholder_that_is_an_empty_string(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        write_libraries(proj, {"A": {"$type": "Placeholder", "placeholder": ""}})
+        with pytest.raises(Codesys4ProjectError) as exc:
+            discover_codesys4_project(proj)
+        assert str(exc.value).endswith(": placeholder library reference has no placeholder")
+
+    def test_a_placeholder_that_is_not_a_string(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        write_libraries(proj, {"A": {"$type": "Placeholder", "placeholder": 5}})
+        with pytest.raises(Codesys4ProjectError) as exc:
+            discover_codesys4_project(proj)
+        assert str(exc.value).endswith(": placeholder library reference has no placeholder")
+
+    def test_a_task_whose_value_is_not_an_object(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path)
+        write_tasks(proj, [{"groupName": "G", "tasks": {"T": 5}}])
+        with pytest.raises(Codesys4ProjectError) as exc:
+            discover_codesys4_project(proj)
+        assert str(exc.value).endswith(": task must have a string name and object value")
