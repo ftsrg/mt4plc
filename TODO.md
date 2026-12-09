@@ -261,7 +261,9 @@ Phase 4 code review (open; see "Review fixes" in `docs/phase-reports/phase-4.md`
       tools and are exercised by `pytest -m codesys` and the real lock test.
 
 Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-reports/phase-4.md`):
-- [ ] **`platforms` below the 85 % mutation gate.** Most undetected mutants are in copied modules,
+- [x] **`platforms` below the 85 % mutation gate.** Resolved by (1): run 7 (7391f1c) gave
+      93.78 %, gate passed. Proposals (2) and (3) no longer block the gate; they stay open for the
+      author as cleanups (checkpoint 3). As it was: most undetected mutants are in copied modules,
       whose tests only the clean-room tester writes (426 of them have no test at all in WSL: the
       `_run_script` stand-in is a Windows `.cmd`). Proposals, author to decide: (1) the clean-room
       tester writes the tests of the new contract clauses (`docs/contracts/codesys-*.md`,

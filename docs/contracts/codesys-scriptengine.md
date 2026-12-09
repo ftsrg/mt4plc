@@ -221,7 +221,8 @@ Added after the phase 4 mutation run 7 (the `_Drain` fix, change 19). The same s
 - **S-T10 (`_Drain`: readers do not keep Python alive).** The reader threads are daemon
   threads: a Python process that collects (with a small `JOIN_SECONDS`) from a child whose
   grandchild keeps a pipe open for a long time (say 25 s), and then returns from its main
-  code, exits promptly (say within 8 s), without waiting for the grandchild. Test it in a
+  code, exits promptly (say within 8 s after its main code returns; interpreter start-up is
+  not counted), without waiting for the grandchild. Test it in a
   separate Python process started by the test.
 
 Equivalent (no clause): the `cast(...)` type strings in `_Drain._read` have no effect at run

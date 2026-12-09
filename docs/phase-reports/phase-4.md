@@ -710,10 +710,41 @@ that kind below is a **proposal for the author**.
    test files. The stats file of run 2 was not moved aside first; mutmut forgets the tests of
    changed test files itself (`_forget_tests_in_changed_files`), so the result is the same as a
    clean run's for the changed code, but it is not a from-scratch run.
+7. **`nox -s mutate -- platforms`** (7391f1c, `MT4PLC_MUTATE_JOBS=1`, 2026-12-09, 3 hours;
+   the memory guard switched off): **passed**. Only `platforms` code and tests changed since
+   run 5, whose other packages all passed, so only `platforms` was rerun.
 
-### Why `platforms` cannot reach 85 % in this phase
+   ```text
+   mutation score per package (gate 85 %)
+   ok    platforms   93.78 % (killed 5640, survived 376, timeout 31)
+   gate passed
+   nox > Session mutate was successful in 3 hours.
+   ```
 
-About 950 of the undetected `platforms` mutants are in copied modules (scriptengine 518,
+   The POSIX stand-in (1b5782b) gave the 426 `_run_script` / `_kill_tree` / `_Drain` mutants
+   tests in WSL; with the clean-room tests of the clauses, the copied modules' undetected
+   mutants fell from 949 to 334 (scriptengine, harness, layout, results, c4cli, conversion,
+   materializer; counit's 12 unchanged). Survivors by module: scriptengine 135, harness 131, lock 22 (the
+   `msvcrt` branches), results 22, c4cli 16, layout 15, counit 12 (phase 3's P1-P6), materializer
+   10, runner 7, conversion 5, outcomes 1.
+
+   - New code: runner `work_root` 1-4, 7 all drop the `LOCALAPPDATA` branch; the only test of
+     that branch compared the runner's folder with `work_root` itself. Killed by
+     `test_work_root_is_under_localappdata_when_it_is_set` (dc95565). The other three are the
+     equivalence / move proposals below (runner `_original` 42, `_tool_backend` 2, outcomes
+     `diagnostics` 7).
+   - The `_Drain` fix (change 19): 17 survivors. `daemon=True` dropped (3), `translate=True`
+     dropped (2), `final=True` dropped (3): clauses S-T8 to S-T10 (a8ef124) for the clean-room
+     tester. The `cast(...)` type strings (8) and `read1(8193)` (1) are equivalent: `cast` does
+     nothing at run time, the size only sets how much is read at once.
+     The clean-room tester's tests of S-T8 to S-T10 (7 tests,
+     `test_scriptengine_drain_text.py`, 6c41bb9) pass on Windows; S-T10's wording was made
+     measurable (8 s after the main code returns, start-up not counted).
+
+### Why `platforms` was below 85 % until run 7
+
+Resolved: the clean-room tests of the clauses and the POSIX stand-in brought it to 93.78 %
+(run 7). As it stood at run 5: about 950 of the undetected `platforms` mutants are in copied modules (scriptengine 518,
 harness 283, layout 75, results 27, c4cli 19, conversion 14, materializer 13), whose tests only
 the clean-room tester may write. Even with every new-code survivor killed, `platforms` stays
 near 84 %. 426 of them have **no test at all** in WSL: `_run_script` (378), `_kill_tree` (21)
