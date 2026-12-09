@@ -1,0 +1,63 @@
+Command: "C:\Program Files\CODESYS-4\c4-cli.exe" bootapp compile C:\Users\xxxxx\c4-ws\HUMAN_GEN_SIN_enhanced_pruned\mutation_output\codesys4\generated\generated.fbsdev\Application.iecapp^ C:\Users\xxxxx\c4-ws\HUMAN_GEN_SIN_enhanced_pruned\mutation_output\codesys4\generated\generated.fbsdev\.compile-output
+Exit code: 1
+
+STDOUT
+Waiting for background processing to finish.
+Initializing Compiler: 00:00:00.0011253
+Triggering compilation: 00:00:00.0038063
+------ Build started: Application: generated.Application -------
+Typify code...
+Generate code...
+Cannot convert type 'UDINT' to type 'TIME' 
+C:\Users\xxxxx\c4-ws\HUMAN_GEN_SIN_enhanced_pruned\mutation_output\codesys4\gene
+rated\generated.fbsdev\Application.iecapp^\Mutants\GEN_SIN_Mut_ec4c3409_82de_4db
+4_a008_3e7ecf762be0.fb.st^\Call.meth.st (6, 2, length: 2)
+Cannot convert type 'TIME' to type 'UDINT' 
+C:\Users\xxxxx\c4-ws\HUMAN_GEN_SIN_enhanced_pruned\mutation_output\codesys4\gene
+rated\generated.fbsdev\Application.iecapp^\Mutants\GEN_SIN_Mut_ec4c3409_82de_4db
+4_a008_3e7ecf762be0.fb.st^\Call.meth.st (6, 7, length: 33)
+Cannot convert type 'TIME' to type 'UDINT' 
+C:\Users\xxxxx\c4-ws\HUMAN_GEN_SIN_enhanced_pruned\mutation_output\codesys4\gene
+rated\generated.fbsdev\Application.iecapp^\Mutants\GEN_SIN_Mut_ec4c3409_82de_4db
+4_a008_3e7ecf762be0.fb.st^\Call.meth.st (6, 43, length: 4)
+Cannot convert type 'UDINT' to type 'TIME' 
+C:\Users\xxxxx\c4-ws\HUMAN_GEN_SIN_enhanced_pruned\mutation_output\codesys4\gene
+rated\generated.fbsdev\Application.iecapp^\Mutants\GEN_SIN_Mut_9ddb78bf_711f_40f
+8_a1db_20e21e3cdcdf.fb.st^\Call.meth.st (20, 3, length: 4)
+Cannot convert type 'TIME' to type 'UDINT' 
+C:\Users\xxxxx\c4-ws\HUMAN_GEN_SIN_enhanced_pruned\mutation_output\codesys4\gene
+rated\generated.fbsdev\Application.iecapp^\Mutants\GEN_SIN_Mut_9ddb78bf_711f_40f
+8_a1db_20e21e3cdcdf.fb.st^\Call.meth.st (20, 11, length: 4)
+Cannot convert type 'TIME' to type 'UDINT' 
+C:\Users\xxxxx\c4-ws\HUMAN_GEN_SIN_enhanced_pruned\mutation_output\codesys4\gene
+rated\generated.fbsdev\Application.iecapp^\Mutants\GEN_SIN_Mut_9ddb78bf_711f_40f
+8_a1db_20e21e3cdcdf.fb.st^\Call.meth.st (20, 18, length: 7)
+Cannot convert type 'UDINT' to type 'TIME' 
+C:\Users\xxxxx\c4-ws\HUMAN_GEN_SIN_enhanced_pruned\mutation_output\codesys4\gene
+rated\generated.fbsdev\Application.iecapp^\Mutants\GEN_SIN_Mut_2983a716_f7a3_4a7
+0_a657_409a1e75f357.fb.st^\Call.meth.st (21, 3, length: 2)
+Cannot convert type 'TIME' to type 'UDINT' 
+C:\Users\xxxxx\c4-ws\HUMAN_GEN_SIN_enhanced_pruned\mutation_output\codesys4\gene
+rated\generated.fbsdev\Application.iecapp^\Mutants\GEN_SIN_Mut_2983a716_f7a3_4a7
+0_a657_409a1e75f357.fb.st^\Call.meth.st (21, 9, length: 2)
+Cannot convert type 'TIME' to type 'UDINT' 
+C:\Users\xxxxx\c4-ws\HUMAN_GEN_SIN_enhanced_pruned\mutation_output\codesys4\gene
+rated\generated.fbsdev\Application.iecapp^\Mutants\GEN_SIN_Mut_2983a716_f7a3_4a7
+0_a657_409a1e75f357.fb.st^\Call.meth.st (21, 14, length: 7)
+Cannot convert type 'UDINT' to type 'TIME' 
+C:\Users\xxxxx\c4-ws\HUMAN_GEN_SIN_enhanced_pruned\mutation_output\codesys4\gene
+rated\generated.fbsdev\Application.iecapp^\Mutants\GEN_SIN_Mut_41fbc91e_5444_476
+4_ab8e_fb9caa5f1da5.fb.st^\Call.meth.st (25, 73, length: 1)
+Cannot convert type 'TIME' to type 'UDINT' 
+C:\Users\xxxxx\c4-ws\HUMAN_GEN_SIN_enhanced_pruned\mutation_output\codesys4\gene
+rated\generated.fbsdev\Application.iecapp^\Mutants\GEN_SIN_Mut_41fbc91e_5444_476
+4_ab8e_fb9caa5f1da5.fb.st^\Call.meth.st (25, 73, length: 2)
+Cannot convert type 'TIME' to type 'UDINT' 
+C:\Users\xxxxx\c4-ws\HUMAN_GEN_SIN_enhanced_pruned\mutation_output\codesys4\gene
+rated\generated.fbsdev\Application.iecapp^\Mutants\GEN_SIN_Mut_41fbc91e_5444_476
+4_ab8e_fb9caa5f1da5.fb.st^\Call.meth.st (25, 78, length: 25)
+Build complete -- 12 errors, 0 warnings : No download possible
+Compilation failed: 00:00:04.0425461
+
+
+STDERR

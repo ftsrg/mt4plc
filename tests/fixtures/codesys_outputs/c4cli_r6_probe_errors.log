@@ -1,0 +1,50 @@
+Waiting for background processing to finish.
+Initializing Compiler: 00:00:00.0014147
+Triggering compilation: 00:00:00.0040253
+------ Build started: Application: R6.Application -------
+Typify code...
+Generate code...
+'G1.x' is no valid assignment target 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (11, 0, length: 4)
+Identifier 'G1' not defined 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (11, 0, length: 2)
+'G2.x' is no valid assignment target 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (12, 0, length: 4)
+Identifier 'G2' not defined 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (12, 0, length: 2)
+'G3.x' is no valid assignment target 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (13, 0, length: 4)
+Identifier 'G3' not defined 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (13, 0, length: 2)
+'G4.x' is no valid assignment target 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (14, 0, length: 4)
+Identifier 'G4' not defined 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (14, 0, length: 2)
+'G5.x' is no valid assignment target 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (15, 0, length: 4)
+Identifier 'G5' not defined 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (15, 0, length: 2)
+'G6.x' is no valid assignment target 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (16, 0, length: 4)
+Identifier 'G6' not defined 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (16, 0, length: 2)
+'G7.x' is no valid assignment target 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (17, 0, length: 4)
+Identifier 'G7' not defined 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (17, 0, length: 2)
+Program name, function or function block instance expected instead of 'v.A1' 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (18, 0, length: 4)
+'A1' is no component of 'FB_Valve' 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (18, 2, length: 2)
+Related position C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st
+Program name, function or function block instance expected instead of 'v.A2' 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (19, 0, length: 4)
+'A2' is no component of 'FB_Valve' 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (19, 2, length: 2)
+Program name, function or function block instance expected instead of 'v.A3' 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (20, 0, length: 4)
+'A3' is no component of 'FB_Valve' 
+C:\m4\exp3\R6.fbsdev\Application.iecapp^\PLC_PRG.prg.st (20, 2, length: 2)
+Build complete -- 20 errors, 0 warnings : No download possible
+Compilation failed: 00:00:04.6092849
+codesys_lock: command exited 1 after 23.1s

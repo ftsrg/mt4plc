@@ -116,22 +116,189 @@ Phase 3:
       Recommendation: (a). It widens the gate, it does not loosen it, but it is a gate change, so
       it waits for the author.
 
-Phase 4:
-- [ ] **ACTIONs and other `^` objects** (author, 2026-12-07): read and mutate ACTIONs and the other
-      non-METHOD/PROPERTY objects in a POU's `^` folder, together with the harness. Until then the
-      reader skips them on purpose (no error): they are in the source hash (`check` goes stale) but
-      not in the POU's hash, so editing an ACTION does not make the POU's verdicts stale. When they
-      are read, include them in `Workspace.pou_hash` through `Project.children`.
-- [ ] **R6 baseline**: the author opened R6 in CODESYS 4; it compiles. The test results could only be
-      seen in CODESYS 3.5 and were not checked, so phase 4's first `check` on R6 confirms that
-      `TS_Valve` and `TS_Pump` pass.
-- [ ] Record R5's hang and one non-hang runtime fault (single runs); check whether the conversion or
-      the login needs `Communication.settings.json`; confirm whether the materializer needs a base 3.5
-      project (S4 had to use an old campaign `.project`). Smoke-test notes: `projects.primary` was
-      `None` despite `--project=` (`projects.open(path, None, True)` needed), `project.find("Device")`
-      found nothing (recursive `get_children` + `is_device` worked), systray `start:` returns rc=1 on
-      success (poll the state), c4-cli reports positions as (line 1-based, column 0-based, length).
-- [ ] Mutation-exclusions row 12 (`CodesysRunner.check` default) is revisited when the stub is replaced.
+Phase 4 (branch `phase-4-runner`, see `docs/phase-reports/phase-4.md`):
+- [x] **R6 baseline**: both baselines pass. The first real `check` on R6 (2026-12-08, 810.6 s,
+      exit 0): `TS_Valve` 4/4 (`Test_InRange`, `Test_OverRange`, `Test_Disabled`,
+      `Test_OpenMethod`) and `TS_Pump` 3/3 (`Test_LowDemand`, `Test_MinFlow`, `Test_Stopped`) PASS,
+      26 objects in the inventory. Reports recorded in `tests/fixtures/codesys_outputs/`.
+- [x] **R6 `run`** (one development run, 2026-12-08, 454.2 s, exit 0): 29 mutants, 22 dead, 6 live,
+      1 compile_error (B9, found by the gate); status, evaluating suites and killing tests equal
+      `expected.toml` for every mutant (`tests/unit/platforms/codesys/test_recorded_r6_run.py` checks
+      the recorded report). The acceptance batch is still to run (phase 4 report).
+- [x] Smoke-test notes, all handled in the copied templates and modules: `projects.open(path, None,
+      True)` when `projects.primary` is `None`; the device by recursive `get_children(True)` +
+      `is_device`; the systray's rc=1 judged by polling the service state; c4-cli positions are
+      (line 1-based, column 0-based, length) (`outcomes.py`, `docs/contracts/codesys-c4cli.md`).
+- [x] **Base 3.5 project**: not needed. The materializer creates the 3.5 project from scratch
+      (`projects.create`) with the device of `Devices/DeviceTree.json`; R6's `check` ran that way.
+- [x] **`Communication.settings.json`**: not needed. The copied run job picks the gateway by name
+      (`[codesys]`; the only gateway when there is one) and sets the device address from `[codesys]`,
+      as the old tool did; the login reads the environment. R6's `check` logged in and ran without
+      the file. Connection settings stay out of the source hash (covered by `[codesys]`).
+- [x] Mutation-exclusions row 12 removed (the stub is gone; the default `baseline=True` is killed by
+      a runner test).
+- [ ] **R5's hang and runtime faults**: recorded one (2026-12-08). `check` on R5 passes (479.8 s).
+      `run --mutant m_f8e678e9` (one of the 8 excluded "hang" mutants, line 30 `7 - digitIndex` ->
+      `+`) did **not** hang: the application went into the exception state (`OperatingState` 4129,
+      bit 32) within the job's 60 s, wrote no report, and the run failed with exit 4, "the PLC stopped
+      on a runtime fault (Value cannot be null.)" after 294.1 s
+      (`tests/fixtures/codesys_outputs/codesys_messages_r5_runtime_fault.log`). The copied job's
+      per-second exception check did not fire; the fault surfaced as the report upload's error and
+      was classified by the state afterwards. So the campaign's "hang" may have been this exception
+      state, not handled by the old tool. Open: (1) the message names the upload error, not the
+      exception; recommendation: say "exception state" when bit 32 is set; (2) one faulting mutant
+      loses the verdicts of the whole run, so `run` on all of R5 fails unless the 8 are excluded;
+      recommendation: as now for release 1 (the user excludes them), bisection later ("Large
+      selections and hangs"); (3) a true endless loop (no exception) was not seen.
+- [ ] **ACTIONs and other `^` objects** (author decision 2026-12-07 above) cannot be built yet:
+      c4-cli accepted **no** ACTION file in three probes on an R6 copy (`<FB>.fb.st^/A.act.st`,
+      `.action.st`, `.act`, `.action`, `.st`, with `ACTION A` / `ACTION A:` headers or a bare body,
+      with and without VAR): each time `'A' is no component of 'FB_Valve'`. So the format CODESYS 4
+      writes for an ACTION is unknown. Provisional: the reader keeps skipping them (as in phase 2)
+      and the harness does not carry them. Options: (a) the author saves one ACTION (and one GVL,
+      one enum DUT) in the CODESYS 4 IDE and a fixture is added, then phase 4b reads and mutates
+      them; (b) treat a project with an unknown `^` object as unsupported at `init`.
+      Recommendation: (a).
+- [ ] **Object suffixes in the source hash** (phase 2 follow-up above). Found by c4-cli probes on an
+      R6 copy (phase 4): interfaces are `*.itf` with `*.itf^/*.meth` and `*.prop` children (no
+      `.st`), accepted and compiled (the R6 harness); DUTs are `*.struct` (`TYPE D : STRUCT ...
+      END_STRUCT END_TYPE`), `*.enum` and `*.union`: a program declaring a variable of each compiled
+      without an error about it. **Not** recognized: GVLs as `*.gvl`, `*.gvl.st`, `*.var`,
+      `*.var.st`, `*.global.st`, `*.gvar`, `*.gvar.st`, `*.globals`, `*.globalvars`, `*.vars`; DUTs
+      as `*.dut`, `*.dut.st`, `*.type.st`, `*.struct.st`, `*.enum.st`. So the GVL format is unknown.
+      Proposal (not decided): extend the allow-list by `*.itf`, `*.meth`, `*.prop` (in an
+      interface's `^` folder), `*.struct`, `*.enum` and `*.union`; add the GVL suffix once the author
+      saves one GVL in the IDE (same as option (a) above).
+- [ ] **Copied c4-cli classifier misses type errors** (found on R4's recorded gate log): the copied
+      `classify_mutant_build_errors` starts a block only at a line with `error`, `expected`, `not
+      defined`, ...; `Cannot convert type 'UDINT' to type 'TIME'` has none, so the old tool mapped
+      nothing and gave up (why R4's sibling pairs are in the campaign's `error_logs`). The runner uses
+      the new `outcomes.gate_errors` (message + location blocks, 80-column wrapping undone). The
+      copied function stays, unused. Options: delete it, or keep it for reference. Recommendation:
+      delete it at the next clean-up.
+- [ ] **Helper copies are `<helper>_HMut_<id>`** (provisional, part of the approved multi-target
+      change): a target FB listed as another target's helper (§3.3a) would otherwise get two objects
+      `<FB>_Mut_<id>`. Confirm the name.
+- [ ] **CoUnit `<error>` counts as a failing test** (provisional): CoUnit has only been seen writing
+      `<failure>`; the runner treats `<error>` like `<failure>` (a kill, or a failed baseline test).
+- [ ] **Runtime faults** (provisional): a PLC exception during a run makes the run script write an
+      empty report and `RUNTIME ERROR: ...`; the runner then fails the run (`ToolFailure`, exit 4)
+      with that message, and no mutant gets a verdict. Bisection / excluding the faulting mutant is
+      the "Large selections and hangs" item below. R3 (2026-12-08, after the FB-helper fix of the
+      clean-room review): DELAY's mutants now reach the PLC, and `m_ed43670a` / `m_d37809b2`
+      (DELAY line 22, `-` -> `+` / `*`, indexing `buf : ARRAY [0..31]` out of range) each fault, so
+      `run` on all of R3 fails with exit 4; without them: 14 dead, 7 live (campaign: 10 dead,
+      13 live, because DELAY's copies never ran). INC1's 6 mutants stay live (helper mutants
+      reach only direct calls, Decided 2026-12-07).
+- [ ] **`run --timeout`** is not passed to the PLC run yet: the copied run script waits a fixed 60 s
+      (old-tool value) before it stops the PLC and uploads the report. Options: pass `timeout_s` as
+      the wait; keep 60 s. Recommendation: pass it, default 60 s.
+      **Plan gap** (phase 4 review): the plan names `--timeout` only in the `run` synopsis (§5) and
+      never says what it bounds: the PLC run of all suites (one `MUT_RUNNER` job), each mutant (the
+      harness runs every suite in one PLC cycle loop, so a per-mutant bound cannot be enforced),
+      or the whole `run` including the builds. Today the option is accepted and ignored, without
+      a message. Recommendation: define it as the PLC run's wait (the job's 60 s), and until then
+      warn when it is given.
+- [ ] **Work folders** (provisional): builds run in `%LOCALAPPDATA%\mt4plc\w\<key>` (short paths
+      for CODESYS 3.5; `c<source hash>` for checks, `r<run workdir>` for runs), emptied when reused
+      and never deleted; the run's logs and xUnit report are copied into `.mt4plc/work/<run>`.
+      Options: delete the build folder after a successful run; keep the last one for debugging.
+- [ ] **Rendered test files** (provisional, with phase 3): `RenderedTests.files` paths are taken as
+      relative to the `.fbsdev` folder and written into the harness copy only.
+- [ ] **Machine settings lookup** (provisional, `config/env.py`): the real environment, then
+      `.env` in the folder of the project, then `.env` in the repository root (nearest `.git`); in
+      a linked git worktree also the main working tree's root.
+- [ ] **`check` runs one baseline per target** (each target's harness with no mutants: c4-cli,
+      materialize, build, PLC run; about 5 min per target on R6), on top of one compile and build of
+      the original per source state. Option: one harness with every target's baseline suite (one
+      PLC run per check), which needs `Runner.check` to see all targets (protocol change).
+      Recommendation: keep per target for release 1.
+
+Phase 4 code review (open; see "Review fixes" in `docs/phase-reports/phase-4.md`):
+- [ ] **A denied virtual-PLC restart without `MT4PLC_PLC_SYSTRAY`** (review L3): without the
+      systray path, the copied restart uses only the service control manager. When Windows denies
+      the stop to a non-admin user (rc 5, seen in phase 0), the service stays `RUNNING`, the start
+      then finds it running, and `restart_codesys_control_service` returns `True`: the run goes
+      on against a PLC that was never restarted, as if the restart had worked. Options: (a) require
+      `MT4PLC_PLC_SYSTRAY` (the non-admin path AGENTS.md names) and fail without it; (b) check that
+      the service went through `STOPPED` and is `RUNNING` again, else `ToolFailure`; (c) keep as
+      is. Recommendation: (b), with the systray tried first as now; (a) as the message when (b)
+      fails for a non-admin user.
+- [ ] **`check` with a baseline runtime fault** (review): a PLC exception while the unmutated
+      tests run makes the runner raise `ToolFailure` (exit 4), and no check record is written.
+      The plan (§5) has exit 3 for an invalid baseline. Options: (a) record the check with
+      `baseline_ok = false` and the fault message, exit 3; (b) keep exit 4 (the tool could not
+      tell whether the tests pass). Recommendation: (a): the fault comes from the user's FB or
+      tests without any mutant, so it is the baseline that is invalid.
+- [ ] **A mutant that compiles in c4-cli but fails the CODESYS 3.5 build** (review; the plan is
+      silent): only the c4-cli gate turns a mutant into `compile_error`. If the 3.5 build of the
+      gated harness fails, the whole run fails (`ToolFailure`, exit 4). Not seen on R1-R6.
+      Options: (a) as now; (b) map the 3.5 build messages to mutants like the gate, and retry
+      without them; (c) bisect the mutants. Recommendation: (a) until a case is seen, then (b).
+- [ ] **Warnings in the c4-cli gate** (provisional, review H2): c4-cli's messages carry no
+      severity word, and implicit narrowing conversions are errors in c4-cli (recorded probe,
+      `c4cli_r6_conversion_errors.log`), so no warning output has been recorded. The gate drops
+      the "will be reported in future versions" messages and compares the number of messages
+      with a location to `Build complete -- N errors`; a mismatch (a warning with a location)
+      fails the run (`ToolFailure`) instead of marking mutants. Options: keep; or record a real
+      warning (the author knows one c4-cli emits) and tell warnings apart by their text.
+      Recommendation: record one when the author has an example.
+- [ ] **Clean-room cases pending realignment** (provisional, review M2):
+      `tests/unit/platforms/codesys/conftest.py` marks the 4 `TestFbHelperDeclarations::
+      test_the_declaration_forms_that_keep_the_original` cases as strict `xfail`: they encode the
+      quirk the review removed (`:= init` and `ARRAY OF` now redirected; pointer/reference only is
+      now an error). The builder may not edit the tester's file, and the pre-commit unit hook
+      would block every commit. Delete the conftest entries when the tester realigns the cases.
+- [ ] **Gate scope questions** (review; also under "Gate changes for the author" in the phase 4
+      report): (1) `platforms/codesys/plcservice.py` is in `do_not_mutate`, but plan §6.3 exempts
+      only the subprocess wrapper (`backend.py`); plcservice also decides (status polling, the
+      systray fallback). (2) The 8 copied CODESYS modules are excluded from `ruff format` (kept in
+      the pinned layout for the §9.2 diff) and carry lint exemptions. (3) `ToolBackend` /
+      `_tool_backend` and the OS lock primitives (`_try_lock`, `_unlock`) are `# pragma: no
+      cover`. Options per item: keep, or narrow. Recommendation: (1) mutate plcservice's
+      decisions with the commands faked (its tests already fake them); (2) keep until the phase 4
+      review is closed, then reformat once in a commit of its own; (3) keep: they only call the
+      tools and are exercised by `pytest -m codesys` and the real lock test.
+
+Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-reports/phase-4.md`):
+- [x] **`platforms` below the 85 % mutation gate.** Resolved by (1): run 7 (7391f1c) gave
+      93.78 %, gate passed. Proposals (2) and (3) no longer block the gate; they stay open for the
+      author as cleanups (checkpoint 3). As it was: most undetected mutants are in copied modules,
+      whose tests only the clean-room tester writes (426 of them have no test at all in WSL: the
+      `_run_script` stand-in is a Windows `.cmd`). Proposals, author to decide: (1) the clean-room
+      tester writes the tests of the new contract clauses (`docs/contracts/codesys-*.md`,
+      "Mutation triage clauses (phase 4)") and ports the stand-in to POSIX (clause S-T7);
+      (2) the equivalent mutants listed in the report become rows of
+      `docs/mutation-exclusions.md`; (3) the Windows-only branches (robocopy, `taskkill`, the
+      lock's `msvcrt` calls, `to_extended_path`'s `nt` branch) are either tested with a patched
+      `os.name` where that is safe (clause L-T2) or listed as exclusions / moved into small
+      `do_not_mutate` modules. Recommendation: (1) and (2) first, then decide (3) on the numbers.
+- [ ] **Rendered CoUnit tests are written with the platform's newline** (`runner._write_rendered`:
+      `encoding=ENCODING`, no `newline`), so on Windows they get CRLF, against the "mt4plc writes
+      no CR" rule of phase 1. c4-cli compiles either. Options: (a) add `newline="\n"`; (b) keep.
+      Recommendation: (a), with a test under `windows_text_defaults`.
+- [ ] **Hypothesis deadline flake** in `tests/unit/plcverif/test_harness.py::
+      test_harness_structure_invariant` (phase 5's test): the first example can exceed the 200 ms
+      deadline on a loaded machine (seen in the commit hook and in `nox -s tests`). Options: (a)
+      `deadline=None` for that test; (b) a larger deadline; (c) keep. Recommendation: (a), by
+      phase 5's owner (not changed here).
+- [ ] **Open points in the triage clauses** (from the clean-room testers; the contracts are not
+      changed yet, the tests leave these unpinned or take the behaviour as found). Options per
+      point: (a) state the behaviour as found in the contract; (b) change the code (a change beyond
+      §9.0). Recommendation: (a) for all, except the first, where (b) is worth a look.
+      - L-T3: the "same parent" message prints the previous file as an absolute `\\?\` path and
+        the second as a relative one.
+      - L-T3: a non-`int` interval or priority gets `invalid task fields: <task>` (the type check
+        comes first); the clause does not say which reason.
+      - L-T2: the clause's example patches the global `os.name`, which also affects pathlib; the
+        tester replaced the module's `os` with a `SimpleNamespace`. Reword the example.
+      - H-T3: `<body>` is undefined for a non-empty implementation: the raw text between the last
+        `END_VAR` and the terminator, blank lines included, is copied.
+      - H-T14: the path form in `schedule_runner`'s `FileNotFoundError` is not stated.
+      - H-T7, H-T11, H-T12: discovery rejects a header repeated in a comment, so those cases are
+        reachable only after discovery (sources changed later, or a hand-built layout).
+      - H-T7: the renaming also touches a comment line before the header (`// a comment` becomes
+        `// _mut_a comment`).
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE

@@ -1,0 +1,472 @@
+"""The ``codesys`` runner: ``check``, ``prepare`` and ``execute`` (plan §3.3, §3.3a, §3.3b).
+
+The steps are the old tool's, on the copied modules; the order, the files and the decisions are
+the glue here. Every step that drives a tool goes through a :class:`Backend`, so that the glue is
+tested with a fake one; :class:`ToolBackend` is the real one (c4-cli, CODESYS 3.5, the virtual PLC).
+
+``check(target)``:
+
+1. *compile*: copy the project to a short work folder (the user's sources are never written),
+   restore its libraries when the copy has no library cache, and compile it with c4-cli.
+2. *build*: materialize it as a CODESYS 3.5 project in one Script Engine pass and build it; the
+   object inventory comes from ``get_children`` there.
+   Steps 1-2 depend only on the sources, so they run once per source hash and process: the next
+   target's check reuses them (and does not count their time again).
+3. *baseline* (unless ``baseline=False``): the harness of this target with no mutants (interface,
+   wrapper, shadow suite and ``MUT_RUNNER``, as in a run) is compiled with c4-cli, materialized and
+   built (*harness*), the virtual PLC is restarted (*restart*) and the unmutated tests run
+   (*baseline*). This also shows, before any run, that the harness works for the target.
+
+``prepare(run)``: copy, add the harness of every suite with its mutants, run the c4-cli gate; the
+mutants it reports are ``compile_error`` and the harness is generated again without them, until it
+compiles. A harness that cannot be generated (``Codesys4MutationError``, e.g. a function block
+helper the target never declares) is a :class:`ToolFailure`. Then materialize and build.
+``execute``: restart the virtual PLC, run ``MUT_RUNNER``, read the xUnit report. A run in which
+a mutant has no complete result in the report fails as a whole (:class:`ToolFailure`, plan:
+a run that cannot complete fails).
+
+Every CODESYS step holds the machine-wide CODESYS lock (:mod:`.lock`); while another process
+holds it, one "waiting for the CODESYS lock" line goes to stderr. Work folders are short
+(``%LOCALAPPDATA%\\mt4plc\\w\\<key>``) because CODESYS 3.5 does not take long paths; the
+logs of a run replace the contents of the run's ``workdir`` when it ends.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import os
+import shutil
+import sys
+import time
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
+
+from mt4plc.errors import ToolFailure, UsageError
+from mt4plc.model import CheckRecord
+from mt4plc.platforms.base import PreparedRun, RunResult, require_check
+from mt4plc.platforms.codesys.harness import (
+    Codesys4MutationError,
+    copy_native_project,
+    generate_native_artifacts,
+    schedule_runner,
+    write_runner,
+)
+from mt4plc.platforms.codesys.layout import discover_codesys4_project, to_extended_path
+from mt4plc.platforms.codesys.lock import codesys_lock
+from mt4plc.platforms.codesys.outcomes import (
+    RunTarget,
+    diagnostics,
+    evaluate,
+    gate_errors,
+)
+from mt4plc.platforms.codesys.project import CodesysProject
+from mt4plc.textfile import ENCODING
+
+if TYPE_CHECKING:
+    from mt4plc.config.schema import Target
+    from mt4plc.model import Mutant
+    from mt4plc.platforms.base import (
+        Project,
+        RenderedTests,
+        RunPlan,
+        TestRef,
+    )
+
+LOCK_WAIT_S = 3600.0
+GATE_ATTEMPTS = 5
+PROJECT_NAME = "p.fbsdev"
+APPLICATION = "Application.iecapp^"
+PROJECT35 = "p35/p.project"
+RESULT = "counit.xml"
+MESSAGES = "codesys_messages.log"
+RUNTIME_FAULT = "RUNTIME ERROR"
+# What a message lists at most (the rest is in the log or report it names).
+MAX_COMPILE_MESSAGES = 20  # c4-cli diagnostics in a check record
+SHOWN_UNMAPPED = 5  # gate diagnostics that are in no mutant
+SHOWN_MISSING = 10  # mutants without a complete result
+TIMING_DECIMALS = 3  # stage timings are kept to the millisecond
+
+
+@dataclass(frozen=True)
+class Compiled:
+    ok: bool
+    output: str  # c4-cli stdout and stderr
+    log: Path
+
+
+class Backend(Protocol):
+    """The tool steps (one implementation drives the real tools)."""
+
+    def restore(self, project_root: Path, log: Path) -> None:
+        """Restore the libraries of the project (c4-cli ``library restore``)."""
+        ...
+
+    def compile(self, project_root: Path, out: Path, log: Path) -> Compiled:
+        """Compile the application with c4-cli."""
+        ...
+
+    def materialize(self, project_root: Path, project35: Path, logs: Path) -> tuple[str, ...]:
+        """Materialize as CODESYS 3.5 and build; the object inventory. Raises ToolFailure."""
+        ...
+
+    def restart_plc(self) -> None:
+        """Restart the virtual PLC service (plan §3.3b). Raises ToolFailure."""
+        ...
+
+    def execute(self, project35: Path, result: Path, messages: Path) -> None:
+        """Download, run ``MUT_RUNNER`` and upload the xUnit report. Raises ToolFailure."""
+        ...
+
+    def versions(self, compiled: Compiled) -> dict[str, str]:
+        """Tool versions for the check record."""
+        ...
+
+
+@dataclass(frozen=True)
+class _Original:
+    """Steps 1-2 of ``check``, shared by the targets of one source state."""
+
+    folder: Path  # holds PROJECT_NAME (the compiled copy, with its library cache)
+    ok: bool
+    messages: tuple[str, ...]
+    inventory: tuple[str, ...]
+    versions: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class _State:
+    """What ``execute`` needs from ``prepare``."""
+
+    folder: Path
+    project35: Path
+    targets: tuple[RunTarget, ...]
+    timings_s: Mapping[str, float]
+
+
+def work_root(environ: Mapping[str, str]) -> Path:
+    """The short folder for build trees: ``%LOCALAPPDATA%\\mt4plc\\w``."""
+    base = environ.get("LOCALAPPDATA")
+    return (Path(base) if base else Path.home() / ".local" / "state") / "mt4plc" / "w"
+
+
+def _key(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:10]
+
+
+def _fresh(folder: Path) -> Path:
+    if folder.exists():
+        shutil.rmtree(to_extended_path(folder))
+    folder.mkdir(parents=True)
+    return folder
+
+
+def _codesys_project(project: Project) -> CodesysProject:
+    if not isinstance(project, CodesysProject):
+        raise TypeError(f"the codesys runner needs a CODESYS project, not {type(project).__name__}")
+    return project
+
+
+def _write_rendered(project_root: Path, rendered: RenderedTests | None) -> None:
+    """Rendered test files, by their path relative to the project folder (provisional)."""
+    if rendered is None:
+        return
+    for relative, text in rendered.files.items():
+        path = to_extended_path(project_root / relative)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding=ENCODING)
+
+
+def _suite_mutants(
+    run: RunPlan, test_fb: str, target: Target, excluded: set[str]
+) -> tuple[list[Mutant], list[tuple[str, list[Mutant]]]]:
+    """The mutants a suite evaluates: in its FB, and per helper (in ``mutate_helpers`` order)."""
+    own: list[Mutant] = []
+    helpers: dict[str, list[Mutant]] = {}
+    for mutant in run.mutants:
+        if mutant.id in excluded or test_fb not in run.evaluators.get(mutant.id, ()):
+            continue
+        if mutant.pou.upper() == target.fb.upper():
+            own.append(mutant)
+        else:
+            helpers.setdefault(mutant.pou, []).append(mutant)
+    order = {name.upper(): index for index, name in enumerate(target.mutate_helpers)}
+    grouped = sorted(helpers.items(), key=lambda item: order.get(item[0].upper(), len(order)))
+    return own, grouped
+
+
+class CodesysRunner:
+    def __init__(
+        self,
+        backend: Callable[[CodesysProject], Backend] | None = None,
+        *,
+        environ: Mapping[str, str] | None = None,
+        lock: Callable[[str], AbstractContextManager[None]] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._backend_for = backend or _tool_backend
+        self._environ = environ
+        self._lock = lock or (
+            lambda label: codesys_lock(label, wait_s=LOCK_WAIT_S, on_wait=tell_waiting)
+        )
+        self._clock = clock
+        self._originals: dict[str, _Original] = {}
+
+    # ------------------------------------------------------------------ helpers
+    @property
+    def _env(self) -> Mapping[str, str]:
+        return os.environ if self._environ is None else self._environ
+
+    def _timed(self, timings: dict[str, float], stage: str) -> _Timer:
+        return _Timer(timings, stage, self._clock)
+
+    def _copy(self, project: CodesysProject, dest: Path, backend: Backend, logs: Path) -> Path:
+        """A copy of the user's project at ``dest`` with its libraries restored."""
+        root = copy_native_project(discover_codesys4_project(project.root), dest)
+        if not to_extended_path(root / ".library-cache").is_dir():
+            backend.restore(root, logs / "c4cli_restore.log")
+        return root
+
+    def _original(
+        self, project: CodesysProject, backend: Backend, timings: dict[str, float]
+    ) -> _Original:
+        source_hash = project.source_hash()
+        if source_hash in self._originals:
+            return self._originals[source_hash]
+        folder = _fresh(work_root(self._env) / f"c{_key(source_hash)}")
+        stages: dict[str, float] = {}
+        with self._timed(stages, "compile"):
+            root = self._copy(project, folder / PROJECT_NAME, backend, folder)
+            compiled = backend.compile(root, folder / "out", folder / "c4cli_compile.log")
+        versions = backend.versions(compiled)
+        if not compiled.ok:
+            original = _Original(folder, False, _compile_messages(compiled), (), versions)
+        else:
+            with self._timed(stages, "build"):
+                inventory = backend.materialize(root, folder / PROJECT35, folder)
+            original = _Original(folder, True, (), inventory, versions)
+        self._originals[source_hash] = original
+        timings.update(stages)
+        return original
+
+    # ------------------------------------------------------------------ Runner protocol
+    def check(
+        self, target: Target, tests: TestRef, project: Project, *, baseline: bool = True
+    ) -> CheckRecord:
+        codesys = _codesys_project(project)
+        backend = self._backend_for(codesys)
+        timings: dict[str, float] = {}
+        with self._lock(f"mt4plc check {target.fb}"):
+            original = self._original(codesys, backend, timings)
+            record = CheckRecord(
+                source_hash=codesys.source_hash(),
+                ok=original.ok,
+                baseline_ok=None,
+                inventory=original.inventory,
+                timings_s=timings,
+                versions=dict(original.versions),
+                messages=original.messages,
+            )
+            if not original.ok or not baseline:
+                return record
+            return self._baseline(backend, target, tests, original, record, timings)
+
+    def _baseline(
+        self,
+        backend: Backend,
+        target: Target,
+        tests: TestRef,
+        original: _Original,
+        record: CheckRecord,
+        timings: dict[str, float],
+    ) -> CheckRecord:
+        folder = _fresh(original.folder / f"t{_key(target.fb)}")
+        with self._timed(timings, "harness"):
+            root = copy_native_project(
+                discover_codesys4_project(original.folder / PROJECT_NAME), folder / PROJECT_NAME
+            )
+            _write_rendered(root, tests.rendered)
+            runner_target = generate_native_artifacts(
+                discover_codesys4_project(root), root, target.fb, tests.test_fb, []
+            )
+            write_runner(root, [runner_target])
+            schedule_runner(root)
+            compiled = backend.compile(root, folder / "out", folder / "c4cli_harness.log")
+            if not compiled.ok:
+                messages = ("the test harness does not compile:", *_compile_messages(compiled))
+                return dataclasses.replace(record, ok=False, messages=messages)
+            backend.materialize(root, folder / PROJECT35, folder)
+        with self._timed(timings, "restart"):
+            backend.restart_plc()
+        with self._timed(timings, "baseline"):
+            backend.execute(folder / PROJECT35, folder / RESULT, folder / MESSAGES)
+        _runtime_fault(folder)
+        evaluation = evaluate(folder / RESULT, [RunTarget(tests.test_fb, ())])
+        passed = evaluation.baseline[tests.test_fb]
+        failed = evaluation.failures[tests.test_fb]
+        messages = () if passed else (f"{tests.test_fb}: {', '.join(failed)}",)
+        return dataclasses.replace(record, baseline_ok=passed, messages=messages)
+
+    def prepare(self, run: RunPlan) -> PreparedRun:
+        require_check(run)
+
+        codesys = _codesys_project(run.project)
+        backend = self._backend_for(codesys)
+        timings: dict[str, float] = {}
+        folder = _fresh(work_root(self._env) / f"r{_key(str(run.workdir.resolve()))}")
+        compile_errors: dict[str, str] = {}
+        known = {m.id for m in run.mutants}
+        with self._lock(f"mt4plc prepare {run.workdir.name}"):
+            with self._timed(timings, "copy"):
+                pristine = self._copy(codesys, folder / "pristine.fbsdev", backend, folder)
+                for suite in run.suites:
+                    _write_rendered(pristine, suite.tests.rendered)
+            for attempt in range(1, GATE_ATTEMPTS + 1):
+                with self._timed(timings, "gate"):
+                    root, targets = self._harness(run, pristine, folder, attempt, compile_errors)
+                    compiled = backend.compile(
+                        root, folder / "out", folder / f"c4cli_gate_{attempt}.log"
+                    )
+                if compiled.ok:
+                    break
+                failing, unmapped = gate_errors(compiled.output)
+                if unmapped or not failing or not set(failing) <= known - set(compile_errors):
+                    shown = "; ".join(unmapped[:SHOWN_UNMAPPED])
+                    raise ToolFailure(
+                        "the generated harness does not compile for reasons that are not "
+                        f"mutants ({shown or 'no mutant diagnostics'}); see {compiled.log}"
+                    )
+                for mutant_id in sorted(failing):
+                    compile_errors[mutant_id] = "; ".join(failing[mutant_id])
+            else:
+                raise ToolFailure(
+                    f"the harness still does not compile after {GATE_ATTEMPTS} attempts; "
+                    f"see {compiled.log}"
+                )
+            with self._timed(timings, "build"):
+                backend.materialize(root, folder / PROJECT35, folder)
+        state = _State(folder, folder / PROJECT35, targets, timings)
+        return PreparedRun(run, compile_errors, state)
+
+    def _harness(
+        self,
+        run: RunPlan,
+        pristine: Path,
+        folder: Path,
+        attempt: int,
+        excluded: Mapping[str, str],
+    ) -> tuple[Path, tuple[RunTarget, ...]]:
+        """A fresh copy of ``pristine`` with the harness of every suite (``excluded`` left out)."""
+        dest = folder / f"g{attempt}.fbsdev"  # folder is fresh: attempts never share a copy
+        root = copy_native_project(discover_codesys4_project(pristine), dest)
+        layout = discover_codesys4_project(root)
+        generated = []
+        targets = []
+        skip = set(excluded)
+        for suite in run.suites:
+            own, helpers = _suite_mutants(run, suite.tests.test_fb, suite.target, skip)
+            try:
+                generated.append(
+                    generate_native_artifacts(
+                        layout, root, suite.target.fb, suite.tests.test_fb, own, helpers
+                    )
+                )
+            except Codesys4MutationError as error:
+                raise ToolFailure(
+                    f"the mutation harness for {suite.target.fb} cannot be generated: {error}"
+                ) from None
+            targets.append(RunTarget(suite.tests.test_fb, generated[-1].mutant_ids))
+        write_runner(root, generated)
+        schedule_runner(root)
+        return root, tuple(targets)
+
+    def execute(self, prepared: PreparedRun) -> RunResult:
+        state = prepared.state
+        if not isinstance(state, _State):
+            raise UsageError("execute needs a run prepared by the codesys runner")
+        run = prepared.run
+        codesys = _codesys_project(run.project)
+        backend = self._backend_for(codesys)
+        timings = dict(state.timings_s)
+        try:
+            with self._lock(f"mt4plc execute {run.workdir.name}"):
+                with self._timed(timings, "restart"):
+                    backend.restart_plc()
+                with self._timed(timings, "execute"):
+                    backend.execute(state.project35, state.folder / RESULT, state.folder / MESSAGES)
+            _runtime_fault(state.folder)
+            evaluation = evaluate(state.folder / RESULT, state.targets)
+        finally:
+            _keep_logs(state.folder, run.workdir)
+        if evaluation.missing:
+            shown = ", ".join(evaluation.missing[:SHOWN_MISSING])
+            hidden = len(evaluation.missing) - SHOWN_MISSING
+            more = f" and {hidden} more" if hidden > 0 else ""
+            raise ToolFailure(
+                f"the test report has no complete result for {len(evaluation.missing)} "
+                f"mutant(s) ({shown}{more}); the run cannot be completed; see "
+                f"{run.workdir / RESULT}"
+            )
+        return RunResult(evaluation.baseline, evaluation.results, timings)
+
+
+def _compile_messages(compiled: Compiled) -> tuple[str, ...]:
+    found = [str(diagnostic) for diagnostic in diagnostics(compiled.output)]
+    return (*found[:MAX_COMPILE_MESSAGES], f"c4-cli log: {compiled.log}")
+
+
+def _runtime_fault(folder: Path) -> None:
+    """Raise when the PLC stopped on a runtime exception (the run script then reports no tests)."""
+    messages = folder / MESSAGES
+    if not messages.is_file():
+        return
+    text = messages.read_text(encoding=ENCODING, errors="replace")
+    for line in text.splitlines():
+        if line.startswith(RUNTIME_FAULT):
+            detail = line.removeprefix(RUNTIME_FAULT).lstrip(":").strip()
+            raise ToolFailure(f"the PLC stopped on a runtime fault ({detail}); see {messages}")
+
+
+def tell_waiting(message: str) -> None:
+    """Say once on stderr that mt4plc waits for the CODESYS lock (``message`` names the holder)."""
+    print(f"mt4plc: {message}", file=sys.stderr, flush=True)
+
+
+def _keep_logs(folder: Path, workdir: Path) -> None:
+    """Copy the logs and the xUnit report of a run into its ``workdir``, replacing what it held.
+
+    An earlier attempt of the same run may have left logs there; they would mix with these.
+    """
+    if workdir.exists():
+        shutil.rmtree(workdir)
+    workdir.mkdir(parents=True)
+    for path in sorted(folder.iterdir()):
+        if path.is_file() and path.suffix in {".log", ".xml", ".txt"}:
+            shutil.copy2(path, workdir / path.name)
+
+
+@dataclass
+class _Timer(AbstractContextManager["_Timer"]):
+    timings: dict[str, float]
+    stage: str
+    clock: Callable[[], float]
+    started: float = field(default=0.0)
+
+    def __enter__(self) -> _Timer:
+        self.started = self.clock()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        elapsed = self.clock() - self.started
+        total = self.timings.get(self.stage, 0.0) + elapsed
+        self.timings[self.stage] = round(total, TIMING_DECIMALS)
+
+
+def _tool_backend(project: CodesysProject) -> Backend:  # pragma: no cover - the real tools
+    """The real tools (``backend.py`` imports this module, so it is imported here, when used)."""
+    from mt4plc.platforms.codesys.backend import ToolBackend  # noqa: PLC0415 - import cycle
+
+    return ToolBackend(project, os.environ)

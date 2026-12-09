@@ -114,16 +114,20 @@ def test_a_busy_run_lock_exits_4(cli: Cli, config: str, tmp_path: Path) -> None:
     assert "another run holds" in result.err
 
 
-def test_codesys_stages_are_not_implemented_yet_exit_4(cli: Cli, tmp_path: Path) -> None:
-    # The project reader is there (phase 2): init reads and validates R6; check needs the
-    # runner (phase 4).
+def test_codesys_check_without_the_tools_configured_exit_2(
+    cli: Cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # init reads and validates R6 (phase 2); check needs c4-cli, named in the environment or a
+    # dotenv file (phase 4). The copy is outside any repository, so only the environment counts.
+    for key in ("MT4PLC_C4CLI", "MT4PLC_CODESYS35", "MT4PLC_PLC_SERVICE"):
+        monkeypatch.delenv(key, raising=False)
     r6 = Path(__file__).parents[2] / "fixtures" / "reference" / "R6_handmade"
-    root = Path(shutil.copytree(r6, tmp_path / "R6"))
+    root = Path(shutil.copytree(r6, tmp_path / "R6", ignore=shutil.ignore_patterns(".mt4plc")))
     config = str(root / "mt4plc.toml")
     assert cli("init", "--config", config).code == 0
     result = cli("check", "--config", config)
-    assert result.code == 4
-    assert "mt4plc: error: not implemented yet: " in result.err
+    assert result.code == 2
+    assert "mt4plc: error: c4-cli (CODESYS 4 compiler): set MT4PLC_C4CLI" in result.err
 
 
 def test_a_codesys_project_folder_that_is_missing_exit_2(cli: Cli, tmp_path: Path) -> None:

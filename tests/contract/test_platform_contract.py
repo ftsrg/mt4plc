@@ -9,9 +9,9 @@
 * every plan case maps to at least one rendered test in the manifest;
 * ``prepare`` refuses to run without a valid check.
 
-CODESYS runs on the R6 fixture. Its project reader (phase 2) and renderer (phase 3) are there; its
-runner arrives in phase 4, so that case is a strict xfail on ``NotImplementedError`` until then (a
-pass would fail the xfail and remind whoever implements it to drop the mark).
+CODESYS runs on the R6 fixture. Its project reader (phase 2), renderer (phase 3) and runner
+(phase 4) are there. The runner drives the real tools, so the runner cases on ``codesys`` carry
+the ``codesys`` marker: they run with ``pytest -m codesys`` under ``tools/codesys_lock.py``.
 """
 
 from __future__ import annotations
@@ -38,15 +38,11 @@ if TYPE_CHECKING:
     from mt4plc.platforms.base import Platform, Project
 
 R6 = Path(__file__).parents[1] / "fixtures" / "reference" / "R6_handmade" / "mt4plc.toml"
-# Cases whose codesys part arrives in a later phase: platform name -> reason.
-RUNNER_NOT_YET = {"codesys": "phase 4: the codesys runner"}
-
-
-def _not_yet(request: pytest.FixtureRequest, config: Config, pending: dict[str, str]) -> None:
-    reason = pending.get(config.platform.name)
-    if reason is not None:
-        mark = pytest.mark.xfail(raises=NotImplementedError, strict=True, reason=reason)
-        request.applymarker(mark)
+# The platforms again, with the codesys case marked as needing the real tools (for runner cases).
+WITH_TOOLS = [
+    pytest.param("fake", id="fake"),
+    pytest.param("codesys", id="codesys", marks=pytest.mark.codesys),
+]
 
 
 @pytest.fixture(params=[pytest.param("fake", id="fake"), pytest.param("codesys", id="codesys")])
@@ -182,10 +178,8 @@ def test_every_plan_case_maps_to_a_rendered_test(config: Config) -> None:
     assert manifest.test_fb
 
 
-def test_prepare_requires_a_check(
-    config: Config, tmp_path: Path, request: pytest.FixtureRequest
-) -> None:
-    _not_yet(request, config, RUNNER_NOT_YET)
+@pytest.mark.parametrize("config", WITH_TOOLS, indirect=True)
+def test_prepare_requires_a_check(config: Config, tmp_path: Path) -> None:
     platform, project = _open(config)
     target = config.targets[0]
     assert target.test is not None

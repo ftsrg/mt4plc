@@ -1,0 +1,169 @@
+import os
+
+project_path = __PROJECT_PATH__
+conversion_log_path = __CONVERSION_LOG_PATH__
+device_name = __DEVICE_NAME__
+device_type = __DEVICE_TYPE__
+device_id = __DEVICE_ID__
+device_version = __DEVICE_VERSION__
+library_ids = __LIBRARY_IDS__
+library_placeholders = __LIBRARY_PLACEHOLDERS__
+task_groups = __TASK_GROUPS__
+objects = __OBJECTS__
+xunit_buffer_size = __COUNIT_XUNIT_BUFFER_SIZE__
+
+
+def log(message):
+    with open(conversion_log_path, 'a') as log_file:
+        log_file.write(message.encode('ascii', 'backslashreplace').decode('ascii') + '\n')
+
+
+def find_child(parent, name):
+    for candidate in parent.find(name, True):
+        if candidate.get_name() == name:
+            return candidate
+    return None
+
+
+def ensure_folder(parent, path):
+    container = parent
+    for folder_name in path:
+        folder = find_child(container, folder_name)
+        if folder is None:
+            container.create_folder(folder_name)
+            folder = find_child(container, folder_name)
+        if folder is None:
+            raise RuntimeError('Folder not found after creation: ' + folder_name)
+        container = folder
+    return container
+
+
+def resolve_managed_library(display_name):
+    if not display_name:
+        raise RuntimeError('Empty managed library display name')
+    if ' (' not in display_name or not display_name.endswith(')'):
+        raise RuntimeError('Invalid managed library display name: ' + display_name)
+    name_and_version, company = display_name[:-1].rsplit(' (', 1)
+    title, requested_version = name_and_version.rsplit(', ', 1)
+    for candidate in librarymanager.get_all_libraries(False):
+        if candidate.title != title or candidate.company != company:
+            continue
+        if requested_version == '*' or str(candidate.version).startswith(
+            requested_version + '.'
+        ) or str(candidate.version) == requested_version:
+            return candidate
+    raise RuntimeError('Managed library not found: ' + display_name)
+
+
+def create_object(container, item):
+    kind = item['kind']
+    if kind == 'prg':
+        return container.create_pou(item['name'], PouType.Program)
+    if kind == 'fb':
+        return container.create_pou(item['name'], PouType.FunctionBlock)
+    if kind in ('function', 'fn'):
+        return container.create_pou(
+            item['name'], PouType.Function, None, item.get('return_type')
+        )
+    if kind == 'itf':
+        return container.create_interface(item['name'])
+    if kind == 'meth':
+        return container.create_method(item['name'])
+    if kind == 'prop':
+        return container.create_property(item['name'])
+    if kind == 'alias':
+        if not item.get('base_type'):
+            raise RuntimeError('Alias has no base type: ' + item['name'])
+        return container.create_dut(item['name'], DutType.Alias, item['base_type'])
+    raise RuntimeError('Unsupported CODESYS object kind: ' + kind)
+
+
+def configure_tasks(application):
+    if not task_groups:
+        return
+    task_configuration = application.create_task_configuration()
+    if task_configuration is None:
+        raise RuntimeError('Unable to create task configuration')
+    for group in task_groups:
+        log('TASK_GROUP ' + group['name'])
+        for task_name, settings in group['tasks'].items():
+            task = task_configuration.create_task(task_name)
+            task.kind_of_task = getattr(KindOfTask, settings['type'])
+            task.interval = 't#' + str(settings['interval_ms']) + 'ms'
+            task.priority = str(settings['priority'])
+            task.watchdog.enabled = settings['watchdog_enable']
+            task.watchdog.time = str(settings['watchdog_time'])
+            task.watchdog.sensitivity = str(settings['watchdog_sensitivity'])
+            for pou_name in settings['calls']:
+                task.pous.add(pou_name)
+            log('TASK ' + task_name)
+            for pou_name in settings['calls']:
+                log('PART ' + task_name + ' call ' + pou_name)
+
+
+if not os.path.isdir(os.path.dirname(conversion_log_path)):
+    os.makedirs(os.path.dirname(conversion_log_path))
+with open(conversion_log_path, 'w') as log_file:
+    log_file.write('CODESYS 4 to CODESYS 3.5 materialization\n')
+
+project = projects.create(project_path, True)
+if project is None:
+    raise RuntimeError('Unable to create CODESYS project: ' + project_path)
+project.add(device_name, device_type, device_id, device_version, None)
+log('DEVICE ' + device_name)
+application = project.active_application
+if application is None:
+    raise RuntimeError('Project has no active application')
+library_manager = application.get_library_manager()
+for placeholder, default_resolution in library_placeholders:
+    resolution = resolve_managed_library(default_resolution)
+    library_manager.add_placeholder(placeholder, resolution)
+    log('LIBRARY_PLACEHOLDER ' + placeholder)
+for library_id in library_ids:
+    library = resolve_managed_library(library_id)
+    library_manager.add_library(library)
+    log('LIBRARY ' + library_id)
+for library in getattr(library_manager, 'references', ()):
+    if u'co♻e' in library.name:
+        params = getattr(library, 'parameters', None)
+        if params is not None:
+            report_path = "'coUnit_xunit_testresults.xml'"
+            params['GVL_Param_coUnit.xUnitFilePath'] = report_path
+            params['xUnitFilePath'] = report_path
+            params['GVL_Param_coUnit.xUnitBufferSize'] = xunit_buffer_size
+            params['xUnitBufferSize'] = xunit_buffer_size
+            log('PART CoUnit report_path')
+            log('PART CoUnit xUnitBufferSize ' + str(xunit_buffer_size))
+
+for item in objects:
+    container = ensure_folder(application, item.get('folder', []))
+    if item['parent'] and item['parent'] != application.get_name():
+        container = find_child(container, item['parent'])
+        if container is None:
+            raise RuntimeError('Parent object not found: ' + item['parent'])
+    created = create_object(container, item)
+    log('OBJECT ' + item['name'])
+    if item['declaration']:
+        if not getattr(created, 'has_textual_declaration', False):
+            raise RuntimeError('Object has no textual declaration: ' + item['name'])
+        created.textual_declaration.replace(item['declaration'])
+        log('PART ' + item['name'] + ' declaration')
+    if item['implementation']:
+        if not getattr(created, 'has_textual_implementation', False):
+            raise RuntimeError('Object has no textual implementation: ' + item['name'])
+        created.textual_implementation.replace(item['implementation'])
+        log('PART ' + item['name'] + ' implementation')
+    for accessor in item['accessors']:
+        accessor_object = find_child(created, 'Get' if accessor['name'] == 'GET' else 'Set')
+        if accessor_object is None:
+            raise RuntimeError(
+                'Property accessor not found: ' + item['name'] + '.' + accessor['name']
+            )
+        if accessor['implementation']:
+            accessor_object.textual_implementation.replace(accessor['implementation'])
+        log('PART ' + item['name'] + ' ' + accessor['name'])
+
+configure_tasks(application)
+project.save()
+project.close()
+system.exit(0)

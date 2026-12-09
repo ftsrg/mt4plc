@@ -1,0 +1,108 @@
+# -*- coding: utf-8 -*-
+import os
+import time
+
+project_path = __PROJECT_PATH__
+messages_path = __MESSAGES_PATH__
+inventory_path = __INVENTORY_PATH__
+
+
+def _collect_messages():
+    try:
+        return list(system.get_messages(None) or [])
+    except Exception as error:
+        with open(messages_path, 'a') as message_file:
+            message_file.write(
+                '\nMESSAGE COLLECTION WARNING\n'
+                + str(error)
+                + '\n'
+            )
+        try:
+            return list(system.get_message_objects(None) or [])
+        except Exception as fallback_error:
+            raise RuntimeError(
+                'Unable to collect CODESYS build messages: '
+                + str(fallback_error)
+            )
+
+
+def _write_messages(title, messages):
+    with open(messages_path, 'a') as message_file:
+        message_file.write('\n' + title + '\n')
+        for message in messages:
+            message_file.write(str(message) + '\n')
+
+
+message_directory = os.path.dirname(messages_path)
+if message_directory and not os.path.isdir(message_directory):
+    os.makedirs(message_directory)
+with open(messages_path, 'w') as message_file:
+    message_file.write(
+        'CODESYS 3.5 build validation\n'
+        'Captured at: {0}\n'
+        'Project: {1}\n'.format(time.strftime('%Y-%m-%d %H:%M:%S'), project_path)
+    )
+
+project = projects.primary
+if project is None or getattr(project, 'path', None) != project_path:
+    project = projects.open(project_path, None, True)
+if project is None:
+    raise RuntimeError('Unable to open CODESYS project: ' + project_path)
+
+application = project.active_application
+if application is None:
+    raise RuntimeError('Project has no active application: ' + project_path)
+
+# mt4plc (phase 4): the object inventory of the check record (plan 3.3), from get_children.
+with open(inventory_path, 'w') as inventory_file:
+    for child in project.get_children(True):
+        inventory_file.write(child.get_name().encode('ascii', 'backslashreplace') + '\n')
+
+before = _collect_messages()
+_write_messages('MESSAGES BEFORE BUILD', before)
+project.save()
+application.clean()
+application.build()
+completion_deadline = time.time() + 60
+after = []
+while time.time() < completion_deadline:
+    after = _collect_messages()
+    message_text = '\n'.join(str(message) for message in after)
+    if (
+        'Compile complete --' in message_text
+        or 'Build complete --' in message_text
+    ):
+        break
+    time.sleep(0.25)
+_write_messages('MESSAGES AFTER BUILD', after)
+
+errors = [
+    str(message) for message in after
+    if (
+        'Build: Error:' in str(message)
+        or str(getattr(message, 'severity', '')).lower() in {'error', 'fatal'}
+    )
+]
+message_text = '\n'.join(str(message) for message in after)
+if (
+    'Compile complete --' not in message_text
+    and 'Build complete --' not in message_text
+):
+    raise RuntimeError(
+        'CODESYS 3.5 build produced no completion messages; '
+        'build status is ambiguous'
+    )
+with open(messages_path, 'a') as message_file:
+    message_file.write('\nBUILD RESULT\n')
+    if errors:
+        message_file.write('FAILED\n')
+        for error in errors:
+            message_file.write(error + '\n')
+    else:
+        message_file.write('PASSED\n')
+
+project.save()
+if errors:
+    raise RuntimeError('CODESYS 3.5 application build failed:\n' + '\n'.join(errors))
+project.close()
+system.exit(0)

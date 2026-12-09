@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from mt4plc.config import Target
-from mt4plc.errors import EXIT_USAGE
+from mt4plc.errors import EXIT_USAGE, UsageError
 from mt4plc.model import CheckRecord
 from mt4plc.platforms.base import (
     PLANNED,
@@ -99,25 +98,11 @@ def test_require_check() -> None:
         assert info.value.exit_code == EXIT_USAGE
 
 
-def test_codesys_parts_arrive_in_later_phases() -> None:
-    """Each stub names the phase that implements it (plan §5: renderer 3, runner 4)."""
+def test_codesys_runner_refuses_other_projects_and_unprepared_runs() -> None:
     project = FakeProject({"a.st": "FUNCTION_BLOCK A\nEND_FUNCTION_BLOCK\n"})
-    target = Target("A", test="TS_A")
-    calls: list[tuple[Callable[[], object], str]] = [
-        (
-            lambda: CODESYS.runner.check(target, TestRef("TS_A"), project),
-            "the codesys runner arrives in phase 4",
-        ),
-        (
-            lambda: CODESYS.runner.prepare(_plan(project, None)),
-            "the codesys runner arrives in phase 4",
-        ),
-        (
-            lambda: CODESYS.runner.execute(PreparedRun(_plan(project, None))),
-            "the codesys runner arrives in phase 4",
-        ),
-    ]
-    for call, message in calls:
-        with pytest.raises(NotImplementedError) as info:
-            call()
-        assert str(info.value) == message
+    with pytest.raises(TypeError, match="needs a CODESYS project"):
+        CODESYS.runner.check(Target("A", test="TS_A"), TestRef("TS_A"), project)
+    with pytest.raises(CheckRequired):
+        CODESYS.runner.prepare(_plan(project, None))
+    with pytest.raises(UsageError, match="prepared by the codesys runner"):
+        CODESYS.runner.execute(PreparedRun(_plan(project, None)))

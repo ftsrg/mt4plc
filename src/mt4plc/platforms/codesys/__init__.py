@@ -2,30 +2,18 @@
 
 The project reader (``project.py``, phase 2) reads CODESYS 4 ``.fbsdev`` projects and checks the
 platform's part of config rule 3. The CoUnit renderer (``renderer.py``, phase 3) renders plans.
-The runner arrives in phase 4; until then its entry points raise ``NotImplementedError``, and the
-contract tests mark those ``codesys`` cases as expected failures (strict, so that the marker must
-be removed once the phase lands).
+The runner (``runner.py``, phase 4) compiles, builds and runs on c4-cli, CODESYS 3.5 and the
+virtual PLC.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 from mt4plc.platforms.base import Platform, PlatformSettings
 from mt4plc.platforms.codesys.project import open_project, validate_target
 from mt4plc.platforms.codesys.renderer import CounitRenderer
-
-if TYPE_CHECKING:
-    from mt4plc.config.schema import Target
-    from mt4plc.model import CheckRecord
-    from mt4plc.platforms.base import (
-        PreparedRun,
-        Project,
-        RunPlan,
-        RunResult,
-        TestRef,
-    )
+from mt4plc.platforms.codesys.runner import CodesysRunner
 
 
 @dataclass(frozen=True)
@@ -34,24 +22,6 @@ class CodesysSettings(PlatformSettings):
 
     gateway: str
     device: str
-
-
-class CodesysRunner:
-    def check(
-        self,
-        target: Target,
-        tests: TestRef,
-        project: Project,
-        *,
-        baseline: bool = True,  # pragma: no mutate - a stub that only raises; default is unused
-    ) -> CheckRecord:
-        raise NotImplementedError("the codesys runner arrives in phase 4")
-
-    def prepare(self, run: RunPlan) -> PreparedRun:
-        raise NotImplementedError("the codesys runner arrives in phase 4")
-
-    def execute(self, prepared: PreparedRun) -> RunResult:
-        raise NotImplementedError("the codesys runner arrives in phase 4")
 
 
 CODESYS = Platform(
