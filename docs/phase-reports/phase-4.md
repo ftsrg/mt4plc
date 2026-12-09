@@ -627,7 +627,48 @@ that kind below is a **proposal for the author**.
    `_tool_backend` 2 (proposal below), outcomes `_location_end` 5 (dropping `range`'s start was
    equivalent after my simplification; rewritten with `enumerate` over a window in c5028f1) and
    `diagnostics` 7 (equivalent, below).
-4. **`nox -s mutate -- platforms` after c5028f1**: RUN4_TABLE
+4. **`nox -s mutate -- platforms` after c5028f1**: interrupted by a machine restart. The WSL
+   clone's `mutants/mutmut-stats.json` was then moved aside
+   (`mutmut-stats.json.before-run4`, kept), so the final run below collected its stats from
+   scratch.
+5. **Final `nox -s gates`** (911fc8f, fresh mutmut stats; 6 suspicious mutants rerun once):
+   exit 1, on the `platforms` mutation gate only.
+
+   ```text
+   ========== 3148 passed, 2 skipped, 1 deselected in 346.91s (0:05:46) ==========
+   Required test coverage of 90% reached. Total coverage: 99.13%
+   9 snapshots passed.
+   Contracts: 3 kept, 0 broken.
+   branch coverage per package (gate 95 %)
+   ok    config      99.52 %
+   ok    model      100.00 %
+   ok    analysis   100.00 %
+   ok    mutation   100.00 %
+   ok    plans      100.00 %
+   ok    app         99.92 %
+   ok    report     100.00 %
+   ok    plcverif   100.00 %
+   gate passed
+   ANTLR sync check OK (8 files, ANTLR 4.13.2)
+   mutation score per package (gate 85 %)
+   ok    config     100.00 % (killed 492)
+   ok    model      100.00 % (killed 1225)
+   ok    analysis   100.00 % (killed 68, timeout 1)
+   ok    mutation   100.00 % (killed 135)
+   ok    plans      100.00 % (killed 497, timeout 5)
+   ok    app        100.00 % (killed 1960)
+   ok    report     100.00 % (killed 185)
+   ok    plcverif    98.14 % (killed 1365, survived 26, timeout 6)
+   FAIL  platforms   83.66 % < 85 % (killed 5011, no tests 426, survived 558, timeout 27)
+   gate FAILED
+   ```
+
+   Undetected `platforms` mutants: scriptengine 518 (426 no tests), harness 281, layout 75,
+   results 27, lock 22 (the `msvcrt` branches), c4cli 19, conversion 14, materializer 13,
+   counit 12 (phase 3's P1-P6), runner 2, outcomes 1. The three new-code survivors left are the
+   equivalence / move proposals below (runner `_original` 42, `_tool_backend` 2; outcomes
+   `diagnostics` 7). plcverif's 26 are phase 5's P1-P14, the same mutants. The phase 5
+   Hypothesis deadline flake did not occur in this run.
 
    mutmut 3 re-runs incrementally: the mutants of changed functions and those covered by changed
    test files. The stats file of run 2 was not moved aside first; mutmut forgets the tests of
@@ -758,6 +799,8 @@ harness `_copy_library_cache` robocopy branch (13-58, clause H-T15 for Windows t
 - 0cddaa6 platforms/codesys/outcomes: simpler local names and wrapping checks; tests for survivors
 - e051c6b docs/contracts/codesys: mutation triage clauses for the clean-room testers
 - c5028f1 platforms/codesys: kill the last runner/outcomes survivors
+- 911fc8f docs: phase 4 mutation gate section, triage TODO items, S-T7 wording
+- (this commit) docs/phase-reports/phase-4: final gates output of the triage
 
 ## Commits
 
