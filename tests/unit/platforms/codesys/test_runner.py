@@ -494,6 +494,12 @@ def test_work_root_without_localappdata_is_under_home() -> None:
     assert work_root({}) == Path.home() / ".local" / "state" / "mt4plc" / "w"
 
 
+def test_work_root_is_under_localappdata_when_it_is_set(tmp_path: Path) -> None:
+    local = tmp_path / "local"
+    assert work_root({"LOCALAPPDATA": str(local)}) == local / "mt4plc" / "w"
+    assert work_root({"LOCALAPPDATA": ""}) == Path.home() / ".local" / "state" / "mt4plc" / "w"
+
+
 # ---------------------------------------------------------------------- review fixes (phase 4)
 def _all_suites_report(*, without: str = "") -> str:
     """A report with every suite of the R6 plan, all passing (``without`` one mutant's suite)."""
