@@ -256,7 +256,12 @@ def test_env_files_linked_worktree_with_a_relative_gitdir(tmp_path: Path) -> Non
 
 @pytest.mark.parametrize(
     "content",
-    ["not a gitdir line\n", "gitdir: /somewhere/else/.git\n", "gitdir: /x/modules/wt\n"],
+    [
+        "not a gitdir line\n",
+        "gitdir: /somewhere/else/.git\n",
+        "gitdir: /x/modules/wt\n",
+        "gitdir: /x/.git/modules/sub\n",  # a submodule: no main working tree
+    ],
 )
 def test_env_files_git_file_that_is_not_a_worktree_link(tmp_path: Path, content: str) -> None:
     (tmp_path / ".git").write_text(content, encoding="utf-8")
@@ -298,3 +303,39 @@ def test_load_env_unreadable_file_is_a_config_error(tmp_path: Path) -> None:
 def test_redact_replaces_every_secret_longest_first() -> None:
     assert redact("user pw pwlong pw", ["pw", "pwlong", ""]) == "user *** *** ***"
     assert redact("nothing here", []) == "nothing here"
+
+
+# ---------------------------------------------------------------------- mutation triage (phase 4)
+
+
+def test_env_missing_key_is_a_key_error_naming_the_key() -> None:
+    with pytest.raises(KeyError) as error:
+        Env(({"A": "1"},))["MISSING"]
+    assert error.value.args == ("MISSING",)
+
+
+def test_env_files_linked_worktree_gitdir_is_read_as_utf8(
+    tmp_path: Path, windows_text_defaults: None
+) -> None:
+    main = tmp_path / "Jörg"
+    (main / ".git" / "worktrees" / "wt").mkdir(parents=True)
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    gitdir = f"gitdir: {main / '.git' / 'worktrees' / 'wt'}\n"
+    (worktree / ".git").write_bytes(gitdir.encode("utf-8"))
+    assert env_files(worktree) == (worktree / ENV_FILE, main / ENV_FILE)
+
+
+def test_load_env_unreadable_file_names_the_os_reason_only(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ENV_FILE).mkdir()  # a folder where the file should be
+    with pytest.raises(ConfigError) as error:
+        load_env(tmp_path, environ={})
+    message = str(error.value)
+    assert message.startswith(f"cannot read {tmp_path / ENV_FILE}: ")
+    assert "Errno" not in message  # the reason (strerror), not the exception's text
+
+
+def test_redact_longest_first_also_against_the_alphabet() -> None:
+    # "b" sorts after "ab"; longest first must still replace "ab" before "b".
+    assert redact("ab", ["b", "ab"]) == "***"

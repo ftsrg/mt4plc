@@ -82,9 +82,9 @@ def _main_worktree(git_file: Path) -> Path | None:
     if not gitdir.is_absolute():
         gitdir = git_file.parent / gitdir
     # <main>/.git/worktrees/<name>: the main working tree is the parent of that ".git".
-    parts = gitdir.parts
-    if len(parts) >= 3 and parts[-2] == "worktrees" and parts[-3] == ".git":
-        return Path(*parts[:-3])
+    worktrees = gitdir.parent
+    if worktrees.name == "worktrees" and worktrees.parent.name == ".git":
+        return worktrees.parent.parent
     return None
 
 
@@ -111,7 +111,7 @@ class Env(Mapping[str, str]):
 
     def __getitem__(self, key: str) -> str:
         for source in self.sources:
-            value = source.get(key, "")
+            value = source.get(key)
             if value:
                 return value
         raise KeyError(key)
