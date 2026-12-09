@@ -209,3 +209,20 @@ instance (a fake that records its keyword arguments and writes or raises as the 
   tester (phase 4 report): port the `.cmd` stand-in so that the `_run_script`
   tests also run where the mutation gate runs (WSL); today they are Windows-only and the 378
   `_run_script` mutants, 21 `_kill_tree` and 27 `_Drain` mutants have no test there.
+
+Added after the phase 4 mutation run 7 (the `_Drain` fix, change 19). The same stand-in and
+`_Drain` setup as S-T6 (a `subprocess.Popen(..., text=True)` child, stdout and stderr piped):
+
+- **S-T8 (`_Drain`: universal newlines).** The collected texts read like the text stream
+  itself would: `\r\n` and a lone `\r` in the child's output come out as `\n`, also when
+  `\r` ends one chunk and `\n` starts the next.
+- **S-T9 (`_Drain`: the end of the stream).** Output that ends with a lone `\r` comes out
+  ending with `\n` (the last character is not lost when the stream ends).
+- **S-T10 (`_Drain`: readers do not keep Python alive).** The reader threads are daemon
+  threads: a Python process that collects (with a small `JOIN_SECONDS`) from a child whose
+  grandchild keeps a pipe open for a long time (say 25 s), and then returns from its main
+  code, exits promptly (say within 8 s), without waiting for the grandchild. Test it in a
+  separate Python process started by the test.
+
+Equivalent (no clause): the `cast(...)` type strings in `_Drain._read` have no effect at run
+time, and the `read1` size (8192) only sets how much is read at once.
