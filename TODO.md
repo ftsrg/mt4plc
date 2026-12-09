@@ -261,6 +261,15 @@ Phase 4 code review (open; see "Review fixes" in `docs/phase-reports/phase-4.md`
       tools and are exercised by `pytest -m codesys` and the real lock test.
 
 Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-reports/phase-4.md`):
+- [ ] **Build leftovers in a fixture break the R6 tests.** After the phase 4 merge, `nox -s tests`
+      on main failed (18 failed, 6 errors in `test_harness.py`, `test_harness_triage.py`,
+      `test_runner.py`): `tests/fixtures/reference/R6_handmade/R6_handmade.fbsdev` held git-ignored
+      `.library-cache/` and `Application.iecapp^/.compileContexts/` from a c4-cli build run on the
+      fixture itself (2026-12-07 12:47). The tests copy the fixture folder whole. Moved aside (kept in
+      the orchestrator's scratchpad), then 3416 passed. Options: (a) the fixture copies
+      (`shutil.copytree`) ignore generated folders; (b) a test that fails with a clear message when
+      a fixture holds them; (c) keep, and never build in `tests/fixtures`. Recommendation: (b), plus
+      (c) as a rule in `AGENTS.md`.
 - [x] **`platforms` below the 85 % mutation gate.** Resolved by (1): run 7 (7391f1c) gave
       93.78 %, gate passed. Proposals (2) and (3) no longer block the gate; they stay open for the
       author as cleanups (checkpoint 3). As it was: most undetected mutants are in copied modules,

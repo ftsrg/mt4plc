@@ -937,3 +937,21 @@ Merge and code review:
 - f777c73 platforms/codesys/lock: trust MT4PLC_CODESYS_LOCK_HELD only when its pid really holds the lock
 - 7ab68d0 TODO: phase 4 code review items for the author (restart, baseline fault, 3.5 build, timeout, gates)
 - (this report) phase 4 report: merge, review fixes, R6 rerun, gates
+
+## After the merge into main (5a11831)
+
+`nox -s tests` on main first failed (18 failed, 6 errors, all R6 copy tests): the main checkout's
+R6 fixture held git-ignored c4-cli build folders (`.library-cache/`, `.compileContexts/`) from a
+build on the fixture itself. With them moved aside (TODO item):
+
+```text
+========== 3416 passed, 4 skipped, 1 deselected in 210.53s (0:03:30) ==========
+Required test coverage of 90% reached. Total coverage: 99.22%
+9 snapshots passed.
+Contracts: 3 kept, 0 broken.
+branch coverage per package (gate 95 %): config 99.52 %, app 99.92 %, the others 100 %
+gate passed
+```
+
+The mutation gate was not rerun on main: only phase 4's `platforms` changed since run 7, by tests
+alone (`work_root`, S-T8 to S-T10), which can only raise its score.
