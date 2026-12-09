@@ -136,6 +136,19 @@ them are the clean-room testers'):
     `POINTER TO H` / `REFERENCE TO H`, or none) is a `Codesys4MutationError`, which the runner
     turns into a `ToolFailure`. This removes the "Quirk (kept)" clause of the harness contract.
 
+Bug fix in copied code after the mutation triage (finding of the clean-room tester's S-T6 test):
+
+19. **scriptengine, `_Drain` with a grandchild holding a pipe** (2f7dbb3; test bf86229): a
+    reader waited for a full 8192 characters (`stream.read(8192)`), and `collect` closed both
+    pipes after joining the readers. When a grandchild process kept a pipe open, `close()` waited
+    for the still-blocked reader (it holds the stream's lock), so `collect` returned only when the
+    grandchild exited, and the output read so far was lost. Now each reader takes what the pipe
+    holds (`buffer.read1(8192)`) through an incremental decoder that keeps the text stream's
+    encoding, strict errors and universal newlines, and `collect` closes only the pipes whose
+    reader has ended (a blocked one is left to its daemon thread). The module docstring lists the
+    fix. The same commit also reformatted `scriptengine.py` with `ruff format` (line wrapping
+    only, no other code change).
+
 ## Interfaces changed
 
 - `mt4plc.platforms.codesys.CodesysRunner` is now `runner.CodesysRunner(backend=None, *,
@@ -669,6 +682,29 @@ that kind below is a **proposal for the author**.
    equivalence / move proposals below (runner `_original` 42, `_tool_backend` 2; outcomes
    `diagnostics` 7). plcverif's 26 are phase 5's P1-P14, the same mutants. The phase 5
    Hypothesis deadline flake did not occur in this run.
+6. **`nox -s gates` after the clean-room tests of the clauses** (bf86229; mutmut stats moved
+   aside first, kept as `mutmut-stats.json.before-run6`): **incomplete**. The tests part passed;
+   the mutation run was then stopped by the session's memory guard (the machine was low on
+   memory; not a failure of the run), so there is no mutation score for this HEAD yet. No mutmut
+   or pytest process was left in WSL. To be rerun when the coordinator asks.
+
+   ```text
+   ========== 3408 passed, 4 skipped, 1 deselected in 212.73s (0:03:32) ==========
+   Required test coverage of 90% reached. Total coverage: 99.22%
+   9 snapshots passed.
+   branch coverage per package (gate 95 %)
+   ok    config      99.52 %
+   ok    model      100.00 %
+   ok    analysis   100.00 %
+   ok    mutation   100.00 %
+   ok    plans      100.00 %
+   ok    app         99.92 %
+   ok    report     100.00 %
+   ok    plcverif   100.00 %
+   gate passed
+   ANTLR sync check OK (8 files, ANTLR 4.13.2)
+   mutate: bf86229 ... (stopped)
+   ```
 
    mutmut 3 re-runs incrementally: the mutants of changed functions and those covered by changed
    test files. The stats file of run 2 was not moved aside first; mutmut forgets the tests of
@@ -779,6 +815,32 @@ harness `_copy_library_cache` robocopy branch (13-58, clause H-T15 for Windows t
 | scriptengine 516-517 | reachable | The stand-in deletes its own script file before exiting. |
 | layout 65->71 | non-Windows branch | Clause L-T2. |
 | layout 253 | dead | Every source is under the `.iecapp` root, so the loop returns before. |
+
+### Clean-room tests of the triage clauses
+
+The two clean-room testers wrote tests for every clause (995b8dd: L-T1 to L-T4, C-T1, C-T2,
+R-T1, R-T2, V-T1 to V-T4; 1b5782b: S-T1 to S-T7, M-T1, M-T2 and the POSIX `#!/bin/sh` stand-in
+for `_run_script`; 8709422: H-T1 to H-T15). One finding, S-T6, fixed in 2f7dbb3 ("Changes beyond
+§9.0" item 19) with its test in bf86229. Their open questions on the clauses (also in `TODO.md`,
+Phase 4 mutation triage; the contracts are unchanged, the tests leave these points unpinned or
+take the behaviour as found):
+
+- **L-T3, "same parent" message:** the previous file is printed as an absolute `\\?\` path, the
+  second as a relative path. Pin it as is, or make both the same form?
+- **L-T3, non-`int` interval or priority:** which reason it gets. In practice it is `invalid
+  task fields: <task>` (the type check comes first); the clause does not say so.
+- **L-T2, patching `os.name`:** the clause's example patches the global `os.name`, which also
+  affects pathlib. The tester replaced the module's `os` with a `SimpleNamespace` instead. The
+  clause's wording should say so.
+- **H-T3, `<body>`:** undefined for a non-empty implementation. What is copied is the raw text
+  between the last `END_VAR` and the terminator, blank lines included.
+- **H-T14:** the path form in `schedule_runner`'s `FileNotFoundError` (with the `\\?\` prefix
+  on Windows, as `to_extended_path` gives it) is not stated.
+- **H-T7, H-T11, H-T12:** discovery rejects a header repeated in a comment (two declarations in
+  one file), so the "later header line in a comment" cases are reachable only with sources
+  changed after discovery (or a hand-built layout).
+- **H-T7:** the variable renaming also touches a comment line before the header (`// a comment`
+  becomes `// _mut_a comment` when `a` is an interface variable). A quirk, not in the clause.
 
 ### Other findings
 

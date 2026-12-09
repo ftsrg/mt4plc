@@ -280,6 +280,23 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
       deadline on a loaded machine (seen in the commit hook and in `nox -s tests`). Options: (a)
       `deadline=None` for that test; (b) a larger deadline; (c) keep. Recommendation: (a), by
       phase 5's owner (not changed here).
+- [ ] **Open points in the triage clauses** (from the clean-room testers; the contracts are not
+      changed yet, the tests leave these unpinned or take the behaviour as found). Options per
+      point: (a) state the behaviour as found in the contract; (b) change the code (a change beyond
+      §9.0). Recommendation: (a) for all, except the first, where (b) is worth a look.
+      - L-T3: the "same parent" message prints the previous file as an absolute `\\?\` path and
+        the second as a relative one.
+      - L-T3: a non-`int` interval or priority gets `invalid task fields: <task>` (the type check
+        comes first); the clause does not say which reason.
+      - L-T2: the clause's example patches the global `os.name`, which also affects pathlib; the
+        tester replaced the module's `os` with a `SimpleNamespace`. Reword the example.
+      - H-T3: `<body>` is undefined for a non-empty implementation: the raw text between the last
+        `END_VAR` and the terminator, blank lines included, is copied.
+      - H-T14: the path form in `schedule_runner`'s `FileNotFoundError` is not stated.
+      - H-T7, H-T11, H-T12: discovery rejects a header repeated in a comment, so those cases are
+        reachable only after discovery (sources changed later, or a hand-built layout).
+      - H-T7: the renaming also touches a comment line before the header (`// a comment` becomes
+        `// _mut_a comment`).
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE
