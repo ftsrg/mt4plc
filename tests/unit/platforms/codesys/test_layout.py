@@ -775,17 +775,6 @@ class TestTasks:
         write_tasks(proj, [])
         assert discover_codesys4_project(proj).task_groups == ()
 
-    @settings(deadline=None, max_examples=30)
-    @given(ms=st.integers(min_value=1, max_value=10**6))
-    def test_interval_is_converted_from_microseconds_to_milliseconds(self, ms: int) -> None:
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as d:
-            proj = make_project(Path(d), {"A.prg.st": "PROGRAM A\n"})
-            write_tasks(proj, one_group({**GOOD_TASK, "interval": ms * 1000}))
-            (group,) = discover_codesys4_project(proj).task_groups
-            assert group["tasks"]["T"]["interval_ms"] == ms  # type: ignore[index]
-
     @pytest.mark.parametrize(
         "task",
         [
@@ -847,6 +836,20 @@ class TestTasks:
             discover_codesys4_project(proj)
 
 
+# TestTasks: module level, not a method (Hypothesis fails a method run from
+# several instances, as mutmut's repeated in-process pytest runs do).
+@settings(deadline=None, max_examples=30)
+@given(ms=st.integers(min_value=1, max_value=10**6))
+def test_interval_is_converted_from_microseconds_to_milliseconds(ms: int) -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        proj = make_project(Path(d), {"A.prg.st": "PROGRAM A\n"})
+        write_tasks(proj, one_group({**GOOD_TASK, "interval": ms * 1000}))
+        (group,) = discover_codesys4_project(proj).task_groups
+        assert group["tasks"]["T"]["interval_ms"] == ms  # type: ignore[index]
+
+
 # ---------------------------------------------------------------------------- extended paths
 
 
@@ -893,13 +896,16 @@ class TestExtendedPaths:
     def test_a_plain_path_is_unchanged_by_to_normal_path(self, tmp_path: Path) -> None:
         assert to_normal_path(tmp_path) == tmp_path
 
-    @pytest.mark.skipif(sys.platform != "win32", reason="the \\\\?\\ prefix is a Windows thing")
-    @given(name=st.text(alphabet="abcdefXYZ_019", min_size=1, max_size=12))
-    def test_normal_inverts_extended(self, name: str) -> None:
-        extended = to_extended_path(name)
-        assert str(extended).startswith("\\\\?\\")
-        assert to_normal_path(extended) == Path(os.path.abspath(name))
-        assert to_extended_path(extended) == extended
+
+# TestExtendedPaths: module level, not a method (Hypothesis fails a method run from
+# several instances, as mutmut's repeated in-process pytest runs do).
+@pytest.mark.skipif(sys.platform != "win32", reason="the \\\\?\\ prefix is a Windows thing")
+@given(name=st.text(alphabet="abcdefXYZ_019", min_size=1, max_size=12))
+def test_normal_inverts_extended(name: str) -> None:
+    extended = to_extended_path(name)
+    assert str(extended).startswith("\\\\?\\")
+    assert to_normal_path(extended) == Path(os.path.abspath(name))
+    assert to_extended_path(extended) == extended
 
 
 # ---------------------------------------------------------------------------- documented quirks

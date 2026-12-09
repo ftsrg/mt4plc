@@ -626,38 +626,44 @@ class TestClassify:
     def test_a_clean_build_has_nothing(self) -> None:
         assert classify_mutant_build_errors(recorded("c4cli_r6_harness_ok.log")) == (set(), ())
 
-    @given(
-        hexes=st.lists(
-            st.text(alphabet="0123456789abcdef", min_size=8, max_size=8),
-            min_size=1,
-            max_size=4,
-            unique=True,
-        ),
-        cuts=st.lists(st.integers(min_value=0, max_value=20), max_size=6),
-    )
-    def test_ids_survive_arbitrary_wrapping(self, hexes: list[str], cuts: list[int]) -> None:
-        body = " ".join(f"FB_Mut_m_{h}.fb.st" for h in hexes)
-        pieces: list[str] = []
-        last = 0
-        for c in sorted(set(cuts)):
-            cut = min(c, len(body))
-            if cut > last:
-                pieces.append(body[last:cut])
-                last = cut
-        pieces.append(body[last:])
-        # cutting inside a hex id; any whitespace we add is removed again by the classifier
-        text = "Error: build failed\n" + "\n".join(p for p in pieces if p) + "\n"
-        mapped, unmapped = classify_mutant_build_errors(text)
-        assert mapped == {f"m_{h}" for h in hexes}
-        assert unmapped == ()
 
-    @given(lead=st.text(alphabet=" ", max_size=8), n=st.integers(min_value=1, max_value=4))
-    def test_unmapped_lines_are_stripped(self, lead: str, n: int) -> None:
-        text = "".join(f"{lead}Error: no id {i}  \n" for i in range(n))
-        assert classify_mutant_build_errors(text) == (
-            set(),
-            tuple(f"Error: no id {i}" for i in range(n)),
-        )
+# TestClassify: module level, not a method (Hypothesis fails a method run from
+# several instances, as mutmut's repeated in-process pytest runs do).
+@given(
+    hexes=st.lists(
+        st.text(alphabet="0123456789abcdef", min_size=8, max_size=8),
+        min_size=1,
+        max_size=4,
+        unique=True,
+    ),
+    cuts=st.lists(st.integers(min_value=0, max_value=20), max_size=6),
+)
+def test_ids_survive_arbitrary_wrapping(hexes: list[str], cuts: list[int]) -> None:
+    body = " ".join(f"FB_Mut_m_{h}.fb.st" for h in hexes)
+    pieces: list[str] = []
+    last = 0
+    for c in sorted(set(cuts)):
+        cut = min(c, len(body))
+        if cut > last:
+            pieces.append(body[last:cut])
+            last = cut
+    pieces.append(body[last:])
+    # cutting inside a hex id; any whitespace we add is removed again by the classifier
+    text = "Error: build failed\n" + "\n".join(p for p in pieces if p) + "\n"
+    mapped, unmapped = classify_mutant_build_errors(text)
+    assert mapped == {f"m_{h}" for h in hexes}
+    assert unmapped == ()
+
+
+# TestClassify: module level, not a method (Hypothesis fails a method run from
+# several instances, as mutmut's repeated in-process pytest runs do).
+@given(lead=st.text(alphabet=" ", max_size=8), n=st.integers(min_value=1, max_value=4))
+def test_unmapped_lines_are_stripped(lead: str, n: int) -> None:
+    text = "".join(f"{lead}Error: no id {i}  \n" for i in range(n))
+    assert classify_mutant_build_errors(text) == (
+        set(),
+        tuple(f"Error: no id {i}" for i in range(n)),
+    )
 
 
 # ---------------------------------------------------------------------------- documented rules

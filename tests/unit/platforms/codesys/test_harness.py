@@ -919,33 +919,36 @@ class TestApplyingAMutant:
         lines = body_lines(read(layout, "Mutants/FB_Ops_Mut_m_0000000f.fb.st^/Call.meth.st"))
         assert expected in lines
 
-    @settings(max_examples=60, deadline=None)
-    @given(
-        gap_left=st.sampled_from(["", " ", "  "]),
-        gap_right=st.sampled_from(["", " ", "  "]),
-        original=st.sampled_from(["+", "-", "*"]),
-        replacement=st.sampled_from(
-            ["+", "-", "*", "/", "MOD", "AND", "OR", "XOR", ">=", "<=", "<>", "="]
-        ),
-    )
-    def test_the_replacement_gets_a_space_only_where_it_would_touch_a_word(
-        self, gap_left: str, gap_right: str, original: str, replacement: str
-    ) -> None:
-        # contract: a space is added before/after the replacement when it starts/ends with a letter
-        # or digit and touches a letter, digit or `_`. Here the neighbours are the variables a and
-        # b.
-        statement = f"q := a{gap_left}{original}{gap_right}b;"
-        text = OPS_FB.replace("q := a + b + c;", statement)
-        col = len("q := a") + len(gap_left) + 1
-        lead = " " if replacement[0].isalnum() and gap_left == "" else ""
-        trail = " " if replacement[-1].isalnum() and gap_right == "" else ""
-        expected = flat(f"_mut_q := _mut_a{gap_left}{lead}{replacement}{trail}{gap_right}_mut_b;")
-        with tempfile.TemporaryDirectory() as folder:
-            layout = make_project(Path(folder), {"FB_Ops.fb.st": text, "TS_Ops.fb.st": OPS_SUITE})
-            m = ops("m_0000000f", Q_LINE, col, original, replacement)
-            generate_native_artifacts(layout, layout.project_root, "FB_Ops", "TS_Ops", [m])
-            lines = body_lines(read(layout, "Mutants/FB_Ops_Mut_m_0000000f.fb.st^/Call.meth.st"))
-        assert lines[lines.index("END_VAR") + 1] == expected
+
+# TestApplyingAMutant: module level, not a method (Hypothesis fails a method run from
+# several instances, as mutmut's repeated in-process pytest runs do).
+@settings(max_examples=60, deadline=None)
+@given(
+    gap_left=st.sampled_from(["", " ", "  "]),
+    gap_right=st.sampled_from(["", " ", "  "]),
+    original=st.sampled_from(["+", "-", "*"]),
+    replacement=st.sampled_from(
+        ["+", "-", "*", "/", "MOD", "AND", "OR", "XOR", ">=", "<=", "<>", "="]
+    ),
+)
+def test_the_replacement_gets_a_space_only_where_it_would_touch_a_word(
+    gap_left: str, gap_right: str, original: str, replacement: str
+) -> None:
+    # contract: a space is added before/after the replacement when it starts/ends with a letter
+    # or digit and touches a letter, digit or `_`. Here the neighbours are the variables a and
+    # b.
+    statement = f"q := a{gap_left}{original}{gap_right}b;"
+    text = OPS_FB.replace("q := a + b + c;", statement)
+    col = len("q := a") + len(gap_left) + 1
+    lead = " " if replacement[0].isalnum() and gap_left == "" else ""
+    trail = " " if replacement[-1].isalnum() and gap_right == "" else ""
+    expected = flat(f"_mut_q := _mut_a{gap_left}{lead}{replacement}{trail}{gap_right}_mut_b;")
+    with tempfile.TemporaryDirectory() as folder:
+        layout = make_project(Path(folder), {"FB_Ops.fb.st": text, "TS_Ops.fb.st": OPS_SUITE})
+        m = ops("m_0000000f", Q_LINE, col, original, replacement)
+        generate_native_artifacts(layout, layout.project_root, "FB_Ops", "TS_Ops", [m])
+        lines = body_lines(read(layout, "Mutants/FB_Ops_Mut_m_0000000f.fb.st^/Call.meth.st"))
+    assert lines[lines.index("END_VAR") + 1] == expected
 
 
 # ----------------------------------------------------------------------------- helper mutants

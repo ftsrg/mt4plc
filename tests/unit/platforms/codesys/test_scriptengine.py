@@ -270,23 +270,24 @@ class TestMaterializeScript:
         script = _materialize(ScriptBuilder(), [_object("A")])
         assert "SENTINEL" not in script
 
-    @settings(max_examples=60, deadline=None)
-    @given(declaration=st.text(), implementation=st.text(), library=st.text(min_size=1))
-    def test_any_text_survives_the_quoting(
-        self, declaration: str, implementation: str, library: str
-    ) -> None:
-        # Hypothesis: arbitrary text (quotes, backslashes, line breaks, any Unicode) in the payload
-        # gives a script that still parses and still carries the exact strings.
-        script = _materialize(
-            ScriptBuilder(),
-            [_object("Obj", "fb", declaration, implementation)],
-            library_ids=[library],
-        )
-        constants = _string_constants(script)
-        # a string constant inside a nested literal is its own constant
-        assert declaration in constants or declaration == ""
-        assert implementation in constants or implementation == ""
-        assert library in constants
+
+# TestMaterializeScript: module level, not a method (Hypothesis fails a method run from
+# several instances, as mutmut's repeated in-process pytest runs do).
+@settings(max_examples=60, deadline=None)
+@given(declaration=st.text(), implementation=st.text(), library=st.text(min_size=1))
+def test_any_text_survives_the_quoting(declaration: str, implementation: str, library: str) -> None:
+    # Hypothesis: arbitrary text (quotes, backslashes, line breaks, any Unicode) in the payload
+    # gives a script that still parses and still carries the exact strings.
+    script = _materialize(
+        ScriptBuilder(),
+        [_object("Obj", "fb", declaration, implementation)],
+        library_ids=[library],
+    )
+    constants = _string_constants(script)
+    # a string constant inside a nested literal is its own constant
+    assert declaration in constants or declaration == ""
+    assert implementation in constants or implementation == ""
+    assert library in constants
 
 
 class TestMaterializeScriptRun:
@@ -1142,21 +1143,24 @@ class TestPlaceholdersAreSubstitutedOnce:
         )
         assert len(script) == len(other)
 
-    @settings(max_examples=40, deadline=None)
-    @given(
-        name=st.sampled_from(["__OBJECTS__", "__LIBRARY_IDS__", "__DEVICE_NAME__", "__TASKS__"]),
-        around=st.text(max_size=10),
+
+# TestPlaceholdersAreSubstitutedOnce: module level, not a method (Hypothesis fails a method run from
+# several instances, as mutmut's repeated in-process pytest runs do).
+@settings(max_examples=40, deadline=None)
+@given(
+    name=st.sampled_from(["__OBJECTS__", "__LIBRARY_IDS__", "__DEVICE_NAME__", "__TASKS__"]),
+    around=st.text(max_size=10),
+)
+def test_placeholder_like_values_survive_everywhere(name: str, around: str) -> None:
+    text = f"{around}{name}{around}"
+    script = _materialize(
+        ScriptBuilder(),
+        [_object("A", "prg", text, text)],
+        device_name=text,
+        library_ids=[text],
     )
-    def test_placeholder_like_values_survive_everywhere(self, name: str, around: str) -> None:
-        text = f"{around}{name}{around}"
-        script = _materialize(
-            ScriptBuilder(),
-            [_object("A", "prg", text, text)],
-            device_name=text,
-            library_ids=[text],
-        )
-        constants = _string_constants(script)
-        assert text in constants
+    constants = _string_constants(script)
+    assert text in constants
 
 
 # ----------------------------------------------------------------------------- the job's own files
