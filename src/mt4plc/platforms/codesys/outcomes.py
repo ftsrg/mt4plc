@@ -159,12 +159,12 @@ def _location_end(lines: Sequence[str], start: int) -> int | None:
     """
     if not _PATH_START.match(lines[start]):
         return None
-    for end in range(start, min(len(lines), start + MAX_LOCATION_LINES)):
-        line = lines[end]
-        if end > start and (_PATH_START.match(line) or line.startswith(_RELATED)):
+    window = lines[start : start + MAX_LOCATION_LINES]
+    for count, line in enumerate(window, start=1):
+        if count > 1 and (_PATH_START.match(line) or line.startswith(_RELATED)):
             return None
-        if _POSITION_END.search("".join(lines[start : end + 1])):
-            return end + 1
+        if _POSITION_END.search("".join(window[:count])):
+            return start + count
     return None
 
 

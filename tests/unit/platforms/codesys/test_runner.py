@@ -152,6 +152,7 @@ def test_check_without_baseline_compiles_and_builds_a_copy_once_per_source_state
     assert copy != project.root
     assert first.ok
     assert first.baseline_ok is None
+    assert first.messages == ()
     assert first.source_hash == project.source_hash()
     assert first.inventory == ("Application", "FB_Valve", "Open")
     assert first.versions == {"c4cli_code_generator": "Codex 3.5.22.30"}
@@ -1059,14 +1060,14 @@ def test_a_runtime_fault_message_is_read_as_utf8_with_replacement(
     backend = RecordingBackend('<testsuites tests="0" errors="0" />')
     runner = _runner(backend, tmp_path)
     prepared = runner.prepare(_plan(r6, project, tmp_path, runner))
-    # The detail starts with X (so a strip of other characters than ":" shows), and the line has
-    # a UTF-8 "é" and a byte that is no UTF-8 at all.
+    # The detail follows the colon directly and starts with X (so a strip of other characters
+    # than ":" shows), and the line has a UTF-8 "é" and a byte that is no UTF-8 at all.
     backend.messages = ""
     original_execute = backend.execute
 
     def execute(project35: Path, result: Path, messages: Path) -> None:
         original_execute(project35, result, messages)
-        messages.write_bytes(b"RUNTIME ERROR: Xml \xc3\xa9 \xff\n")
+        messages.write_bytes(b"RUNTIME ERROR:Xml \xc3\xa9 \xff\n")
 
     backend.execute = execute  # type: ignore[method-assign]
     with pytest.raises(ToolFailure, match="runtime fault \\(Xml \u00e9 \ufffd\\)"):
