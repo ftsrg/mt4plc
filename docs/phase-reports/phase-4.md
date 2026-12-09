@@ -571,6 +571,194 @@ nox > Session tests failed.
 
 `nox -s gates` and `nox -s mutate` were not run (brief).
 
+## Mutation gate (triager)
+
+Run by the triager in WSL (`MT4PLC_MUTATE_JOBS=2`, one mutation job at a time). No gate was
+changed: no threshold, pragma, exclusion row, snapshot or `do_not_mutate` entry. Everything of
+that kind below is a **proposal for the author**.
+
+### Runs
+
+1. **`nox -s gates` at 6350d14** stopped inside mutmut: its clean test run failed with
+   Hypothesis' `differing_executors` health check. `@given` tests written as class methods fail
+   when mutmut's in-process pytest runs the same test from a second instance. Fixed by moving the
+   seven such tests in `tests/unit/platforms/codesys/` to module level (758041d; tests unchanged
+   otherwise).
+2. **`nox -s gates` at 758041d**: `nox -s tests` part passed (coverage step below); the mutation
+   gate **failed on `platforms`** only:
+
+   ```text
+   mutation score per package (gate 85 %)
+   ok    config      98.02 % (killed 495, survived 10)
+   ok    model      100.00 % (killed 1225)
+   ok    analysis   100.00 % (killed 68, timeout 1)
+   ok    mutation   100.00 % (killed 135)
+   ok    plans      100.00 % (killed 497, timeout 5)
+   ok    app        100.00 % (killed 1960)
+   ok    report     100.00 % (killed 185)
+   ok    plcverif    98.14 % (killed 1365, survived 26, timeout 6)
+   FAIL  platforms   80.84 % < 85 % (killed 4866, no tests 426, survived 734, timeout 27)
+   gate FAILED
+   ```
+
+   Branch coverage per package (gate 95 %), same run: config 99.52 %, model 100 %, analysis
+   100 %, mutation 100 %, plans 100 %, app 99.92 %, report 100 %, plcverif 100 %; total 99.02 %
+   (gate 90 %).
+
+   Undetected `platforms` mutants by module: scriptengine 426 no tests + 92 survived, harness 283,
+   runner 124, layout 75, lock 38, outcomes 35, results 27, c4cli 19, conversion 14,
+   materializer 13, counit 12, tools 2. plcverif's 26 are phase 5's P1-P14 (results 7, cli 2,
+   outcomes 8, harness 9) and counit's 12 are phase 3's P1-P6: **unchanged**, same mutants.
+3. **`nox -s mutate -- platforms config` after the triage** (0cddaa6; 6 suspicious mutants
+   rerun once):
+
+   ```text
+   FAIL  platforms   83.59 % < 85 % (killed 5013, no tests 426, survived 563, timeout 25)
+   ok    config     100.00 % (killed 492)
+   gate FAILED
+   ```
+
+   Undetected by module: scriptengine 518 (426 no tests), harness 283, layout 75, results 27,
+   lock 22, c4cli 19, conversion 14, materializer 13, counit 12 (P1-P6, unchanged), runner 4,
+   outcomes 2. The copied modules' counts are unchanged (no copied code or its tests changed).
+   The 6 new-code survivors: runner `_original` 42 (equivalent, below), `_original` 71 (`()` ->
+   `None` for the messages of a check without a baseline: killed in c5028f1), `_runtime_fault`
+   17 (`lstrip("XX:XX")`: my earlier test had a space after the colon; fixed in c5028f1),
+   `_tool_backend` 2 (proposal below), outcomes `_location_end` 5 (dropping `range`'s start was
+   equivalent after my simplification; rewritten with `enumerate` over a window in c5028f1) and
+   `diagnostics` 7 (equivalent, below).
+4. **`nox -s mutate -- platforms` after c5028f1**: RUN4_TABLE
+
+   mutmut 3 re-runs incrementally: the mutants of changed functions and those covered by changed
+   test files. The stats file of run 2 was not moved aside first; mutmut forgets the tests of
+   changed test files itself (`_forget_tests_in_changed_files`), so the result is the same as a
+   clean run's for the changed code, but it is not a from-scratch run.
+
+### Why `platforms` cannot reach 85 % in this phase
+
+About 950 of the undetected `platforms` mutants are in copied modules (scriptengine 518,
+harness 283, layout 75, results 27, c4cli 19, conversion 14, materializer 13), whose tests only
+the clean-room tester may write. Even with every new-code survivor killed, `platforms` stays
+near 84 %. 426 of them have **no test at all** in WSL: `_run_script` (378), `_kill_tree` (21)
+and `_Drain` (27) are tested only with a Windows `.cmd` stand-in (`windows_only`), so the
+mutation run cannot see those tests. The gate stays at 85 %; it is not loosened.
+
+### Survivors in new code, and what was done
+
+| Module | Run 2 | Done | Commit |
+| --- | --- | --- | --- |
+| `runner.py` | 124 | 20 tests (folders and logs of each tool step, lock labels, the default lock, message caps, timings, rendered files as UTF-8, gate attempts, the suite's mutants per evaluator); simplifications without behaviour change: named caps `MAX_COMPILE_MESSAGES`, `SHOWN_UNMAPPED`, `SHOWN_MISSING`, `TIMING_DECIMALS`; `encoding=ENCODING`; unused `_Original.timings_s` and `_baseline`'s `project` parameter removed; a dead `rmtree` in `_harness` removed (the attempt folder is always fresh) | 457cc92 |
+| `outcomes.py` | 35 | 15 tests (namespaced reports, skipped testcases, unnamed tests, a test FB used twice, missing suites, locations: none, cut short, after `Related position`, the 80-column boundary, wrapped messages, the error-count message, unmapped errors, a wrapped code-generator line, the inventory as UTF-8); simplifications: `rpartition`/`partition` instead of `rsplit`/`split` with `maxsplit` (their `maxsplit` mutants were equivalent), an explicit skip for a testcase without `classname`, `UNNAMED`, `_location_end` without the running string | 0cddaa6 |
+| `config/env.py` | 10 | 4 tests (submodule `gitdir`, missing key, linked worktree read as UTF-8, OS reason only, `redact` longest first); simpler worktree lookup and `Env.__getitem__` | e967136 |
+| `lock.py` | 38 | 4 tests (fallback folder without `LOCALAPPDATA`, holder without a label, record read as UTF-8, record without a pid). 22 remain: the `msvcrt` branches of `_try_lock`/`_unlock` run only on Windows (proposal below) | 5a00502 |
+| `tools.py` | 2 | the message test now checks the full prefix | 5a00502 |
+
+Equivalent in new code (proposal: `# pragma: no mutate` with this reason plus an exclusion
+row; not applied):
+
+- `runner.py`, the `_Original(None, False, ...)` folder argument on the failed-compile path: the
+  folder is read only by `_baseline`, and only when the original compiled (`ok`).
+- `outcomes.py` `diagnostics`, `while index <= len(lines)` for `<`: at `index == len(lines)` the
+  loop body finds no location and ends the loop without output.
+- `runner._tool_backend`, `ToolBackend(project, None)`: the factory's second argument is only
+  passed through to the real backend (`backend.py`, `do_not_mutate`, `no cover`). Proposal: move
+  `_tool_backend` into `backend.py`.
+
+### Survivors in copied modules
+
+No copied code was changed. For each group, either a contract clause for the clean-room tester
+(checked against the code; `docs/contracts/codesys-*.md`, section "Mutation triage clauses
+(phase 4)", e051c6b) or an equivalence proposal.
+
+Clauses (the clean-room tester writes the tests):
+
+- harness H-T1 to H-T15: encoding under Windows defaults (74 mutants), the exact `MUT_RUNNER`
+  text (verified by generating it), `FB_Init`/`Call` texts, wrapper METHOD/PROPERTY files, `Call`
+  and `FB_Init` in any case, `VAR_IN_OUT`, the copy's header, types cut at the first `:=`,
+  case-insensitive renaming, VAR sections of copied METHODs, helper redirection, the shadow
+  header, mutant placement (line ends, files without a final newline, `_` neighbours, column 1),
+  exact error texts, the robocopy call;
+- c4cli C-T1, C-T2 (empty streams, joining stdout and stderr);
+- results R-T1, R-T2 (namespaced reports, with a quirk; other testcases before a baseline
+  failure);
+- conversion V-T1 to V-T4 (error texts, `result.source`, type after the first colon,
+  terminators before the header);
+- materializer M-T1, M-T2 (exact message, `default=list`);
+- layout L-T1 to L-T4 (`to_normal_path` on every OS, the `nt` branch with a patched `os.name`,
+  exact error texts, validation edge cases, `interval_ms` is an `int`);
+- scriptengine S-T1 to S-T7 (error texts, the credentials block, the default report path, the
+  payload keys, the recovered-build text with its CRLF quirk, `_Drain`, the POSIX stand-in).
+
+Equivalent (proposal: exclusion rows; the code is copied, so no pragma):
+
+| Module | Mutants | Why equivalent |
+| --- | --- | --- |
+| all copied modules | `"utf-8"` -> `"UTF-8"`, `"utf-8-sig"` -> `"UTF-8-SIG"` (harness 23, materializer 2, others) | Python's codec lookup ignores case. |
+| harness, conversion, layout, c4cli | upper/lower-case regex text under `re.IGNORECASE` / `(?i)` (harness `generate_native_artifacts` 229, 230, `_rename_in_bodies` 8, `_interface_variables` 7, `_implementation_body` 8, 22, `_last_end_var` 8, `_is_function_source` 7; conversion 38, 63, `_declaration_end` 8, `_strip_property_terminator` 8; layout `_describe_source_file` 23; c4cli `compile` 103, 104) | The pattern ignores case. |
+| harness `_rename_in_bodies` 23, `schedule_runner` 18, `_mutated_source` 34; c4cli `classify_mutant_build_errors` 3, 36, `compile` 105 | `False`/`[]` -> `None` | Only ever tested for truth before being set. |
+| harness `_rename_in_bodies` 43, 44 | `startswith("END_VAR")` text on the `VAR` line | The line matched `VAR\w*`, so it never starts with `END_VAR`: always `True`. (Redundant code; simplification proposed, not made.) |
+| harness `_interface_variables` 13, 16 | `split(":=")[0]`, `split(":=", 2)[0]` | Element 0 is the same for any `maxsplit`. |
+| harness `_implementation_body` 11 | `return "XXXX"` | Dead: `re.split` always returns at least one part (uncovered line 590). |
+| harness `_with_terminator` 4-8, 16-20, 27-33 | the `itf`, `prg`, `prop` kinds and the error | Dead: called only with `fb` and `meth` (uncovered lines 697-707). |
+| harness `_mutated_source` 26, 27 | wider `range` | The extra start positions give slices shorter than the token, which never equal it. |
+| c4cli `compile` 36, 43, 49 | `text=None`, `text` dropped, `text=False` | `encoding="utf-8"` is given, which opens the pipes in text mode anyway. |
+| c4cli `compile` 40, 47 | `check=None`, `check` dropped | Same as `check=False`. |
+| c4cli `compile` 66, 68 | `\n` also when one stream is empty | Adds a line break at an end of the text only; no line changes. |
+| results `parse_xunit_statuses` 11, 12, 14, 45, 46, 48, 60, 61, 63; `baseline_targets` 7, 8, 10; `_baseline_failures` 5, 6, 8 | `rsplit("}", 1)[-1]` -> `rsplit("}")`, `split("}", 1)`, `rsplit("}", 2)` | An ElementTree tag holds at most one `}` (a namespace URI with `}` is a parse error). |
+| results `parse_xunit_statuses` 28, `baseline_targets` 25, `_baseline_failures` 22 | `classname` default `""` -> `"XXXX"` | Neither suite pattern matches `XXXX`. |
+| results `_baseline_failures` 64, 66, 68, 73 | `detail` / `message` defaults | `detail` is never `None` there (the test case has a failure or an error); a `None` message is as falsy as `""`. |
+| conversion `_declaration_end` 12 | `return 1` | The body starts with the header line's line break; that one character is whitespace that `strip()` removes. |
+| layout `discover_codesys4_project` 6 | `rglob(None)` | On Python 3.12 it also yields the root itself, which ends with `.fbsdev`, never `.iecapp`. |
+| layout `_infer_object_metadata` 10 | `lstrip("XX.")` | No object suffix has an `X` after its dot. |
+| layout `_infer_parent_object_name` 9 | `==` -> `!=` | The `continue` is the loop's last statement. (Redundant code; simplification proposed.) |
+| layout `_task_groups` 141, 143 | `watchdogEnable` default `None` / none | `bool(None) == bool(False)`. |
+| scriptengine `_render_template` 9, 10, 12, 13, 14 | the sort of the markers | No marker is a prefix of another, so the order of the alternatives never decides a match. |
+| scriptengine `run_campaign_in_project` 73 | `check_baseline=None` | Same as `False`. |
+| scriptengine `_Drain._read` 6, 7 | `read(None)`, `read(8193)` | The same text is collected. |
+
+Windows-only branches that the WSL run cannot test (proposal: exclusion rows, or a small
+`do_not_mutate` module for the OS calls, or tests with a patched `os.name` where safe):
+harness `_copy_library_cache` robocopy branch (13-58, clause H-T15 for Windows tests); layout
+`to_extended_path` (2-15, clause L-T2 makes it testable); scriptengine `_kill_tree`'s `taskkill`;
+`lock._try_lock`/`_unlock` (`msvcrt`, 22).
+
+### Uncovered lines of the copied modules (brief item 5)
+
+| Line | Kind | Note / clause |
+| --- | --- | --- |
+| harness 150 | non-Windows branch | `shutil.copytree` of the library cache; runs in WSL; a POSIX test with a `.library-cache` covers it. |
+| harness 590 | dead | `re.split` never returns an empty list. |
+| harness 697, 701, 704-707 | dead | `_with_terminator` is called only with `fb` and `meth`. |
+| scriptengine 265->264 | dead in practice | `Popen` with `PIPE` always has both streams; only a fake process without them reaches it. |
+| scriptengine 272->278 | non-Windows branch | `_kill_tree` without `taskkill`; reached by the POSIX stand-in (S-T7). |
+| scriptengine 386->388 | effectively unreachable | The coding line is skipped only when line 1 or 2 already declares a coding; line 2 is the error-hook path, which would need a temp folder whose path contains `coding` and `utf-8`. Against the contract's "always added": a quirk to note in the contract. |
+| scriptengine 421->424 | dead | `_run_script` appends `--noUI` itself when missing, so the extra arguments are never empty. |
+| scriptengine 469 | reachable | Timeout with an error file present: patch `SCRIPT_TIMEOUT_SECONDS`, the stand-in writes the error file and waits. Clause for the tester. |
+| scriptengine 492, 496 | reachable | Non-zero exit with an error file with / without content. |
+| scriptengine 516-517 | reachable | The stand-in deletes its own script file before exiting. |
+| layout 65->71 | non-Windows branch | Clause L-T2. |
+| layout 253 | dead | Every source is under the `.iecapp` root, so the loop returns before. |
+
+### Other findings
+
+- `runner._write_rendered` writes the rendered CoUnit tests without `newline="\n"` (CRLF on
+  Windows), against phase 1's "mt4plc writes no CR". Not changed: `TODO.md` (Phase 4 mutation
+  triage).
+- The Hypothesis deadline flake of phase 5's `test_harness_structure_invariant`: not changed;
+  `TODO.md`.
+- Commit 457cc92's message names only tests; it also holds the runner simplifications listed
+  above (no behaviour change).
+
+### Commits of the triage
+
+- 758041d tests/platforms/codesys: Hypothesis tests at module level, not class methods
+- 457cc92 tests/platforms/codesys/runner: kill the runner's surviving mutants
+- e967136 config/env: simpler worktree and lookup code; tests for the surviving mutants
+- 5a00502 tests/platforms/codesys: lock and tools tests for surviving mutants
+- 0cddaa6 platforms/codesys/outcomes: simpler local names and wrapping checks; tests for survivors
+- e051c6b docs/contracts/codesys: mutation triage clauses for the clean-room testers
+- c5028f1 platforms/codesys: kill the last runner/outcomes survivors
+
 ## Commits
 
 - ea42b3a tools/codesys_lock: tell the command that the lock is held for it

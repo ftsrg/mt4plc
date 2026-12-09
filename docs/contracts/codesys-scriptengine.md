@@ -202,10 +202,10 @@ instance (a fake that records its keyword arguments and writes or raises as the 
   texts, unchanged (no separator between chunks, also for output over 8192 characters), and
   `collect` returns after at most `JOIN_SECONDS` per reader even when a grandchild process keeps
   a pipe open (set `JOIN_SECONDS` small in the test).
-- **S-T7 (stand-in on POSIX).** `_run_script` starts the argument list directly, or, when
-  `--noUI` is among the extra arguments (headless), the `subprocess.list2cmdline` text with
-  `shell=True`, which on POSIX runs through `/bin/sh`. Either way an executable `#!/bin/sh`
-  stand-in at a path without spaces or quotes runs there as well. Proposal
-  for the clean-room tester (phase 4 report): port the `.cmd` stand-in so that the `_run_script`
+- **S-T7 (stand-in on POSIX).** `_run_script` always runs headless (it appends `--noUI` to the
+  extra arguments when missing), so it starts the `subprocess.list2cmdline` text with
+  `shell=True`, which on POSIX runs through `/bin/sh`. An executable `#!/bin/sh` stand-in at a
+  path without spaces or quotes therefore runs there as well. Proposal for the clean-room
+  tester (phase 4 report): port the `.cmd` stand-in so that the `_run_script`
   tests also run where the mutation gate runs (WSL); today they are Windows-only and the 378
   `_run_script` mutants, 21 `_kill_tree` and 27 `_Drain` mutants have no test there.

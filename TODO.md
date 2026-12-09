@@ -260,6 +260,27 @@ Phase 4 code review (open; see "Review fixes" in `docs/phase-reports/phase-4.md`
       review is closed, then reformat once in a commit of its own; (3) keep: they only call the
       tools and are exercised by `pytest -m codesys` and the real lock test.
 
+Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-reports/phase-4.md`):
+- [ ] **`platforms` below the 85 % mutation gate.** Most undetected mutants are in copied modules,
+      whose tests only the clean-room tester writes (426 of them have no test at all in WSL: the
+      `_run_script` stand-in is a Windows `.cmd`). Proposals, author to decide: (1) the clean-room
+      tester writes the tests of the new contract clauses (`docs/contracts/codesys-*.md`,
+      "Mutation triage clauses (phase 4)") and ports the stand-in to POSIX (clause S-T7);
+      (2) the equivalent mutants listed in the report become rows of
+      `docs/mutation-exclusions.md`; (3) the Windows-only branches (robocopy, `taskkill`, the
+      lock's `msvcrt` calls, `to_extended_path`'s `nt` branch) are either tested with a patched
+      `os.name` where that is safe (clause L-T2) or listed as exclusions / moved into small
+      `do_not_mutate` modules. Recommendation: (1) and (2) first, then decide (3) on the numbers.
+- [ ] **Rendered CoUnit tests are written with the platform's newline** (`runner._write_rendered`:
+      `encoding=ENCODING`, no `newline`), so on Windows they get CRLF, against the "mt4plc writes
+      no CR" rule of phase 1. c4-cli compiles either. Options: (a) add `newline="\n"`; (b) keep.
+      Recommendation: (a), with a test under `windows_text_defaults`.
+- [ ] **Hypothesis deadline flake** in `tests/unit/plcverif/test_harness.py::
+      test_harness_structure_invariant` (phase 5's test): the first example can exceed the 200 ms
+      deadline on a loaded machine (seen in the commit hook and in `nox -s tests`). Options: (a)
+      `deadline=None` for that test; (b) a larger deadline; (c) keep. Recommendation: (a), by
+      phase 5's owner (not changed here).
+
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE
       and GVL sources (R3's `oscat_delay_buf` alias). The plan has no way to list sources that are
