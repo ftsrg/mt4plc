@@ -35,8 +35,14 @@ Changes beyond imports and names (listed in the phase 4 report):
   that wrote more than a pipe holds blocked and the run waited for the whole timeout;
 * fix (phase 4 clean-room finding): ``build_run_campaign_script`` refuses an empty project path
   like the other required paths.
+* fix (phase 4 mutation-triage finding, contract S-T6): ``_Drain`` reads what each pipe holds
+  (``read1``) instead of waiting for 8192 characters, and ``collect`` does not close a pipe whose
+  reader is still blocked. Before, a grandchild that kept a pipe open made ``collect`` wait until
+  it exited, and the output read so far was lost.
 """
 
+import codecs
+import io
 import json
 import os
 import re
@@ -46,7 +52,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import IO
+from typing import IO, cast
 
 from mt4plc.config.env import redact
 from mt4plc.platforms.codesys.layout import to_normal_path
@@ -147,7 +153,9 @@ class ScriptBuilder:
                 "__GATEWAY_NAME__": repr(gateway_name),
                 "__DEVICE_ADDRESS__": repr(device_address),
                 "__MESSAGES_PATH__": repr(messages_path or (result_path + ".codesys.log")),
-                "__PHASE_PATH__": repr((messages_path or (result_path + ".codesys.log")) + ".phase"),
+                "__PHASE_PATH__": repr(
+                    (messages_path or (result_path + ".codesys.log")) + ".phase"
+                ),
                 "__CREDENTIALS_BLOCK__": credentials_block,
             },
         )
@@ -227,9 +235,7 @@ class ScriptBuilder:
                 "__LIBRARY_PLACEHOLDERS__": repr(list(library_placeholders)),
                 "__TASK_GROUPS__": repr(list(task_groups)),
                 "__OBJECTS__": repr(payload),
-                "__COUNIT_XUNIT_BUFFER_SIZE__": repr(
-                    str(self.COUNIT_XUNIT_BUFFER_SIZE)
-                ),
+                "__COUNIT_XUNIT_BUFFER_SIZE__": repr(str(self.COUNIT_XUNIT_BUFFER_SIZE)),
             },
         )
 
@@ -244,25 +250,36 @@ class _Drain:
         self.out: list[str] = []
         self.err: list[str] = []
         self.readers = [
-            threading.Thread(target=self._read, args=(stream, sink), daemon=True)
+            (threading.Thread(target=self._read, args=(stream, sink), daemon=True), stream)
             for stream, sink in ((process.stdout, self.out), (process.stderr, self.err))
             if stream is not None
         ]
-        for reader in self.readers:
+        for reader, _ in self.readers:
             reader.start()
 
     @staticmethod
     def _read(stream: IO[str], sink: list[str]) -> None:
-        for chunk in iter(lambda: stream.read(8192), ""):
-            sink.append(chunk)
+        # Read what the pipe holds (read1), not a full 8192 characters, so that the output
+        # written so far is collected even while a grandchild keeps the pipe open. The decoder
+        # keeps the text stream's encoding, its strict errors (Popen's default) and its universal
+        # newlines.
+        text = cast("io.TextIOWrapper", stream)
+        pipe = cast("io.BufferedReader", text.buffer)
+        decoder = io.IncrementalNewlineDecoder(
+            codecs.getincrementaldecoder(text.encoding)(), translate=True
+        )
+        for data in iter(lambda: pipe.read1(8192), b""):
+            sink.append(decoder.decode(data))
+        sink.append(decoder.decode(b"", final=True))
 
     def collect(self) -> tuple[str, str]:
         """Wait for the process and the readers; the output read so far."""
         self.process.wait()
-        for reader in self.readers:
+        for reader, stream in self.readers:
             reader.join(self.JOIN_SECONDS)
-        for stream in (self.process.stdout, self.process.stderr):
-            if stream is not None:
+            # A reader still blocked in read() (a grandchild holds the pipe) keeps the stream's
+            # lock, so close() would wait for it: leave that stream to the daemon thread.
+            if not reader.is_alive():
                 stream.close()
         return "".join(self.out), "".join(self.err)
 
@@ -289,12 +306,8 @@ class Codesys35Adapter:
     """
 
     SCRIPT_TIMEOUT_SECONDS = 900
-    _SUCCESSFUL_BUILD = re.compile(
-        r"(?i)\b(?:Build|Compile) complete -- 0 errors\b"
-    )
-    _BUILD_ERROR = re.compile(
-        r"(?im)^\s*Build: (?:Error|Fatal):"
-    )
+    _SUCCESSFUL_BUILD = re.compile(r"(?i)\b(?:Build|Compile) complete -- 0 errors\b")
+    _BUILD_ERROR = re.compile(r"(?im)^\s*Build: (?:Error|Fatal):")
 
     def __init__(
         self,
@@ -320,23 +333,22 @@ class Codesys35Adapter:
         step_name: str = "script",
     ) -> "subprocess.CompletedProcess[str]":
         """Execute one generated CODESYS Python script for a project."""
-        safe_step_name = "".join(
-            character if character.isalnum() or character in ("_", "-") else "_"
-            for character in step_name
-        ).strip("_") or "script"
+        safe_step_name = (
+            "".join(
+                character if character.isalnum() or character in ("_", "-") else "_"
+                for character in step_name
+            ).strip("_")
+            or "script"
+        )
         fd, script_file = tempfile.mkstemp(
             prefix=f"mt4plc_codesys_{safe_step_name}__",
             suffix=".py",
         )
         os.close(fd)
-        marker_fd, marker_file = tempfile.mkstemp(
-            prefix="mt4plc_codesys_done_", suffix=".marker"
-        )
+        marker_fd, marker_file = tempfile.mkstemp(prefix="mt4plc_codesys_done_", suffix=".marker")
         os.close(marker_fd)
         os.remove(marker_file)
-        error_fd, error_file = tempfile.mkstemp(
-            prefix="mt4plc_codesys_error_", suffix=".log"
-        )
+        error_fd, error_file = tempfile.mkstemp(prefix="mt4plc_codesys_error_", suffix=".log")
         os.close(error_fd)
         os.remove(error_file)
 
@@ -355,26 +367,23 @@ class Codesys35Adapter:
                 "    exit_code = 1",
             )
             completion_marker = (
-                f"with open({marker_file!r}, 'w') as marker:\n"
-                "    marker.write(str(code))\n"
+                f"with open({marker_file!r}, 'w') as marker:\n    marker.write(str(code))\n"
             )
             completion_marker_zero = (
-                f"with open({marker_file!r}, 'w') as marker:\n"
-                "    marker.write('0')\n"
+                f"with open({marker_file!r}, 'w') as marker:\n    marker.write('0')\n"
             )
             completion_marker_one = (
-                f"with open({marker_file!r}, 'w') as marker:\n"
-                "    marker.write('1')\n"
+                f"with open({marker_file!r}, 'w') as marker:\n    marker.write('1')\n"
             )
             script_content = script_content.replace(
                 "    system.exit(code)",
-                "    " + completion_marker.replace("\n", "\n    ").rstrip()
+                "    "
+                + completion_marker.replace("\n", "\n    ").rstrip()
                 + "\n    system.exit(code)",
             )
             script_content = script_content.replace(
                 "system.exit(0)",
-                completion_marker_zero
-                + "system.exit(0)",
+                completion_marker_zero + "system.exit(0)",
             )
             script_content = script_content.replace(
                 "    system.exit(1)",
@@ -410,10 +419,12 @@ class Codesys35Adapter:
             if profile_name:
                 cmd.extend(["--profile", profile_name])
 
-            cmd.extend([
-                f"--project={to_normal_path(project_path)}",
-                f"--runscript={to_normal_path(script_file)}",
-            ])
+            cmd.extend(
+                [
+                    f"--project={to_normal_path(project_path)}",
+                    f"--runscript={to_normal_path(script_file)}",
+                ]
+            )
 
             if script_args:
                 cmd.extend(["--scriptargs", json.dumps(script_args)])
@@ -447,30 +458,22 @@ class Codesys35Adapter:
                         stdout, stderr = drain.collect()
                         if return_code != 0:
                             if os.path.isfile(error_file):
-                                stderr += (
-                                    "\nCODESYS script traceback:\n"
-                                    + Path(error_file).read_text(
-                                        encoding="utf-8", errors="replace"
-                                    )
-                                )
+                                stderr += "\nCODESYS script traceback:\n" + Path(
+                                    error_file
+                                ).read_text(encoding="utf-8", errors="replace")
                             raise subprocess.CalledProcessError(
                                 return_code,
                                 command,
                                 output=stdout,
                                 stderr=stderr,
                             )
-                        return subprocess.CompletedProcess(
-                            command, return_code, stdout, stderr
-                        )
+                        return subprocess.CompletedProcess(command, return_code, stdout, stderr)
                     if time.monotonic() >= deadline:
                         _kill_tree(process)
                         stdout, stderr = drain.collect()
                         if os.path.isfile(error_file):
-                            stderr += (
-                                "\nCODESYS script traceback:\n"
-                                + Path(error_file).read_text(
-                                    encoding="utf-8", errors="replace"
-                                )
+                            stderr += "\nCODESYS script traceback:\n" + Path(error_file).read_text(
+                                encoding="utf-8", errors="replace"
                             )
                         raise RuntimeError(
                             "CODESYS script did not signal completion within "
@@ -489,24 +492,18 @@ class Codesys35Adapter:
                 if return_code != 0:
                     script_error = ""
                     if os.path.isfile(error_file):
-                        script_error = Path(error_file).read_text(
-                            encoding="utf-8", errors="replace"
-                        ).strip()
+                        script_error = (
+                            Path(error_file).read_text(encoding="utf-8", errors="replace").strip()
+                        )
                     if script_error:
                         stderr = f"{stderr}\nCODESYS script traceback:\n{script_error}"
                     raise subprocess.CalledProcessError(
                         return_code, command, output=stdout, stderr=stderr
                     )
-                return subprocess.CompletedProcess(
-                    command, return_code, stdout, stderr
-                )
+                return subprocess.CompletedProcess(command, return_code, stdout, stderr)
             except subprocess.CalledProcessError as error:
-                details = "\n".join(
-                    part for part in (error.stdout, error.stderr) if part
-                )
-                message = (
-                    f"CODESYS script failed with exit code {error.returncode}."
-                )
+                details = "\n".join(part for part in (error.stdout, error.stderr) if part)
+                message = f"CODESYS script failed with exit code {error.returncode}."
                 if details:
                     message += f"\nCODESYS output:\n{details}"
                 raise RuntimeError(redact(message, self.secrets)) from None
@@ -555,9 +552,7 @@ class Codesys35Adapter:
                 raise
             with open(messages_path, "a", encoding="utf-8") as message_file:
                 message_file.write(
-                    "\nCODESYS PROCESS OUTPUT\n"
-                    + details
-                    + "\n"
+                    "\nCODESYS PROCESS OUTPUT\n" + details + "\n"
                     "\nBUILD RESULT\n"
                     "PASSED\n"
                     "Compiler output confirmed 0 errors; "
