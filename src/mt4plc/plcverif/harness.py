@@ -5,7 +5,11 @@ Copied (plan §9.0) from the old tool, ``src/plcmutation/adapters/verif_exporter
 worked on the old XML ``FunctionBlock`` model, a dead branch per §9.0); files are written as UTF-8
 with LF line endings (mt4plc writes no CR). Phase 5b (author, 2026-12-10; changes beyond §9.0):
 rule 3 of the normalization refuses a whitespace-only type or value, and no longer cuts a value at
-a ``;`` inside a string literal. The contract is ``docs/contracts/plcverif.harness.md``.
+a ``;`` inside a string literal. Phase 5b simplifications (no behaviour change; equivalent mutants
+P12 to P14 of the phase 5 triage): rules 1 and 2 and the interface pattern are written in lower
+case with an inline ``(?i)``, the type is cut with ``partition(":=")``, and the section names carry
+a pragma (``docs/mutation-exclusions.md`` row 23). The contract is
+``docs/contracts/plcverif.harness.md``.
 """
 
 from __future__ import annotations
@@ -33,8 +37,14 @@ class VerifExporter:
         output_dir: str | Path,
     ) -> list[Path]:
         """Export a native CODESYS source pair and a comparison harness."""
-        inputs = self._interface_variables(original_source, "INPUT")
-        outputs = self._interface_variables(original_source, "OUTPUT")
+        inputs = self._interface_variables(
+            original_source,
+            "INPUT",  # pragma: no mutate - row 23: the section is matched case-insensitively
+        )
+        outputs = self._interface_variables(
+            original_source,
+            "OUTPUT",  # pragma: no mutate - row 23: the section is matched case-insensitively
+        )
         if not inputs and not outputs:
             raise ValueError(f"PLCverif comparison requires I/O declarations for {original_name}")
 
@@ -86,18 +96,13 @@ class VerifExporter:
     @staticmethod
     def normalize_plcverif_source(source: str) -> str:
         """Rewrite CODESYS calls unsupported by PLCverif's ST parser."""
+        # Rules 1 and 2 (phase 5b): lower case with an inline (?i), as re.IGNORECASE before
         source = re.sub(
-            r"\bBIT_OF_DWORD\(\s*([A-Za-z_]\w*)\s*,\s*0\s*\)",
+            r"(?i)\bbit_of_dword\(\s*([a-z_]\w*)\s*,\s*0\s*\)",
             r"((\1 AND DWORD#1) <> DWORD#0)",
             source,
-            flags=re.IGNORECASE,
         )
-        source = re.sub(
-            r"\bSHR\(\s*([A-Za-z_]\w*)\s*,\s*1\s*\)",
-            r"(\1 / DWORD#2)",
-            source,
-            flags=re.IGNORECASE,
-        )
+        source = re.sub(r"(?i)\bshr\(\s*([a-z_]\w*)\s*,\s*1\s*\)", r"(\1 / DWORD#2)", source)
         # Rule 3 (phase 5b, a change beyond §9.0; contract HAR-B1, HAR-B2): the type and the value
         # each start with a character that is not whitespace; the type holds no quote; the value
         # ends at the first ";" outside a string literal ('...' or "...", $ escapes, one line).
@@ -118,9 +123,9 @@ class VerifExporter:
         if match is None:
             return []
         return [
-            (name, data_type.split(":=", 1)[0].strip())
+            (name, data_type.partition(":=")[0].strip())
             for name, data_type in re.findall(
-                r"(?im)^\s*([A-Za-z_]\w*)\s*:\s*([^;]+);",
+                r"(?im)^\s*([a-z_]\w*)\s*:\s*([^;]+);",
                 match.group(1),
             )
         ]

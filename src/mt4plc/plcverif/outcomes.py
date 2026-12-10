@@ -11,6 +11,11 @@ in ``docs/reference-pins.md``. Changes: ``enrich_summary`` (re-classifying the c
 ``summary.json`` files) and ``comment_for`` (the campaign database's comment text) are gone, as
 campaign-only code mt4plc never calls; type hints for mypy strict; files are read with ``with``
 blocks. The contract is ``docs/contracts/plcverif.outcomes.md``.
+
+Phase 5b (no behaviour change; equivalent mutants P6 to P11 of the phase 5 triage): the dead store
+``detail = ""`` is gone, rule 6 reads ``findall(...)[-1]`` (the log holds the match), files are
+opened with ``mt4plc.textfile.ENCODING``, and three literals carry a pragma
+(``docs/mutation-exclusions.md`` rows 20 to 22).
 """
 
 from __future__ import annotations
@@ -20,6 +25,8 @@ import os
 import re
 from collections.abc import Iterable, Mapping
 from typing import Any
+
+from mt4plc.textfile import ENCODING
 
 OUTCOMES = (
     "equivalent",
@@ -53,8 +60,10 @@ def classify(
     when no log was written; scl_files: ``{filename: text}`` of the generated SCL sources (to locate
     the offending line).
     """
-    txt = cli_log_text or ""
-    detail = ""
+    txt = (
+        cli_log_text
+        or ""  # pragma: no mutate - row 20: no rule matches "XXXX"; None checks read the argument
+    )
     construct = ""
     if summary_item.get("status") == "equivalent":
         return "equivalent", "", ""
@@ -72,7 +81,10 @@ def classify(
         # "- <message> (line:col)" lines
         dash = [line[2:].strip() for line in txt.splitlines() if line.startswith("- ")]
         detail = " || ".join(spec + dash)[:600]
-        m = re.search(r"Line: (\d+)", " ".join(spec)) or re.search(r"\((\d+):\d+\)", " ".join(dash))
+        m = re.search(r"Line: (\d+)", " ".join(spec)) or re.search(
+            r"\((\d+):\d+\)",
+            " ".join(dash),  # pragma: no mutate - row 21: no match can span a separator
+        )
         if m:
             ln = int(m.group(1))
             for name, text in _scl_items(scl_files):
@@ -83,7 +95,12 @@ def classify(
         return "parse_error", detail, construct
     if re.search(r"Timeout\. \[NuSMV", txt) or re.search(
         r"PLCverif job timed out after \d+ seconds",
-        txt + " " + str(summary_item.get("error") or ""),
+        txt
+        + " "
+        + str(
+            summary_item.get("error")
+            or ""  # pragma: no mutate - row 22: "XXXX" cannot end or complete a match
+        ),
     ):
         # NuSMV's own timeout line, or the PLCverif job timeout (fires first when the NuSMV
         # timeout is large)
@@ -93,7 +110,7 @@ def classify(
     if "NumberFormatException" in txt:
         return (
             "number_format",
-            (re.findall(r"NumberFormatException[^\n]*", txt) or [""])[-1][:200],
+            re.findall(r"NumberFormatException[^\n]*", txt)[-1][:200],
             "",
         )
     if cli_log_text is None:
@@ -110,11 +127,11 @@ def read_mutant_dir(mut_dir: str) -> tuple[str | None, dict[str, str]]:
     logs = glob.glob(os.path.join(mut_dir, "*.cli.log"))
     log_text = None
     if logs:
-        with open(logs[0], encoding="utf-8", errors="replace") as stream:
+        with open(logs[0], encoding=ENCODING, errors="replace") as stream:
             log_text = stream.read()
     scl = {}
     for f in glob.glob(os.path.join(mut_dir, "*.scl")):
-        with open(f, encoding="utf-8", errors="replace") as stream:
+        with open(f, encoding=ENCODING, errors="replace") as stream:
             scl[os.path.basename(f)] = stream.read()
     return log_text, scl
 

@@ -6,6 +6,12 @@ in ``docs/reference-pins.md``. Changes: ``write_csv`` is gone (plans are written
 :mod:`mt4plc.plcverif.analyse`), and ``merge_csv_files`` became :func:`merge_traces`, the same
 merge on rows in memory instead of CSV files. The unused ``pou_name`` arguments are kept. The
 contract is ``docs/contracts/plcverif.results.md``.
+
+Phase 5b simplifications (no behaviour change; they remove equivalent mutants P1 to P4 of the
+phase 5 triage): the result pattern is written in lower case with an inline ``(?i)`` instead of
+``re.IGNORECASE``; the state check reads ``not beginnings or len(beginnings) != len(endings)``;
+the variable name is ``rpartition(".")[2]``; ``parse_counterexample_file`` no longer passes its
+unused ``pou_name`` on.
 """
 
 from __future__ import annotations
@@ -25,11 +31,7 @@ class PlcverifResultError(ValueError):
 
 def parse_verification_result(html: str) -> str:
     """Return PLCverif's normalized verification result."""
-    match = re.search(
-        r"<td[^>]*>\s*Result:\s*</td>\s*<td[^>]*>\s*<b>\s*([^<]+)",
-        html,
-        re.IGNORECASE,
-    )
+    match = re.search(r"(?i)<td[^>]*>\s*result:\s*</td>\s*<td[^>]*>\s*<b>\s*([^<]+)", html)
     if match is None:
         raise PlcverifResultError("PLCverif report is missing its verification result")
     result = " ".join(match.group(1).split()).casefold()
@@ -134,7 +136,7 @@ def parse_counterexample_html(
             item for item in cycle_columns if item[1] == "o"
         )
     }
-    if not beginnings or not endings or len(beginnings) != len(endings):
+    if not beginnings or len(beginnings) != len(endings):
         raise PlcverifResultError("PLCverif counterexample table has no states")
 
     records: list[CounterexampleRow] = []
@@ -150,7 +152,7 @@ def parse_counterexample_html(
         is_original = variable.startswith("original.")
         if direction.startswith("output") and not is_original:
             continue
-        variable_name = variable.rsplit(".", maxsplit=1)[-1]
+        variable_name = variable.rpartition(".")[2]
         variable_name = f"{sut_name}.{variable_name}"
         selected_columns = beginnings if direction.startswith("input") else endings
         for state_index, column in selected_columns.items():
@@ -191,7 +193,6 @@ def parse_counterexample_file(
     return parse_counterexample_html(
         path.read_text(encoding=ENCODING),
         test_name=test_name,
-        pou_name=pou_name,
         sut_name=sut_name,
     )
 
