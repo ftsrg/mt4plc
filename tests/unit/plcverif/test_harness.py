@@ -386,14 +386,6 @@ def test_harness_structure_invariant(
 
 # --------------------------------------------------------------------- normalize_plcverif_source
 
-# Phase 5b (builder): rule 3 changed (author, 2026-12-10). The cases below that pin the old
-# behaviour are marked, not rewritten: the clean-room tester owns this file.
-_REPLACED_IN_PHASE_5B = pytest.mark.xfail(
-    strict=True,
-    reason="old rule 3 behaviour, replaced in phase 5b (contract HAR-B1, HAR-B2); "
-    "the clean-room tester rewrites this test",
-)
-
 
 def norm(text: str) -> str:
     return VerifExporter.normalize_plcverif_source(text)
@@ -501,17 +493,13 @@ def test_shapes_outside_the_rewrite_rules_are_left_alone(source: str) -> None:
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        pytest.param(
-            "s : STRING := 'a;b';",
-            "s : STRING;b';",
-            marks=_REPLACED_IN_PHASE_5B,
-        ),  # cut at the first ";"
+        ("s : STRING := 'a;b';", "s : STRING;"),  # HAR-B2: the ";" in the string does not count
         ("  a : INT   := 5;", "  a : INT;"),  # whitespace before := is dropped
         ("a : INT := 5;;", "a : INT;;"),
         ("x : INT := 1; (* c *)", "x : INT; (* c *)"),
     ],
 )
-def test_declaration_rule_cuts_type_and_value_at_the_first_semicolon(
+def test_declaration_rule_cuts_type_and_value_at_the_first_semicolon_outside_a_string(
     source: str, expected: str
 ) -> None:
     assert norm(source) == expected
@@ -595,33 +583,186 @@ def test_har_t2_the_interface_type_ends_at_the_first_assignment(tmp_path: Path) 
     assert "original(s := s);" in out
 
 
-# Rule 3 quirks (kept, copy-first), documented in the contract: each test pins the documented
-# behaviour of the old tool, not what would be correct ST.
+# Rule 3, phase 5b clauses HAR-B1 and HAR-B2 (author's decision of 2026-12-10). Quirk (b), kept,
+# follows further down.
 
 
-@_REPLACED_IN_PHASE_5B
-def test_quirk_rule3_a_value_containing_a_semicolon_is_cut_at_the_first_one() -> None:
-    assert norm("s : STRING := 'a;b';") == "s : STRING;b';"
+def test_har_b2_a_semicolon_inside_a_string_does_not_end_the_value() -> None:
+    assert norm("s : STRING := 'a;b';") == "s : STRING;"
 
 
-@_REPLACED_IN_PHASE_5B
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        ("x :  := 5;", "x :  ;"),
-        ("x : := 5;", "x : ;"),
-        ("x : INT := ;", "x : INT;"),
-        ("x : INT :=  ;", "x : INT;"),
+        ("s : STRING := 'a;b';", "s : STRING;"),
+        ("s : STRING := 'a;b'; // c;d", "s : STRING; // c;d"),  # rest starts after the string
+        ('w : WSTRING := "a;b";', "w : WSTRING;"),
+        ("s : STRING := 'it$'s;x';", "s : STRING;"),  # $' does not close a '...' string
+        ('w : WSTRING := "it$"s;x";', "w : WSTRING;"),  # $" does not close a "..." string
+        ("s : STRING := 'a$$'; // z", "s : STRING; // z"),  # $$ is one escaped character
+        ("s : STRING := ';';", "s : STRING;"),  # the value may start with a quote
+        ("s : STRING := '';", "s : STRING;"),
+        ("s : STRING := 'a;' + 'b;c';", "s : STRING;"),  # two literals
+        ("s : STRING := 'a;' + 'b;c'; x", "s : STRING; x"),
+        ('s : STRING := "a\'b;c";', "s : STRING;"),  # a ' inside a "..." string is plain text
+        ("s : STRING := 'a\"b;c';", "s : STRING;"),  # and a " inside a '...' string
+        ("s : STRING[20] := 'a;b'; (* k *)", "s : STRING[20]; (* k *)"),
+        ("  s : STRING := 'a;b';\r\n", "  s : STRING;\r\n"),
+        ("a : STRING := 'x;y';\nb : INT := 2;\n", "a : STRING;\nb : INT;\n"),
     ],
 )
-def test_quirk_rule3_a_whitespace_only_type_or_value_counts_as_not_empty(
+def test_har_b2_the_value_ends_at_the_first_semicolon_outside_a_string_literal(
+    source: str, expected: str
+) -> None:
+    assert norm(source) == expected
+
+
+_PLAIN = st.text(alphabet="abcxyz019+*-", min_size=1, max_size=6)  # no blank, ";", quote, "$"
+_INSIDE = st.text(alphabet="abc xyz;:=()*", max_size=8)  # text inside a string literal
+
+
+@st.composite
+def _values(draw: st.DrawFn) -> str:
+    """A value: string literals and plain pieces, starting with a non-blank character."""
+    first = draw(
+        st.one_of(
+            _PLAIN,
+            _INSIDE.map(lambda t: f"'{t}'"),
+            _INSIDE.map(lambda t: f'"{t}"'),
+        )
+    )
+    more = draw(
+        st.lists(
+            st.one_of(
+                _PLAIN,
+                st.just(" "),
+                _INSIDE.map(lambda t: f"'{t}'"),
+                _INSIDE.map(lambda t: f'"{t}"'),
+                _INSIDE.map(lambda t: f"'{t}$'{t}'"),  # an escaped quote inside the literal
+            ),
+            max_size=4,
+        )
+    )
+    return first + "".join(more)
+
+
+@given(
+    value=_values(),
+    rest=st.text(alphabet="abc ;'\"/(*)", max_size=10),
+    indent=st.text(alphabet=" \t", max_size=3),
+)
+def test_har_b2_property_the_value_ends_at_the_first_semicolon_outside_a_string(
+    value: str, rest: str, indent: str
+) -> None:
+    # hand-built from the clause: the value is the literals and plain pieces up to the ";"
+    assert norm(f"{indent}v : STRING := {value};{rest}") == f"{indent}v : STRING;{rest}"
+
+
+@given(
+    typ=st.text(alphabet="ABCINT[]0.9", min_size=1, max_size=8),
+    value=_PLAIN,
+    pad=st.text(alphabet=" \t", max_size=3),
+)
+def test_har_b1_property_a_non_blank_type_and_value_are_rewritten_whatever_the_padding(
+    typ: str, value: str, pad: str
+) -> None:
+    # whitespace before ":=" goes with the value, the type keeps its own text
+    assert norm(f"v :{pad}{typ}{pad}:={pad}{value};") == f"v :{pad}{typ};"
+
+
+@given(
+    pad_type=st.text(alphabet=" \t", min_size=0, max_size=4),
+    pad_value=st.text(alphabet=" \t", min_size=0, max_size=4),
+)
+def test_har_b1_property_a_blank_type_or_blank_value_is_never_rewritten(
+    pad_type: str, pad_value: str
+) -> None:
+    blank_type = f"v :{pad_type}:= 5;"
+    blank_value = f"v : INT :={pad_value};"
+    assert norm(blank_type) == blank_type
+    assert norm(blank_value) == blank_value
+
+
+@given(
+    body=st.text(alphabet="abc xyz;:=()*", max_size=12),
+    quote=st.sampled_from(["'", '"']),
+)
+def test_har_b2_property_an_unclosed_string_leaves_the_line_unchanged(
+    body: str, quote: str
+) -> None:
+    line = f"s : STRING := {quote}{body}"
+    assert norm(line) == line
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "s : STRING := 'abc;",  # string not closed on its line
+        "s : STRING := 'a := b;",
+        'w : WSTRING := "abc;',
+        "s : STRING := 'it$';",  # $' escapes the closing quote: the string never closes
+        "s : STRING := 'a;b'",  # the only ";" is inside the string
+        "s : STRING := 'a\nb';",  # a string literal is on one line
+    ],
+)
+def test_har_b2_a_string_not_closed_on_its_line_leaves_the_line_unchanged(source: str) -> None:
+    assert norm(source) == source
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["x : 'a' := 5;", "x : STRING['a'] := 5;", 'x : "b" := 5;', "x : IN'T := 5;", 'x : IN"T := 5;'],
+)
+def test_har_b2_a_quote_in_the_type_leaves_the_line_unchanged(source: str) -> None:
+    assert norm(source) == source
+
+
+def test_har_b2_a_comment_is_not_a_string() -> None:
+    assert norm("x : INT := 5 (* ; *);") == "x : INT; *);"
+
+
+def test_har_b2_a_semicolon_after_the_string_ends_the_value_even_with_a_later_string() -> None:
+    # the rest, from the first ";" outside a string, is kept as it is (a string inside it too)
+    assert norm("s : STRING := 'a;b'; t := 'c;d';") == "s : STRING; t := 'c;d';"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "x :  := 5;",
+        "x : := 5;",
+        "x : INT := ;",
+        "x : INT :=  ;",
+        "x :\t:= 5;",  # tab-only type
+        "x : INT :=\t;",  # tab-only value
+        "x : INT :=\r\n;",  # value with only a CRLF
+        "x :\r\n:= 5;",
+        "x : INT := ;5;",  # the value would start with ";"
+        "x :   := 'a;b';",  # whitespace-only type, string value
+    ],
+)
+def test_har_b1_a_whitespace_only_type_or_value_leaves_the_line_unchanged(source: str) -> None:
+    assert norm(source) == source
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("x : INT := 5;", "x : INT;"),
+        ("x :INT:=5;", "x :INT;"),
+        ("x :INT :=5;", "x :INT;"),
+        ("x : INT :=\n5;", "x : INT;"),  # quirk (b), kept
+        ("x : INT :=\t5;", "x : INT;"),
+    ],
+)
+def test_har_b1_a_type_and_a_value_starting_with_a_non_blank_character_are_rewritten(
     source: str, expected: str
 ) -> None:
     assert norm(source) == expected
 
 
 @pytest.mark.parametrize("source", ["x : INT :=;", "x ::= 5;"])
-def test_quirk_rule3_a_truly_empty_type_or_value_is_refused(source: str) -> None:
+def test_har_b1_a_truly_empty_type_or_value_is_refused(source: str) -> None:
     assert norm(source) == source
 
 
