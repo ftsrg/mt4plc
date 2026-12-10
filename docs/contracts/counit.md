@@ -54,8 +54,7 @@ in this order, on the stripped text, case-insensitively where the rule says so:
 | contains `.` | `REAL` |
 | starts with `[` | `ARRAY` |
 | starts with `'` or `"` | `STRING` |
-| digits, optionally with a leading `-` | `INT` |
-| anything else | `INT` |
+| anything else (digits with an optional leading `-` included) | `INT` |
 
 ### `format_iec_literal(val_str: str, target_type: str | None = None) -> str`
 
@@ -121,8 +120,10 @@ sut(<in-out arguments>);
   (`var.upper()` in `in_out_vars`) is not assigned but passed as an argument `<var> := <v>`; and a
   literal that starts with `[` (an array) is assigned from a suite variable: `sut.<var> := <v>;`.
   `<v>` is `sanitize_iec_identifier(f"{var}_{name}{suffix}")` where `suffix` is `_<state name>`
-  unless the state name is `----`, empty or `none` (then no suffix). These variables are declared in
-  the suite FB (`suite_fb_st`).
+  unless the state name is `none` (then no suffix). For the state names `----` and empty the suffix
+  is `_----` and `_`, which `sanitize_iec_identifier` removes again (non-identifier characters
+  become `_`, runs collapse, a trailing `_` is stripped), so the identifier is the same as without
+  a suffix. These variables are declared in the suite FB (`suite_fb_st`).
 - Every in-out variable that this state does **not** set is still passed, as `<NAME> := <v>` (the
   name as it is in `in_out_vars`, upper case; `<v>` built from that name too), in
   the sorted order of the upper-case names, after those set in this state.
@@ -268,6 +269,20 @@ E16. **State order with names without digits.** Such a name sorts as 0 (not as "
    states `{"init", "state0"}` (in this input order) are written `init` (cycle 0), then `state0`
    (cycle 1), the input order of the tie; states `{"state1", "init"}` are written `init`, then
    `state1`.
+
+## Checkpoint 3 clean-up
+
+Three simplifications of the copy (approved by the author on 2026-12-10, phase 3 report P2, P5,
+P6). **No behaviour changes, so there are no new clauses**; the tests of the earlier clauses
+(`infer_type`, `format_iec_literal`, the generated method and suite texts, every recorded fixture)
+must pass unchanged.
+
+- `infer_type`: the check for "digits with an optional leading `-`" returned `INT`, as the last
+  line does; it is removed. The table above has one row for both.
+- `format_iec_literal`, rule 4: the `elif` is reached only for a value wrapped in `'...'` or
+  `"..."`; it tests `startswith('"')` only (a `'...'` value neither starts nor ends with `"`).
+- `generate_test_method_st` and `suite_fb_st`: the suffix is left out only for the state `none`;
+  `----` and `""` give the same identifiers (see the bullet on `<v>`).
 
 ## Error cases
 
