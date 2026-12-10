@@ -3,7 +3,8 @@
 Runs `c4-cli bootapp compile` on a CODESYS 4 application folder and keeps its whole output.
 
 Source: the old tool, `adapters/codesys4_cli.py` at the pinned commit. Changes: imports; mutant
-ids are mt4plc's (`m_` + 8 hex digits) in object names `..._Mut_<id>`.
+ids are mt4plc's (`m_` + 8 hex digits) in object names `..._Mut_<id>`; the copied
+`classify_mutant_build_errors` is deleted (checkpoint 3, below).
 
 ## Interface
 
@@ -11,7 +12,6 @@ ids are mt4plc's (`m_` + 8 hex digits) in object names `..._Mut_<id>`.
   log_path, extra_args=()) -> Codesys4ValidationResult`.
 - `Codesys4ValidationResult` (frozen): `success`, `exit_code`, `stdout`, `stderr`,
   `diagnostics: tuple[str, ...]`, `log_path`.
-- `classify_mutant_build_errors(output) -> (set[str], tuple[str, ...])`.
 - `Codesys4CliError(RuntimeError)`.
 
 ## `compile`
@@ -48,23 +48,6 @@ c4-cli needs the project's libraries restored first (`c4-cli library restore
 <project>\Application.iecapp` writes `.library-cache`); without device descriptions it fails
 with `Pre-build checks failed. Aborting compilation.`, exit 1.
 
-## `classify_mutant_build_errors`
-
-Copied as is; **the runner does not use it** (it uses `outcomes.gate_errors`, see that module):
-it starts a block only at a line containing `error`, `fatal`, `expected`, `not defined`,
-`unknown`, `invalid` or `failed`, so c4-cli type errors (`Cannot convert type 'UDINT' to type
-'TIME'`) start no block. Its contract, for completeness: lines mentioning "error will be reported
-in future versions" are skipped (they neither start, end nor extend a block); a line that starts
-(after spaces, case-insensitive) with `compile complete`, `build complete` or `compilation failed`
-ends the current block and starts **none** (the lines after it extend nothing until the next
-keyword line); a line with one of the keywords above as a **whole word** (case-insensitive) starts
-a new block; other lines extend the current block. For each block, the ids of all `Mut_m_<8 hex>`
-occurrences (case-insensitive) in the block with all whitespace removed (lower-cased, without the
-`Mut_` prefix) are mapped; an id directly followed by another hex digit `[0-9a-fA-F]` is not an id
-(`Mut_m_0000000ab` gives none), any other following character is fine (`Mut_m_0000000a.fb.st`,
-`Mut_m_0000000ag`); `_HMut_` matches too. A block with no id adds its first line (stripped) to
-the unmapped tuple.
-
 ## Fixtures
 
 - `tests/fixtures/codesys_outputs/c4cli_r6_harness_ok.log` (stdout+stderr of a successful compile
@@ -88,3 +71,13 @@ Written by the triager from the phase 4 mutation run; each was checked against t
   are non-empty; nothing is added otherwise. So with stdout `x.st: error E1` (no final newline)
   and an empty stderr, `diagnostics == ("x.st: error E1",)`; with an empty stdout and stderr
   `y.st: warning W1`, `diagnostics == ("y.st: warning W1",)`.
+
+## Checkpoint 3 clean-up
+
+The author decided on 2026-12-10 to delete the copied `classify_mutant_build_errors` (and its two
+patterns): the runner never used it (it maps build errors with `outcomes.diagnostics` and
+`outcomes.gate_errors`, which also find c4-cli type errors, where the copied classifier started no
+block). The module has no such function any more, and this contract has no clauses for it; its
+tests and its section of this contract are removed. `compile`, `Codesys4ValidationResult` and
+`Codesys4CliError` are unchanged. The text encoding names are now the constants of
+`mt4plc.textfile` (same values).

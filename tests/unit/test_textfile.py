@@ -7,13 +7,17 @@ from pathlib import Path
 import pytest
 
 from mt4plc import textfile
-from mt4plc.textfile import ENCODING, extended_path, long_path
+from mt4plc.textfile import ENCODING, ENCODING_SIG, extended_path, long_path
 
 PREFIX = "\\\\?\\"
 
 
 def test_the_encoding_is_utf8() -> None:
     assert ENCODING == "utf-8"
+
+
+def test_the_encoding_for_files_with_a_byte_order_mark_is_utf8_sig() -> None:
+    assert ENCODING_SIG == "utf-8-sig"
 
 
 @pytest.mark.parametrize(

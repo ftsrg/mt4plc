@@ -4,7 +4,9 @@ Copied (plan §9.0, copy-first) from the old tool, ``adapters/codesys4_cli.py`` 
 in ``docs/reference-pins.md``. Changes: imports; mutant ids are mt4plc's deterministic ids
 (``m_`` plus 8 hex digits, plan §3.5), found in object names ``<POU>_Mut_<id>``. Fix (phase 4
 clean-room finding): the log is written with LF line endings (it was CRLF under Windows text
-defaults; mt4plc writes no CR, phase 1).
+defaults; mt4plc writes no CR, phase 1). Checkpoint 3: the copied ``classify_mutant_build_errors``
+(and its two patterns) is deleted, the runner maps build errors with ``outcomes.diagnostics``; the
+encoding names come from ``mt4plc.textfile``.
 """
 
 from __future__ import annotations
@@ -16,15 +18,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from mt4plc.platforms.codesys.layout import to_extended_path, to_normal_path
+from mt4plc.textfile import ENCODING
 
 _DIAGNOSTIC = re.compile(
     r"(?im)^(?P<message>[^\r\n]*\b(?P<severity>error|fatal|warning)\b[^\r\n]*)$"
-)
-_MUTANT_ID = re.compile(
-    r"(?i)Mut_m_[0-9a-f]{8}(?![0-9a-f])"
-)
-_ERROR_MESSAGE = re.compile(
-    r"(?i)\b(error|fatal|expected|not defined|unknown|invalid|failed)\b"
 )
 
 
@@ -42,49 +39,6 @@ class Codesys4ValidationResult:
     stderr: str
     diagnostics: tuple[str, ...]
     log_path: Path
-
-
-def classify_mutant_build_errors(
-    output: str,
-) -> tuple[set[str], tuple[str, ...]]:
-    """Map compiler error blocks to mutant ids where the path is explicit.
-
-    CODESYS wraps long Windows paths over multiple lines, so each error block
-    is collected until the next severity diagnostic before extracting IDs.
-    """
-    mapped: set[str] = set()
-    unmapped: list[str] = []
-    block: list[str] = []
-
-    def finish() -> None:
-        if not block:
-            return
-        text = "\n".join(block)
-        ids = {
-            match.group(0)[4:].lower()
-            for match in _MUTANT_ID.finditer(
-                re.sub(r"\s+", "", text)
-            )
-        }
-        if ids:
-            mapped.update(ids)
-        else:
-            unmapped.append(block[0].strip())
-
-    for line in output.splitlines():
-        if "error will be reported in future versions" in line.lower():
-            continue
-        if re.match(r"(?i)^\s*(compile complete|build complete|compilation failed)", line):
-            finish()
-            block = []
-            continue
-        if _ERROR_MESSAGE.search(line):
-            finish()
-            block = [line]
-        elif block:
-            block.append(line)
-    finish()
-    return mapped, tuple(unmapped)
 
 
 class Codesys4Cli:
@@ -132,7 +86,7 @@ class Codesys4Cli:
                 command,
                 capture_output=True,
                 text=True,
-                encoding="utf-8",
+                encoding=ENCODING,
                 errors="replace",
                 timeout=self.timeout_seconds,
                 check=False,
@@ -153,8 +107,12 @@ class Codesys4Cli:
             and "error will be reported in future versions" not in match.group("message").lower()
             for match in _DIAGNOSTIC.finditer(combined)
         )
-        if re.search(r"Build complete -- 0 errors\b", combined, re.IGNORECASE):
-            has_error = False
+        if re.search(
+            r"Build complete -- 0 errors\b",  # pragma: no mutate - IGNORECASE: any case
+            combined,
+            re.IGNORECASE,
+        ):
+            has_error = False  # pragma: no mutate - only tested for truth, None is as false
         success = completed.returncode == 0 and not has_error
         log_file.write_text(
             "\n".join(
@@ -169,7 +127,7 @@ class Codesys4Cli:
                     stderr,
                 )
             ),
-            encoding="utf-8", newline="\n",
+            encoding=ENCODING, newline="\n",
         )
         return Codesys4ValidationResult(
             success=success,
