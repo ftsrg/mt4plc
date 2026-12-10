@@ -31,7 +31,11 @@ class ConfigError(Mt4plcError):
 
 
 class PlatformNotSupported(Mt4plcError):
-    """The platform is recognised but not supported in this release (``matiec`` in release 1)."""
+    """The platform is recognised but not supported in this release (``matiec`` in release 1).
+
+    Also: the project holds objects of a kind the platform does not support (phase 4b; a CODESYS
+    project with an object of unknown kind).
+    """
 
     exit_code = EXIT_PLATFORM_NOT_SUPPORTED
 

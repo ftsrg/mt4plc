@@ -130,6 +130,21 @@ def test_codesys_check_without_the_tools_configured_exit_2(
     assert "mt4plc: error: c4-cli (CODESYS 4 compiler): set MT4PLC_C4CLI" in result.err
 
 
+def test_a_codesys_project_with_an_object_of_unknown_kind_exits_5(cli: Cli, tmp_path: Path) -> None:
+    # Phase 4b (author decision 2026-12-10): CODESYS 4 has no ACTIONs; such a project is refused.
+    r6 = Path(__file__).parents[2] / "fixtures" / "reference" / "R6_handmade"
+    root = Path(shutil.copytree(r6, tmp_path / "R6", ignore=shutil.ignore_patterns(".mt4plc")))
+    action = root / "R6_handmade.fbsdev" / "Application.iecapp^" / "FB_Valve.fb.st^" / "Step.act.st"
+    action.write_text("ACTION Step\n", encoding="utf-8")
+    result = cli("init", "--config", str(root / "mt4plc.toml"))
+    assert result.code == 5
+    assert "FAILED validate" in result.err  # the project is read when init validates
+    assert "does not support: Application.iecapp^/FB_Valve.fb.st^/Step.act.st (supported:" in (
+        result.err
+    )
+    assert result.out == ""
+
+
 def test_a_codesys_project_folder_that_is_missing_exit_2(cli: Cli, tmp_path: Path) -> None:
     config = tmp_path / "mt4plc.toml"
     config.write_text(
