@@ -106,7 +106,7 @@ Phase 3:
       parses with `sut_name=<target FB>`, so emitted plans read `FB_Conveyor.x0`. Checked after the
       merge by `test_an_emitted_plan_reads_back_imports_and_renders` (read_csv gives the same id;
       `plan import` and `plan render` accept it).
-- [ ] **Mutation gate scope: top-level modules** (triager, phase 3). `nox -s mutate` runs mutmut on
+- [x] **Mutation gate scope: top-level modules** (triager, phase 3). **Done 2026-12-10 (checkpoint 3 clean-up, option (a)): `core` entry in the mutation and coverage gates.** `nox -s mutate` runs mutmut on
       `mt4plc.<package>.*` for the §6.3 packages only, so the modules directly in `src/mt4plc/`
       (`textfile.py`, which now holds the long-path code of the rendered store; `errors.py`) are never
       mutated (`sysinfo.py` is excluded on purpose). Phase 3's triager ran `mutmut run
@@ -169,7 +169,7 @@ Phase 4 (branch `phase-4-runner`, see `docs/phase-reports/phase-4.md`):
       Proposal (not decided): extend the allow-list by `*.itf`, `*.meth`, `*.prop` (in an
       interface's `^` folder), `*.struct`, `*.enum` and `*.union`; add the GVL suffix once the author
       saves one GVL in the IDE (same as option (a) above).
-- [ ] **Copied c4-cli classifier misses type errors** (found on R4's recorded gate log): the copied
+- [x] **Copied c4-cli classifier misses type errors** **(deleted 2026-12-10, checkpoint 3 clean-up; contract `codesys-c4cli.md`)** (found on R4's recorded gate log): the copied
       `classify_mutant_build_errors` starts a block only at a line with `error`, `expected`, `not
       defined`, ...; `Cannot convert type 'UDINT' to type 'TIME'` has none, so the old tool mapped
       nothing and gave up (why R4's sibling pairs are in the campaign's `error_logs`). The runner uses
@@ -261,6 +261,12 @@ Phase 4 code review (open; see "Review fixes" in `docs/phase-reports/phase-4.md`
       tools and are exercised by `pytest -m codesys` and the real lock test.
 
 Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-reports/phase-4.md`):
+- [ ] **The `MUT_RUNNER` state-12 fix is not compiled yet** (checkpoint 3 clean-up, 2026-12-10):
+      state 12 now uses `RIGHT(<name>, <n>) = '<instance>'` instead of `FIND(...) > 0` (clause H-U1).
+      The unit tests pin the text only. Whether CODESYS compiles it and the suite names end with the
+      instance name as assumed is for the phase 4b R6 `check`/`run` to show. If a suite name does
+      not end with its instance name, the fallback is `FIND(...) > 0` with a following-character
+      test. Recommendation: confirm on R6 before the next release.
 - [ ] **Build leftovers in a fixture break the R6 tests.** After the phase 4 merge, `nox -s tests`
       on main failed (18 failed, 6 errors in `test_harness.py`, `test_harness_triage.py`,
       `test_runner.py`): `tests/fixtures/reference/R6_handmade/R6_handmade.fbsdev` held git-ignored
@@ -291,7 +297,7 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
       deadline on a loaded machine (seen in the commit hook and in `nox -s tests`). Options: (a)
       `deadline=None` for that test; (b) a larger deadline; (c) keep. Recommendation: (a), by
       phase 5's owner (not changed here).
-- [ ] **Open points in the triage clauses** (from the clean-room testers; the contracts are not
+- [x] **Open points in the triage clauses** **(done 2026-12-10: contracts H-U2..H-U5, L-U1, L-U2 and the L-T2 example; the mixed paths of L-T3 are fixed as L-U1, a change beyond §9.0)** (from the clean-room testers; the contracts are not
       changed yet, the tests leave these unpinned or take the behaviour as found). Options per
       point: (a) state the behaviour as found in the contract; (b) change the code (a change beyond
       §9.0). Recommendation: (a) for all, except the first, where (b) is worth a look.

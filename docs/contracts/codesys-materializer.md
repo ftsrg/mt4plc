@@ -82,3 +82,9 @@ Written by the triager from the phase 4 mutation run; each was checked against t
   but that are iterable are hashed as lists: a hand-built layout whose task group holds
   `{"calls": frozenset({"PLC_PRG"})}` hashes like the same layout with `{"calls": ["PLC_PRG"]}`
   (no error).
+
+## Checkpoint 3 clean-up
+
+Decided by the author on 2026-12-10 (TODO.md). **No behaviour change and no new clauses.** The text encoding names
+are the constants of `mt4plc.textfile` (same values). Clause M-U1: nothing in the interface, the
+inputs, the outputs or the error cases above changes; the existing tests pass unchanged.

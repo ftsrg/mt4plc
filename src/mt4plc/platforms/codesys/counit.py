@@ -79,10 +79,8 @@ def infer_type(val_str: str) -> str:
 
 def format_iec_literal(val_str: str, target_type: str | None = None) -> str:
     val_str = val_str.strip()
-    target_upper = (
-        target_type
-        or ""  # pragma: no mutate - only compared with type names: any default is the same
-    ).upper()
+    no_type = ""  # pragma: no mutate - only compared with type names: any other text is the same
+    target_upper = (target_type or no_type).upper()
     is_string_type = target_upper in ["STRING", "WSTRING"]
 
     # Strip extraneous wrapping quotes if not a string

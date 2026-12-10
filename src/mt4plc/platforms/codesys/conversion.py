@@ -85,7 +85,7 @@ def convert_source_file(
             header.start() : terminator.end() if terminator else len(contents)
         ].strip()
         base_type_match = re.search(
-            r"(?is)^\s*TYPE\s+[A-Za-z_][A-Za-z0-9_]*\s*:\s*(.*?)\s*;\s*END_TYPE",
+            r"(?is)^\s*TYPE\s+[A-Za-z_][A-Za-z0-9_]*\s*:\s*(.*?)\s*;\s*END_TYPE",  # pragma: no mutate - (?i): any case
             declaration,
         )
         if base_type_match is None:
@@ -101,7 +101,7 @@ def convert_source_file(
     return_type = None
     if kind == "FUNCTION":
         return_type_match = re.search(
-            r"(?im)^\s*FUNCTION\s+[A-Za-z_][A-Za-z0-9_]*\s*:\s*([^\r\n]+)",
+            r"(?im)^\s*FUNCTION\s+[A-Za-z_][A-Za-z0-9_]*\s*:\s*([^\r\n]+)",  # pragma: no mutate - (?i): any case
             header.group(0),
         )
         if return_type_match is None:
@@ -184,13 +184,13 @@ def _find_terminator(contents: str, kind: str, start: int) -> re.Match[str] | No
 def _declaration_end(body_source: str) -> int:
     var_blocks = list(
         re.finditer(
-            r"(?ims)^\s*(?:VAR(?:_[A-Z]+)*|VAR_CONFIG)\b.*?^\s*END_VAR\b",
+            r"(?ims)^\s*(?:VAR(?:_[A-Z]+)*|VAR_CONFIG)\b.*?^\s*END_VAR\b",  # pragma: no mutate - (?i): any case
             body_source,
         )
     )
     if var_blocks:
         return var_blocks[-1].end()
-    return 0
+    return 0  # pragma: no mutate - the body starts with the header's line break, which strip() drops
 
 
 def _convert_accessor(match: re.Match[str]) -> Codesys4AccessorSource:
@@ -206,4 +206,8 @@ def _convert_accessor(match: re.Match[str]) -> Codesys4AccessorSource:
 
 
 def _strip_property_terminator(body: str) -> str:
-    return re.sub(r"(?im)^\s*END_PROPERTY\s*$", "", body).strip()
+    return re.sub(
+        r"(?im)^\s*END_PROPERTY\s*$",  # pragma: no mutate - (?i): any case
+        "",
+        body,
+    ).strip()

@@ -5,7 +5,12 @@ pinned in ``docs/reference-pins.md``. It is the input of the copied conversion, 
 harness (device, libraries, tasks and source files of a project). Changes: typing only (mypy
 strict); fix (phase 4 clean-room finding): a ``TaskConfiguration.json`` that is not an object
 (``[]``, ``null``) is a ``Codesys4ProjectError``, not an ``AttributeError``. The mutation
-positions come from ``project.py`` (the ``Project`` protocol), not from here.
+positions come from ``project.py`` (the ``Project`` protocol), not from here. After checkpoint 3
+(author's decision 2026-12-10, nothing else changes): the "same parent" error names both files by
+their path relative to the project root (it printed the first as an absolute path with the Windows extended-length prefix);
+``_infer_parent_object_name`` has no dead ``continue`` branch (no change of behaviour); the
+encoding names come from ``mt4plc.textfile``; equivalent mutants carry ``# pragma: no mutate``
+(rows in ``docs/mutation-exclusions.md``).
 """
 
 from __future__ import annotations
@@ -17,6 +22,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from mt4plc.textfile import ENCODING, ENCODING_SIG
 
 _POU_DECLARATION = re.compile(
     r"(?im)^\s*(PROGRAM|FUNCTION_BLOCK|FUNCTION|INTERFACE|METHOD|PROPERTY)\s+"
@@ -129,7 +136,9 @@ def discover_codesys4_project(path: str | Path) -> Codesys4ProjectLayout:
     project_root = _resolve_project_root(Path(path))
     application_roots = sorted(
         candidate
-        for candidate in project_root.rglob("*")
+        for candidate in project_root.rglob(
+            "*"  # pragma: no mutate - rglob(None) adds the .fbsdev root, never an .iecapp^ folder
+        )
         if candidate.is_dir() and candidate.name.endswith(_APPLICATION_SUFFIX)
     )
     if len(application_roots) != 1:
@@ -202,10 +211,10 @@ def _describe_source_file(
     relative_path = to_normal_path(source_path).relative_to(to_normal_path(project_root))
     object_name, object_kind = _infer_object_metadata(source_path)
     parent_object_name = _infer_parent_object_name(source_path)
-    contents = to_extended_path(source_path).read_text(encoding="utf-8-sig")
+    contents = to_extended_path(source_path).read_text(encoding=ENCODING_SIG)
     if source_path.name.endswith(".alias"):
         alias_match = re.search(
-            r"(?im)^\s*TYPE\s+([A-Za-z_][A-Za-z0-9_]*)\s*:",
+            r"(?im)^\s*TYPE\s+([A-Za-z_][A-Za-z0-9_]*)\s*:",  # pragma: no mutate - (?i): any case
             contents,
         )
         declarations: tuple[tuple[str, str], ...] = (
@@ -237,7 +246,9 @@ def _infer_object_metadata(source_path: Path) -> tuple[str, str]:
     filename = source_path.name
     for suffix in _OBJECT_SUFFIXES:
         if filename.endswith(suffix):
-            return filename[: -len(suffix)], suffix.removesuffix(".st").lstrip(".")
+            return filename[: -len(suffix)], suffix.removesuffix(".st").lstrip(
+                "."  # pragma: no mutate - no object suffix has an upper-case X after its dot
+            )
     return source_path.stem, "unknown"
 
 
@@ -248,8 +259,6 @@ def _infer_parent_object_name(source_path: Path) -> str | None:
         if parent.name.endswith("^"):
             name, _ = _infer_object_metadata(Path(parent.name[:-1]))
             return name
-        if parent.name == source_path.parent.name:
-            continue
     return None
 
 
@@ -259,7 +268,7 @@ def _infer_folder_path(application_root: Path, source_path: Path) -> tuple[str, 
 
 
 def _validate_unique_object_files(source_files: tuple[Codesys4SourceFile, ...]) -> None:
-    seen: dict[tuple[str | None, str], Path] = {}
+    seen: dict[tuple[str | None, str], Path] = {}  # key -> relative path of the first file
     for source_file in source_files:
         key = (source_file.parent_object_name, source_file.object_name)
         previous = seen.get(key)
@@ -269,7 +278,7 @@ def _validate_unique_object_files(source_files: tuple[Codesys4SourceFile, ...]) 
                 f"source files in the same parent: "
                 f"{previous} and {source_file.relative_path}"
             )
-        seen[key] = source_file.path
+        seen[key] = source_file.relative_path
 
 
 def _optional_file(path: Path) -> Path | None:
@@ -287,7 +296,7 @@ def _device_metadata(project_root: Path) -> dict[str, Any]:
             "device_version": None,
         }
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding=ENCODING))
         identification = data["identification"]
         return {
             "device_tree_path": path,
@@ -306,7 +315,7 @@ def _library_ids(path: Path) -> tuple[str, ...]:
     if not path.is_file():
         return ()
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding=ENCODING))
         references = data.get("references", {})
         library_ids = []
         for reference in references.values():
@@ -326,7 +335,7 @@ def _library_placeholders(path: Path) -> tuple[tuple[str, str], ...]:
     if not path.is_file():
         return ()
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding=ENCODING))
         references = data.get("references", {})
         placeholders = []
         for reference in references.values():
@@ -353,7 +362,7 @@ def _task_groups(path: Path) -> tuple[dict[str, object], ...]:
     if not path.is_file():
         return ()
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding=ENCODING))
         groups = data.get("taskGroups", [])
         if not isinstance(groups, list):
             raise ValueError("taskGroups must be an array")
@@ -405,7 +414,12 @@ def _task_groups(path: Path) -> tuple[dict[str, object], ...]:
                     "interval_ms": interval // 1000,
                     "priority": priority,
                     "calls": tuple(calls),
-                    "watchdog_enable": bool(task.get("watchdogEnable", False)),
+                    "watchdog_enable": bool(
+                        task.get(
+                            "watchdogEnable",
+                            False,  # pragma: no mutate - bool(None) is False
+                        )
+                    ),
                     "watchdog_time": watchdog_time,
                     "watchdog_sensitivity": watchdog_sensitivity,
                 }
