@@ -7,10 +7,11 @@ campaign job folders under tests/fixtures/reference/R1..R3 give three real ``tes
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from mt4plc.plcverif.harness import VerifExporter
@@ -332,6 +333,11 @@ _type = st.sampled_from(["BOOL", "INT", "REAL", "DWORD", "STRING[10]", "ARRAY[0.
 _decls = st.lists(st.tuples(_ident, _type), max_size=4, unique_by=lambda t: t[0])
 
 
+# Deadline (phase 5b, a test-setting change): each example creates a temporary folder and writes
+# three files. Typical runtimes are 1-33 ms, but the first example has been seen above the default
+# 200 ms on a loaded machine (commit hook, nox -s tests). 2 s is about 60 times the typical worst
+# case and still fails an example that hangs, for instance on regex backtracking.
+@settings(deadline=timedelta(seconds=2))
 @given(ins=_decls, outs=_decls)
 def test_harness_structure_invariant(
     ins: list[tuple[str, str]], outs: list[tuple[str, str]]
