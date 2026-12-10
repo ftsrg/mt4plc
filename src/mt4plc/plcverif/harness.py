@@ -3,7 +3,9 @@
 Copied (plan §9.0) from the old tool, ``src/plcmutation/adapters/verif_exporter.py`` at the pin in
 ``docs/reference-pins.md``. Changes: ``export_scl_batch`` and ``export_comparison`` are gone (they
 worked on the old XML ``FunctionBlock`` model, a dead branch per §9.0); files are written as UTF-8
-with LF line endings (mt4plc writes no CR). The contract is ``docs/contracts/plcverif.harness.md``.
+with LF line endings (mt4plc writes no CR). Phase 5b (author, 2026-12-10; changes beyond §9.0):
+rule 3 of the normalization refuses a whitespace-only type or value, and no longer cuts a value at
+a ``;`` inside a string literal. The contract is ``docs/contracts/plcverif.harness.md``.
 """
 
 from __future__ import annotations
@@ -96,8 +98,13 @@ class VerifExporter:
             source,
             flags=re.IGNORECASE,
         )
+        # Rule 3 (phase 5b, a change beyond §9.0; contract HAR-B1, HAR-B2): the type and the value
+        # each start with a character that is not whitespace; the type holds no quote; the value
+        # ends at the first ";" outside a string literal ('...' or "...", $ escapes, one line).
+        string = r"'(?:\$[^\r\n]|[^'$\r\n])*'|\"(?:\$[^\r\n]|[^\"$\r\n])*\""
         return re.sub(
-            r"(?m)^(\s*[A-Za-z_]\w*\s*:\s*[^;\r\n]+?)\s*:=\s*[^;\r\n]+(;.*)$",
+            r"(?m)^(\s*[A-Za-z_]\w*\s*:\s*[^\s;'\"][^;'\"\r\n]*?)\s*:=\s*"
+            rf"(?:[^\s;'\"]|{string})(?:[^;'\"\r\n]|{string})*(;.*)$",
             r"\1\2",
             source,
         )

@@ -380,6 +380,14 @@ def test_harness_structure_invariant(
 
 # --------------------------------------------------------------------- normalize_plcverif_source
 
+# Phase 5b (builder): rule 3 changed (author, 2026-12-10). The cases below that pin the old
+# behaviour are marked, not rewritten: the clean-room tester owns this file.
+_REPLACED_IN_PHASE_5B = pytest.mark.xfail(
+    strict=True,
+    reason="old rule 3 behaviour, replaced in phase 5b (contract HAR-B1, HAR-B2); "
+    "the clean-room tester rewrites this test",
+)
+
 
 def norm(text: str) -> str:
     return VerifExporter.normalize_plcverif_source(text)
@@ -487,7 +495,11 @@ def test_shapes_outside_the_rewrite_rules_are_left_alone(source: str) -> None:
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        ("s : STRING := 'a;b';", "s : STRING;b';"),  # cut at the first ";"
+        pytest.param(
+            "s : STRING := 'a;b';",
+            "s : STRING;b';",
+            marks=_REPLACED_IN_PHASE_5B,
+        ),  # cut at the first ";"
         ("  a : INT   := 5;", "  a : INT;"),  # whitespace before := is dropped
         ("a : INT := 5;;", "a : INT;;"),
         ("x : INT := 1; (* c *)", "x : INT; (* c *)"),
@@ -581,10 +593,12 @@ def test_har_t2_the_interface_type_ends_at_the_first_assignment(tmp_path: Path) 
 # behaviour of the old tool, not what would be correct ST.
 
 
+@_REPLACED_IN_PHASE_5B
 def test_quirk_rule3_a_value_containing_a_semicolon_is_cut_at_the_first_one() -> None:
     assert norm("s : STRING := 'a;b';") == "s : STRING;b';"
 
 
+@_REPLACED_IN_PHASE_5B
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
