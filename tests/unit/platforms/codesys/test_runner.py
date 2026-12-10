@@ -1355,3 +1355,17 @@ def test_run_bounds_the_plc_run_by_its_timeout_rounded_up(
     run = _single(r6, project, tmp_path, runner, timeout_s)
     runner.execute(runner.prepare(run))
     assert backend.run_seconds == [seconds]
+
+
+def test_a_run_without_a_messages_log_has_no_fault(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    class NoLog(FakeBackend):
+        def execute(self, project35: Path, result: Path, messages: Path, run_s: int) -> None:
+            result.write_text(self.report, encoding="utf-8")
+
+    runner = _runner(NoLog(_valve_report()), tmp_path)
+    run = _single(r6, project, tmp_path, runner)
+    result = runner.execute(runner.prepare(run))
+    assert result.baseline == {"TS_Valve": True}
+    assert not (run.workdir / MESSAGES).exists()
