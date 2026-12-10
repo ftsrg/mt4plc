@@ -1306,15 +1306,12 @@ class TestLT3ExactErrorTexts:
 
     @staticmethod
     def assert_same_parent(text: str, previous_rel: Path, relative: Path) -> None:
-        # The contract names the first path "<previous path>" and the second
-        # "<relative_path>": only the second is pinned as relative; the first
-        # must at least end with the first file's relative path.
-        head = "Object 'X' is represented by multiple source files in the same parent: "
-        tail = f" and {relative}"
-        assert text.startswith(head)
-        assert text.endswith(tail)
-        previous = text[len(head) : -len(tail)]
-        assert previous.endswith(str(previous_rel))
+        # L-U1: both paths are the files' relative paths (str(Path), relative to the
+        # project root), so the whole text is pinned.
+        assert text == (
+            "Object 'X' is represented by multiple source files in the same parent: "
+            f"{previous_rel} and {relative}"
+        )
 
     def test_project_directory_not_found(self, tmp_path: Path) -> None:
         missing = tmp_path / "nope"
@@ -1561,3 +1558,96 @@ class TestLT4ValidationCases:
         with pytest.raises(Codesys4ProjectError) as exc:
             discover_codesys4_project(proj)
         assert str(exc.value).endswith(": task must have a string name and object value")
+
+
+# ---------------------------------------------------------------------------- checkpoint 3 clean-up
+
+
+class TestLU1SameParentNamesBothFilesRelatively:
+    HEAD = "Object 'X' is represented by multiple source files in the same parent: "
+
+    @staticmethod
+    def message(path: Path) -> str:
+        with pytest.raises(Codesys4ProjectError) as exc:
+            discover_codesys4_project(path)
+        return str(exc.value)
+
+    def test_the_example_of_the_contract(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"X.fb.st": "(* a *)\n", "X.fn.st": "(* b *)\n"})
+        first = str(Path(APP) / "X.fb.st")
+        second = str(Path(APP) / "X.fn.st")
+        assert self.message(proj) == f"{self.HEAD}{first} and {second}"
+
+    def test_no_absolute_path_and_no_extended_prefix(self, tmp_path: Path) -> None:
+        proj = make_project(tmp_path, {"X.fb.st": "(* a *)\n", "X.fn.st": "(* b *)\n"})
+        text = self.message(proj)
+        assert str(tmp_path) not in text
+        assert str(proj) not in text
+        assert str(proj.resolve()) not in text
+        assert "\\\\?\\" not in text
+        pair = text.removeprefix(self.HEAD).split(" and ")
+        assert len(pair) == 2
+        assert not any(Path(p).is_absolute() for p in pair)
+        assert all(p.startswith(APP) for p in pair)
+
+    def test_nested_files_are_relative_to_the_project_root(self, tmp_path: Path) -> None:
+        proj = make_project(
+            tmp_path, {"Sub/X.prg.st": "PROGRAM X\n", "Sub/X.fb.st": "FUNCTION_BLOCK X\n"}
+        )
+        sub = Path(APP) / "Sub"
+        # layout order is "sorted by path": X.fb.st comes before X.prg.st
+        assert self.message(proj) == f"{self.HEAD}{sub / 'X.fb.st'} and {sub / 'X.prg.st'}"
+
+    def test_with_three_files_the_first_two_in_the_layouts_order_are_named(
+        self, tmp_path: Path
+    ) -> None:
+        proj = make_project(
+            tmp_path,
+            {"X.prg.st": "PROGRAM X\n", "X.fn.st": "(* b *)\n", "X.fb.st": "(* a *)\n"},
+        )
+        # sorted by path: X.fb.st, X.fn.st, X.prg.st
+        assert self.message(proj) == (
+            f"{self.HEAD}{Path(APP) / 'X.fb.st'} and {Path(APP) / 'X.fn.st'}"
+        )
+
+    def test_the_names_in_the_message_come_from_the_same_relative_paths_as_the_files(
+        self, tmp_path: Path
+    ) -> None:
+        # the relative_path of a source file of a valid project is of the same form
+        proj = make_project(tmp_path, {"X.fb.st": "(* a *)\n"})
+        (source,) = discover_codesys4_project(proj).source_files
+        assert source.relative_path == Path(APP) / "X.fb.st"
+
+
+class TestLU2NonIntIntervalOrPriorityIsInvalidTaskFields:
+    @staticmethod
+    def message(tmp_path: Path, task: dict[str, Any]) -> str:
+        proj = make_project(tmp_path)
+        write_tasks(proj, one_group(task, task_name="Tsk"))
+        with pytest.raises(Codesys4ProjectError) as exc:
+            discover_codesys4_project(proj)
+        return str(exc.value)
+
+    @pytest.mark.parametrize("value", ["10000", 10000.0, 1.5, None])
+    def test_an_interval_that_is_not_an_int(self, tmp_path: Path, value: Any) -> None:
+        text = self.message(tmp_path, {**GOOD_TASK, "interval": value})
+        assert text.endswith(": invalid task fields: Tsk")
+
+    @pytest.mark.parametrize("value", ["5", 5.0, 2.5, None])
+    def test_a_priority_that_is_not_an_int(self, tmp_path: Path, value: Any) -> None:
+        text = self.message(tmp_path, {**GOOD_TASK, "priority": value})
+        assert text.endswith(": invalid task fields: Tsk")
+
+    @pytest.mark.parametrize("bad", [{"interval": 0}, {"interval": -1000}, {"priority": 0}])
+    def test_an_int_that_is_not_positive_is_the_other_reason(
+        self, tmp_path: Path, bad: dict[str, Any]
+    ) -> None:
+        text = self.message(tmp_path, {**GOOD_TASK, **bad})
+        assert text.endswith(": invalid task interval or priority: Tsk")
+
+    def test_a_non_int_with_a_non_positive_other_field_is_still_invalid_fields(
+        self, tmp_path: Path
+    ) -> None:
+        # the type check comes first: a string interval with priority 0 is a type error
+        text = self.message(tmp_path, {**GOOD_TASK, "interval": "x", "priority": 0})
+        assert text.endswith(": invalid task fields: Tsk")
