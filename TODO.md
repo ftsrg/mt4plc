@@ -413,6 +413,54 @@ Later:
       at init); conversion time on large projects (SEQUENCE_8 > 3600 s).
 
 ## Decided
+- 2026-12-10 (checkpoint 3-5, author). Open items above that these answer are checked off by the work
+  package that carries them out (phase 4b, phase 5b, gate clean-up, phase 6).
+  - **Phase 3.** counit P1-P6: exclusions for P1, P3, P4, simplifications for P2, P5, P6. The 8
+    renderer quirks (E3, E4, E5, E6, E8, E9, E11, E15) stay for release 1. As built: `plan merge`
+    origin, the later same-name case renamed, render every time, the rendered store's path length,
+    test method names. Rendered CODESYS files are LF. The plan reader stays strict (`--lenient` only
+    if real LLM plans need it). `run --plan <id>` is decided in phase 6. The mutation gate gets a
+    `core` entry for the top-level modules (`textfile.py`, `errors.py`).
+  - **Phase 4.** Source-hash suffixes `.itf`, `.meth`, `.prop`, `.struct`, `.enum`, `.union` and
+    `.gvl` (the author saved a GVL: `<name>.gvl`, wrapped in `NAMESPACE <name> ... END_NAMESPACE`).
+    GVLs and DUTs are read, not mutated: in the source hash, in `Project.declarations()`, in build
+    copies. **ACTIONs:** CODESYS 4 cannot create one (the author could not; c4-cli accepted no
+    spelling), so there is no ACTION support, and a project holding an object of unknown kind is
+    refused (exit 5) with a message naming it. The sample project
+    (`<USERPROFILE>\c4-ws\SampleProject.fbsdev`, sources only) becomes a fixture, and may be filled
+    with content. The copied c4-cli classifier is deleted. `<helper>_HMut_<id>` confirmed. CoUnit
+    `<error>` counts like `<failure>`. Runtime faults: the user excludes faulting mutants for
+    release 1, bisection later, the message says "exception state" when bit 32 is set. `run
+    --timeout` bounds the PLC run (default 60 s), and warns while it is not passed through. Build
+    work folders: keep the last one. **`check` runs one harness for all targets** (a `Runner.check`
+    protocol change). PLC restart without `MT4PLC_PLC_SYSTRAY`: check that the service went through
+    STOPPED, else `ToolFailure`, with the "needs MT4PLC_PLC_SYSTRAY" message for non-admins. A
+    faulting baseline in `check` is recorded as `baseline_ok = false` with the fault, exit 3. A
+    mutant that passes c4-cli but fails the 3.5 build: stays as now (whole run fails), also once a
+    case is seen. c4-cli warnings: keep the gate as built; no warning example known. Rendered CoUnit
+    tests written with CRLF on Windows: keep. Equivalent mutants in copied modules: exclusion rows,
+    plus the two simplifications (harness line 450, layout `_infer_parent_object_name`). New-code
+    equivalents: pragmas plus rows, `_tool_backend` moves into `backend.py`. Windows-only branches:
+    patch `os.name` where safe, exclusion rows for the rest. Gate scope: mutate `plcservice.py`'s
+    decisions with the commands faked; `ruff format` the copied modules once, in a commit of its
+    own; `ToolBackend` and the OS lock primitives stay `no cover`. Clause open points: write the
+    behaviour as found into the contracts, and look at a fix for the mixed paths (L-T3). **The
+    `MUT_RUNNER` `FIND` quirk is fixed** (exact suite names). Reviewed: the copied modules and the
+    19 changes beyond §9.0, the CODESYS run log and acceptance batch. **CODESYS batch approved** for
+    phase 4b: `check` on R6 with one harness, `run` on R6 with `--timeout`, `check`/`run` on R1 and R3
+    (regression), a baseline-fault `check`, the PLC restart check, a c4-cli build of the
+    sample-objects fixture. One at a time under the lock.
+  - **Phase 5.** P1-P14 as proposed per row; keep the pragma and row 13; `plcverif/cli.py` is not
+    added to `do_not_mutate`. Rule 3 quirks: **fix (a) and (c)** as changes beyond §9.0, keep (b).
+    Keep `Project.declarations()`. Helper mutants: transitive, and the difference to the CoUnit
+    harness is documented. **Shared POUs: a `--target` option with scoped verdicts**, done in phase
+    6 together with staleness (one hash over the job's sources). METHOD and PROPERTY mutants are
+    left out of verify's selection, with a message. **R3: normalise now** (rename reserved names,
+    inline aliases), as part of the PLCverif step. **`verify --mutants` takes only `live`.** Keep the
+    run lock for `verify plcverif`. Emitted plan path confirmed. Hypothesis deadline flake: a larger
+    deadline.
+  - Reviewed and accepted: the phase 2 interfaces, the five R1-R5 snapshots, phase 3's `sorted()`
+    change.
 - 2026-12-07 (checkpoint 2): the mutant counts per operator and their explained differences against the
   campaign are fine; all 10 spot-checked mutants (`mutants list --with-source`, R1-R6) look right. Reviewed
   and accepted: the two reader behaviour changes from the triage, the tests changed by the review fixes,
