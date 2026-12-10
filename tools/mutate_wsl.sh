@@ -7,7 +7,8 @@
 #               works from any worktree, since every worktree's branches live there
 #   <branch>    the branch to test; its committed HEAD is what gets mutated
 #   <min score> the per-package gate, in percent
-#   package     mt4plc packages to mutate (default: every mutated package)
+#   package     mt4plc packages to mutate (default: every mutated package); `core` is the top-level
+#               modules
 #
 # The clone lives in the WSL filesystem (~/mt4plc-mutate/<branch>) because mutmut on /mnt/c is
 # slow. It is synced by a local fetch. mutmut's cache (mutants/) and the venv are kept between
@@ -35,10 +36,8 @@ echo "mutate: $(git log -1 --format='%h %s') in $CLONE"
 
 uv sync -q --frozen --group mutation
 
-PATTERNS=()
-for package in "${PACKAGES[@]}"; do
-    PATTERNS+=("mt4plc.${package}.*")
-done
+# `core` stands for the top-level modules (textfile.py, errors.py): tools/gates.py knows them.
+mapfile -t PATTERNS < <(uv run --no-sync python tools/gates.py patterns "${PACKAGES[@]}")
 
 # mutmut stops timed-out mutants with SIGXCPU. WSL pipes every core dump to its crash collector
 # (core_pattern "|/wsl-capture-crash"), which ignores `ulimit -c 0` and wrote ~750 MB per dump to

@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
 from mt4plc import textfile
 from mt4plc.textfile import ENCODING, extended_path, long_path
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 PREFIX = "\\\\?\\"
 
@@ -44,6 +41,12 @@ def test_a_long_path_is_absolute_and_prefixed_only_on_windows(
     assert str(long_path(tmp_path)) == PREFIX + str(tmp_path.resolve())
     monkeypatch.setattr(textfile, "WINDOWS", False)
     assert str(long_path(tmp_path)) == str(tmp_path.resolve())
+
+
+def test_a_relative_path_becomes_absolute(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(textfile, "WINDOWS", False)
+    monkeypatch.chdir(tmp_path)
+    assert long_path(Path("sub") / "x.txt") == tmp_path.resolve() / "sub" / "x.txt"
 
 
 def test_a_file_below_260_characters_and_beyond_can_be_written(tmp_path: Path) -> None:
