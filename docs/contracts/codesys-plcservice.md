@@ -47,3 +47,48 @@ judged by polling only.
 No recorded output. Tests replace `subprocess.run` and `time` (status sequences such as
 `STOPPED` -> `START_PENDING` -> `RUNNING`; `sc.exe` answering `FAILED 5`). A real restart is a
 `pytest -m codesys` test under `tools/codesys_lock.py`.
+
+## Phase 4b changes
+
+Author decisions of 2026-12-10 (`TODO.md`, Decided): review L3, and the gate scope (the module's
+decisions are mutated, with the commands faked as in the tests above). They replace the parts of
+steps 1 and 4 above that they contradict, including the quirk "a stop that never reached
+`STOPPED` does not make the call fail either".
+
+- **P-4b1 (the service must go through `STOPPED`).** When the status at the start is not
+  `STOPPED`, the stop phase (step 1: `sc.exe stop`, the systray fallback, polling) must see the
+  status `STOPPED` in one of its polls within `timeout`. If it does not,
+  `restart_codesys_control_service` raises `mt4plc.errors.ToolFailure` (exit code 4) right after
+  the stop phase: no start command runs and nothing is returned. This also holds when the status
+  query fails (`UNKNOWN` every time) and when the service stays `START_PENDING` or `RUNNING`.
+  The "Status after stop attempt" progress line is still logged before the raise. When the status
+  at the start is already `STOPPED`, there is no stop phase and nothing changes (steps 2-4 as
+  above, `True`/`False` from the final status).
+- **P-4b2 (the message).** The `ToolFailure` text is exactly
+  `the virtual PLC service '<name>' did not stop (status <S>), so it cannot be restarted`, where
+  `<S>` is the status from one more query after the polling (the value logged as "Status after
+  stop attempt"). When `sc.exe stop` failed (could not be started, exited non-zero, or its output
+  contains `FAILED 5`) **and** no systray binary is usable (`plc_systray_bin` is `None` or the
+  file does not exist), the text continues with
+  `; sc.exe could not stop it, and a user without administrator rights needs MT4PLC_PLC_SYSTRAY
+  (the path of CODESYSControlSysTray.exe) to restart it` (one line, one space where this
+  description breaks it). In every other case (sc succeeded but the service did not stop in
+  time, or the systray was usable and was run) there is no such suffix.
+- **P-4b3 (unchanged parts, stated for the mutation tests).** The systray binary counts as
+  usable exactly when it is set and `exists()`; the same test decides the stop fallback, the
+  start fallback and P-4b2. The result of a restart that passed the stop phase is still decided
+  by the final status only (step 4), and a failed start still returns `False` (the backend turns
+  it into `ToolFailure("the virtual PLC service <name> did not start")`).
+
+Mutation scope (phase 4b): `plcservice.py` is no longer in `[tool.mutmut] do_not_mutate`. The
+tests fake `subprocess.run` and `time` (as above), so they run in WSL; no real `sc.exe` is needed.
+
+Clean-room cases superseded by P-4b1 (marked strict `xfail` in
+`tests/unit/platforms/codesys/conftest.py` until the tester realigns them):
+`TestRestart::test_a_service_in_another_state_gets_a_stop_first[START_PENDING]`,
+`TestFailedRestart::test_a_stop_that_never_completes_gives_false_after_the_timeouts`,
+`TestFailedRestart::test_the_final_status_alone_decides_even_if_the_stop_was_denied`,
+`TestCommandsThatCannotRun::test_quirk_the_result_is_true_when_the_service_is_still_running`,
+`TestFinalStatus::test_a_failing_status_query_gives_false_without_raising`,
+`TestFinalStatus::test_the_commands_still_run_when_the_status_is_unknown`,
+`TestFinalStatus::test_each_polling_phase_has_its_own_timeout`.
