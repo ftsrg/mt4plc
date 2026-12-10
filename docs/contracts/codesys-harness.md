@@ -349,14 +349,32 @@ states behaviour as found (no code change) or records simplifications that chang
   different strings), none of which matches the suite of another. The rest of `MUT_RUNNER` is
   unchanged. That the compiled `RIGHT` condition behaves so on the PLC is checked by the phase 4b
   R6 run, not by a unit test.
-- **H-U2 (`<body>` of a mutant copy's `Call`, H-T3).** When `T` has an implementation, `<body>`
-  is the raw text of `T`'s source after its last `END_VAR` line (the line's own break is dropped,
-  see the example), with every line that consists only of `END_FUNCTION_BLOCK` (any case,
-  surrounding spaces ignored) emptied; blank lines and indentation in it are kept. Example: the
-  source `FUNCTION_BLOCK T\nVAR_INPUT\n  a:INT;\nEND_VAR\n\n  x := 1;\n\n  y := 2;\nEND_FUNCTION_BLOCK\n`
-  gives `<body> == "\n  x := 1;\n\n  y := 2;\n"`, so the file is `"METHOD Call\nVAR_INPUT\nEND_VAR\n\n"
-  + "\n  x := 1;\n\n  y := 2;\n" + "\nEND_METHOD\n"`. A source with no `END_VAR` line has its whole
-  text (without the `END_FUNCTION_BLOCK` lines) as its body.
+- **H-U2 (`<body>` of a mutant copy's `Call`, H-T3; decided 2026-12-10: the contract is made to
+  say what the code does, no code change).** `<body>` is computed on `T`'s source text in two
+  steps, both with one multi-line, case-insensitive pattern `^\s*<WORD>\s*$`:
+  1. The text is cut at its **last** line consisting only of `END_VAR`; the part after the match
+     is kept (the part before it, the header line included, is dropped). A source with **no**
+     `END_VAR` line is not cut: its whole text, **the header line `FUNCTION_BLOCK T` included**,
+     goes on to step 2.
+  2. Every line consisting only of `END_FUNCTION_BLOCK` (any case, spaces around it ignored) is
+     deleted together with the whitespace around it: the match starts at the beginning of the
+     first of the whitespace-only lines directly above the line (or at the line's own start) and
+     ends **before the last line break** of the whitespace that follows the word, so the blank
+     lines above it go, and exactly one line break stays where it was; at the very end of the
+     text all trailing whitespace goes. (The same rule applies to the `END_VAR` match of step 1:
+     the part kept starts at that last kept line break.)
+
+  Examples (`<body>` for the source on the left; `\n` is a line break):
+  - `FUNCTION_BLOCK T\nVAR_INPUT\n  a:INT;\nEND_VAR\n\n  x := 1;\n\n  y := 2;\nEND_FUNCTION_BLOCK\n` gives
+    `"\n  x := 1;\n\n  y := 2;\n"`, so the file is `"METHOD Call\nVAR_INPUT\nEND_VAR\n\n" +
+    "\n  x := 1;\n\n  y := 2;\n" + "\nEND_METHOD\n"`.
+  - the same with `  x := 1;\n  end_Function_Block  \n\n  y := 2;\n` in the middle gives
+    `"\n  x := 1;\n\n  y := 2;\n"` (the line, its trailing spaces and its own break go; the
+    blank line after it stays as the one kept break). It is **not** `"\n  x := 1;\n\n\n  y := 2;\n"`.
+  - `...END_VAR\n  x := 1;\n\n\n  END_FUNCTION_BLOCK\n  y := 1;\n` gives
+    `"\n  x := 1;\n\n  y := 1;\n"` (the two blank lines above the word go too).
+  - `FUNCTION_BLOCK T\n  x := 1;\nEND_FUNCTION_BLOCK\n` (no `END_VAR`) gives
+    `"FUNCTION_BLOCK T\n  x := 1;\n"`: the header line is part of the body.
 - **H-U3 (`schedule_runner`, the path in the `FileNotFoundError`, H-T14).** `<path>` is
   `str(to_extended_path(<project_root>) / "Application.iecapp^" / "TaskConfiguration.json")`:
   absolute, with the `\\?\` prefix on Windows, with the platform's separators.
@@ -375,7 +393,10 @@ states behaviour as found (no code change) or records simplifications that chang
 - **H-U6 (testing the Windows branches).** The branch on `os.name == "nt"` (the `robocopy` copy
   of the library cache, H-T15) can be tested on any OS by replacing the module's `os` with an
   object whose `name` is `"nt"` (for example `monkeypatch.setattr(harness, "os",
-  types.SimpleNamespace(name="nt"))`); this does not touch pathlib. A test that runs the real
+  types.SimpleNamespace(name="nt"))`); this does not touch pathlib. The module uses `os` for
+  nothing else than `os.name` in `_copy_library_cache` (`copy_native_project` uses `shutil`,
+  `pathlib` and the layout's path functions, not `os.path`), so a namespace with only `name` is
+  enough. A test that runs the real
   `robocopy` is Windows only. The mutation run (WSL) excludes the robocopy block, see
   `docs/mutation-exclusions.md`.
 - **H-U7 (simplification, no behaviour change).** In the renaming of METHOD/PROPERTY bodies the

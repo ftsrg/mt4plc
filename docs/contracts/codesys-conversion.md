@@ -115,8 +115,8 @@ Written by the triager from the phase 4 mutation run; each was checked against t
 
 ## Checkpoint 3 clean-up
 
-Decided by the author on 2026-12-10 (TODO.md). **No behaviour change and no new clauses.** The code carries
-`# pragma: no mutate` on equivalent mutants (case-insensitive regex patterns, one unreachable
-`return 0`), each with a row in `docs/mutation-exclusions.md`. Clause V-U1: nothing in the
+Decided by the author on 2026-12-10 (TODO.md). **No behaviour change and no new clauses.** The only change is
+one `# pragma: no mutate` on the `return 0` of `_declaration_end` (row in
+`docs/mutation-exclusions.md`). Clause V-U1: nothing in the
 interface, the inputs, the outputs or the error cases above changes; the existing tests pass
 unchanged.

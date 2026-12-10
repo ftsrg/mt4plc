@@ -231,8 +231,9 @@ time, and the `read1` size (8192) only sets how much is read at once.
 ## Checkpoint 3 clean-up
 
 Decided by the author on 2026-12-10 (TODO.md). **No behaviour change and no new clauses.** The text encoding names are
-the constants of `mt4plc.textfile` (same values); equivalent mutants carry `# pragma: no mutate`
-(the `cast()` calls of the output reader, the size of `read1`, the order of the template marker
-names, the Windows `taskkill` branch), each with a row in `docs/mutation-exclusions.md`. Clause
+the constants of `mt4plc.textfile` (same values); the two `cast()` calls of the output reader take
+the classes `io.TextIOWrapper` and `io.BufferedReader` instead of strings (the same at run time);
+the Windows `taskkill` call is excluded from the mutation run (`# pragma: no mutate start`/`end`,
+row in `docs/mutation-exclusions.md`). Clause
 S-U1: nothing in the interface, the inputs, the outputs or the error cases above changes; the
 existing tests pass unchanged.

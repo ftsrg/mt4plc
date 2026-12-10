@@ -9,8 +9,7 @@ positions come from ``project.py`` (the ``Project`` protocol), not from here. Af
 (author's decision 2026-12-10, nothing else changes): the "same parent" error names both files by
 their path relative to the project root (it printed the first as an absolute path with the Windows extended-length prefix);
 ``_infer_parent_object_name`` has no dead ``continue`` branch (no change of behaviour); the
-encoding names come from ``mt4plc.textfile``; equivalent mutants carry ``# pragma: no mutate``
-(rows in ``docs/mutation-exclusions.md``).
+encoding names come from ``mt4plc.textfile``.
 """
 
 from __future__ import annotations
@@ -136,9 +135,7 @@ def discover_codesys4_project(path: str | Path) -> Codesys4ProjectLayout:
     project_root = _resolve_project_root(Path(path))
     application_roots = sorted(
         candidate
-        for candidate in project_root.rglob(
-            "*"  # pragma: no mutate - rglob(None) adds the .fbsdev root, never an .iecapp^ folder
-        )
+        for candidate in project_root.rglob("*")
         if candidate.is_dir() and candidate.name.endswith(_APPLICATION_SUFFIX)
     )
     if len(application_roots) != 1:
@@ -214,7 +211,7 @@ def _describe_source_file(
     contents = to_extended_path(source_path).read_text(encoding=ENCODING_SIG)
     if source_path.name.endswith(".alias"):
         alias_match = re.search(
-            r"(?im)^\s*TYPE\s+([A-Za-z_][A-Za-z0-9_]*)\s*:",  # pragma: no mutate - (?i): any case
+            r"(?im)^\s*TYPE\s+([A-Za-z_][A-Za-z0-9_]*)\s*:",
             contents,
         )
         declarations: tuple[tuple[str, str], ...] = (
@@ -246,9 +243,7 @@ def _infer_object_metadata(source_path: Path) -> tuple[str, str]:
     filename = source_path.name
     for suffix in _OBJECT_SUFFIXES:
         if filename.endswith(suffix):
-            return filename[: -len(suffix)], suffix.removesuffix(".st").lstrip(
-                "."  # pragma: no mutate - no object suffix has an upper-case X after its dot
-            )
+            return filename[: -len(suffix)], suffix.removesuffix(".st").lstrip(".")
     return source_path.stem, "unknown"
 
 
@@ -414,12 +409,7 @@ def _task_groups(path: Path) -> tuple[dict[str, object], ...]:
                     "interval_ms": interval // 1000,
                     "priority": priority,
                     "calls": tuple(calls),
-                    "watchdog_enable": bool(
-                        task.get(
-                            "watchdogEnable",
-                            False,  # pragma: no mutate - bool(None) is False
-                        )
-                    ),
+                    "watchdog_enable": bool(task.get("watchdogEnable", False)),
                     "watchdog_time": watchdog_time,
                     "watchdog_sensitivity": watchdog_sensitivity,
                 }

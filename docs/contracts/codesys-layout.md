@@ -166,7 +166,11 @@ behaviour).
   layout's order and `<B>` the `relative_path` of the second, both as `str(Path)` relative to the
   project root (no `\\?\` prefix, no absolute path, on every OS). The copied code printed `<A>` as
   the absolute path (with the `\\?\` prefix on Windows) and `<B>` as relative. Which pair of files
-  is reported (the first two in the layout's order that share a key) is unchanged.
+  is reported is unchanged: `<B>` is the first file, in the layout's order, whose key (parent
+  object, object name) was already seen, and `<A>` the earlier file with that key. The layout's
+  order is `sorted()` of the absolute `Path` objects of the files (`PurePath` ordering, component
+  by component, case-insensitive on Windows), not of their strings; the sort key is the absolute
+  path, the printed paths are the relative ones.
   Example: a project with `Application.iecapp^/X.fb.st` and `Application.iecapp^/X.fn.st` (relative
   to the `*.fbsdev` folder, which is the project root) gives `Object 'X' is represented by multiple
   source files in the same parent: Application.iecapp^/X.fb.st and Application.iecapp^/X.fn.st`

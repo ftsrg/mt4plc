@@ -261,6 +261,17 @@ Phase 4 code review (open; see "Review fixes" in `docs/phase-reports/phase-4.md`
       tools and are exercised by `pytest -m codesys` and the real lock test.
 
 Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-reports/phase-4.md`):
+- [ ] **Older exclusion rows hide killable mutants** (found 2026-12-10 while applying the author's
+      rule "no pragma hides a mutant a test kills", round 2 of the checkpoint 3 clean-up). Rows 11
+      (fixed), and 50-52 of the first version (fixed) were removed. The same check (a static
+      comparison of mutmut's mutants with and without pragmas) shows collateral in rows 1-8, 10 and 13:
+      `data = None` / `encode(None)` / `decode(None)` next to the `"UTF-8"` spelling (rows 3, 4, 5, and
+      `mutant_id` in `mutation/ids.py`); `json.dumps(separators=None)`, `ensure_ascii=None`, the dropped
+      arguments and `ensure_ascii=False -> True` (rows 1, 2); `with_suffix(None)`, `tmp = None`,
+      `encoding=None` and the dropped `encoding` of the two `write_text` calls (rows 6, 7, 8, 13);
+      `Session(..., None)` and the dropped arguments (row 10). Options: (a) drop each pragma and
+      list the equivalent as a survivor left on purpose (as done for row 11); (b) keep. Recommendation:
+      (a), by the owners of those files (`app/`: package A). Not changed here.
 - [ ] **The `MUT_RUNNER` state-12 fix is not compiled yet** (checkpoint 3 clean-up, 2026-12-10):
       state 12 now uses `RIGHT(<name>, <n>) = '<instance>'` instead of `FIND(...) > 0` (clause H-U1).
       The unit tests pin the text only. Whether CODESYS compiles it and the suite names end with the

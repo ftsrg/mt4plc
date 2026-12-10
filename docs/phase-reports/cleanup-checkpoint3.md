@@ -1,131 +1,126 @@
 # Gate clean-up after checkpoint 3 (work package B)
 
-Branch `cleanup-checkpoint3`, from main `bdec3aa`. Author's decisions of 2026-12-10 (TODO.md).
-No CODESYS run was made. The mutation gate was not run (as instructed); equivalence arguments
-were checked with a static comparison of mutmut's mutant lists before and after each edit (no
-tests run), under WSL.
+Branch `cleanup-checkpoint3`, from main `bdec3aa`. Author's decisions of 2026-12-10 (TODO.md). No
+CODESYS run was made. The mutation gate was not run. Which mutants a pragma hides was checked with
+a static comparison of mutmut 3.10's mutant list with and without the pragmas (WSL, no tests run).
 
-## 1. counit P1-P6 (commit bbd127f)
+Round 2 (same day): the author decided that **no `# pragma: no mutate` may hide a mutant that a test
+kills or could kill**. mutmut skips a mutant when the node it changes starts on a pragma line, and
+also when the mutant removes or replaces a node that contains such a node (a pragma on an argument
+line also hides the call's `... = None`, `f(None, ...)` and dropped-argument mutants; a pragma on a
+literal hides its `"XX...XX"` mutant). The round-1 pragmas hid such mutants; they were removed except
+where every hidden mutant is equivalent, dead, or cannot run under WSL.
 
-| # | Treatment |
-|---|---|
-| P1 `encode("utf-8")` | pragma, row 50 |
-| P3 default of `target_type or ""` | pragma on `no_type = ""` (own statement), row 51 (narrowed after the first commit: it hides only `"XXXX"`; `or` -> `and` stays in the run) |
-| P4 hex pattern | pragma, row 52 |
-| P2 dead `isdigit` branch in `infer_type` | simplification of the copy |
-| P5 `elif val_str.startswith('"')` | simplification |
-| P6 `state_suffix = f"_{state_name}" if state_name != "none" else ""` | simplification (both places) |
+## Final state of the pragmas (rows 50-55 of `docs/mutation-exclusions.md`)
 
-Noted in `counit.py`'s docstring ("Changes after checkpoint 3") and in `docs/contracts/counit.md`
-("Checkpoint 3 clean-up": no behaviour change, no new clauses).
+| Row | Where | Hides only |
+|---|---|---|
+| 50 | `conversion._declaration_end` `return 0` | `return 1` (equivalent) |
+| 51 | `harness._implementation_body` `return ""` | `"XXXX"` (dead branch) |
+| 52 | `harness._with_terminator`: `itf` and `prg` bodies, the `prop` branch, the `raise` | dead branches (only `"fb"`, `"meth"` are passed) |
+| 53 | `harness._copy_library_cache`, the robocopy body (`start`/`end` region; the `if os.name == "nt"` header stays in the run) | Windows-only code |
+| 54 | `scriptengine._kill_tree`, the `taskkill` statement (same shape) | Windows-only code |
+| 55 | `lock._try_lock`/`_unlock`, `seek(0)` and `msvcrt.locking(...)` | Windows-only code |
+
+Rows 53-55 are the exception to the rule: their mutants are killable by Windows tests, but mutmut
+runs in WSL and cannot run them (the author's earlier decision for Windows-only branches). **The
+author may overrule.** Removed: round-1 rows 50-52 (counit P1/P3/P4), 53-80 except as above, and old
+row 11 (`platforms/base.py`).
+
+## Survivors left on purpose (equivalent mutants with no pragma and no row)
+
+- `counit.sanitize_test_method_name`: `encode("UTF-8")` (same codec). `format_iec_literal`: `target_type or "XXXX"`
+  (the default is only compared with type names); hex pattern `[0-9a-fa-f]`, `[0-9A-FA-F]`, `0X(...)`
+  (the call has `flags=re.IGNORECASE`).
+- `platforms/base.PlatformRegistry.__getitem__` (old row 11): `location.rpartition(":")` (a location has one colon).
+- `c4cli.compile`: `build complete -- 0 errors\b` and the upper-case form (call has `re.IGNORECASE`);
+  `has_error = None` (only tested for truth).
+- `conversion`: the lower-cased pattern and the upper-cased flag letters of the TYPE, FUNCTION,
+  `_declaration_end` VAR-block and END_PROPERTY patterns (8 mutants; `(?i)` makes the case irrelevant).
+- `harness`: the same pair (lower-cased pattern, upper-cased flag letters) for the shadow-suite header,
+  `_rename_in_bodies`' `declared`, `_interface_variables`, `_implementation_body` (two patterns),
+  `_last_end_var`, `_is_function_source`; `in_section = None`, `scheduled = None`, `found = None`
+  (only tested for truth); `split(":=")` and `split(":=", 2)` in `_interface_variables` (element 0 is
+  the same for any maxsplit); the literal mutants `"XXitfXX"`, `"ITF"`, `"XXprgXX"`, `"PRG"` of the
+  `_with_terminator` headers.
+- `layout`: `rglob(None)` (adds the `.fbsdev` root, which the name filter drops); the lower-cased TYPE
+  alias pattern and upper-cased flag; `lstrip("XX.XX")` (no object suffix has an `X` after its dot);
+  `task.get("watchdogEnable", None)` under `bool(...)`.
+- `scriptengine._render_template`: `sorted(key=None)`, dropped `key`, `reverse=False`/`None`, dropped
+  `reverse` (no marker is a prefix of another, so the order of the alternatives is irrelevant);
+  `cast(None, stream)` and `cast(None, text.buffer)` (`cast` does nothing at run time; the string
+  arguments became the classes `io.TextIOWrapper`/`io.BufferedReader`, which leaves only these two);
+  `read1(8193)` (the size changes how a stream is chunked, not what is read).
+
+## 1. counit P1-P6 (commit bbd127f, then round 2)
+
+P2, P5, P6: simplifications of the copy (`counit.py` docstring and contract). P1, P3, P4 were pragmas
+in round 1; in round 2 they became survivors left on purpose (see above), the pragmas, rows 50-52
+and the `no_type` variable are gone; the docstring and `counit.md` say so.
 
 ## 2. Gate covers the top-level modules
 
 `core` entry (`textfile.py`, `errors.py`) in `noxfile.py`, `tools/gates.py`, `tools/mutate_wsl.sh`
-and the coverage gate; `tests/tools/test_gates.py` extended. Survivors found by reasoning:
-`ENCODING_SIG = "utf-8-sig"` added to `textfile.py` with a test in `tests/unit/test_textfile.py`.
-The mutation gate was not run.
+and the coverage gate; `tests/tools/test_gates.py` extended; `ENCODING_SIG = "utf-8-sig"` added to
+`textfile.py` with a test. The mutation gate was not run.
 
-## 3. Equivalent mutants in the copied modules
+## 3. Changes to copied code (list)
 
-Pragmas, each with a row in `docs/mutation-exclusions.md` (rows 50-80; the gaps 14-19 and 20-49 are
-the other packages' ranges):
+- `encoding="utf-8"` / `"utf-8-sig"` / `.encode("utf-8")` of `harness`, `layout`, `materializer`,
+  `c4cli`, `scriptengine` use `mt4plc.textfile.ENCODING` / `ENCODING_SIG` (same values; precedent:
+  `docs/mutation-exclusions.md` "Not a pragma: the ENCODING constant"; `encoding=None` and the dropped
+  argument stay mutated). Existing practice in `app/`; no logic is moved.
+- `results._local_name(tag)` = `tag.rpartition("}")[2]` replaces five `tag.rsplit("}", 1)[-1]` (same
+  result; every mutant killable by a namespaced or an un-namespaced tag; no pragma).
+- `scriptengine._Drain._read`: `cast(io.TextIOWrapper, ...)` / `cast(io.BufferedReader, ...)` instead
+  of the string forms (same at run time; mypy passes).
+- Simplifications, no behaviour change: harness `in_section = True` (was `not stripped.startswith("END_VAR")`,
+  always true there; H-U7); layout `_infer_parent_object_name` loses a trailing no-op `continue` (L-U3).
+- c4cli: `classify_mutant_build_errors`, `_MUTANT_ID`, `_ERROR_MESSAGE` deleted with their tests and
+  contract section.
+- **H-U1** (beyond §9.0): `MUT_RUNNER` state 12 emits `RIGHT(name, n) = '<instance>'` instead of
+  `FIND(name, '<instance>') > 0`. **L-U1** (beyond §9.0): the "same parent" message names both files by
+  `relative_path`.
 
-- 53, 54 `c4cli.py`; 55-59 `conversion.py`; 60-70 `harness.py` (71 is the robocopy block);
-  72-75 `layout.py`; 76-79 `scriptengine.py`; 80 `lock.py`.
-- Not a pragma, a module constant: every `encoding="utf-8"` / `"utf-8-sig"` / `.encode("utf-8")` in
-  `harness.py`, `layout.py`, `materializer.py`, `c4cli.py`, `scriptengine.py` now uses
-  `mt4plc.textfile.ENCODING` / `ENCODING_SIG` (mutmut does not mutate module level; precedent in
-  `mutation-exclusions.md` "Not a pragma: the ENCODING constant"). **This deviates from "pragmas"**:
-  a pragma on those lines would also have hidden `encoding=None` and the dropped argument, which
-  H-T1 kills. Same values; `scriptengine.py`'s `"utf-8" in line` and the coding header text are left.
-- `results.py`: the five `tag.rsplit("}", 1)[-1]` are one helper `_local_name` written
-  `tag.rpartition("}")[2]`. A pragma on the `rsplit` form would have hidden killable mutants
-  (`rsplit(None, 1)`, `[+1]`); with `rpartition` every mutant is killable by a namespaced or an
-  un-namespaced tag and **no pragma or row is needed**. Behaviour is the same (a tag has at most
-  one `}`, verified for ElementTree).
+## 4. `MUT_RUNNER` FIND quirk
 
-Simplifications of copied code (no behaviour change, existing tests pass):
-- `harness.py` `_rename_in_bodies`: `in_section = True` (was `not stripped.startswith("END_VAR")`,
-  always true there). Clause H-U7.
-- `layout.py` `_infer_parent_object_name`: the trailing `if ...: continue` removed. Clause L-U3.
+Via `_suite_name_is`; contract H-U1. Pinned-text changes (no `.ambr` snapshots): 7 state-12 lines in
+`test_harness_triage.py` and one renamed/updated test in `test_harness.py`. **The compiled effect is not
+verified** (phase 4b R6 check; TODO item).
 
-### Equivalents not pragma'd (survivors stay in the run)
-- `harness._mutated_source` 26/27, `c4cli` `text`/`check`/66/68 and the `results` classname/detail/
-  message defaults: I could not argue that no input distinguishes them, so no pragma and no row.
+## 5. H-U2 (tester's finding): decision (a), the contract wording was wrong
 
-### Collateral (disclosed)
-mutmut hides every mutant of a node that contains a pragma line. Where a killable sibling is hidden
-the row says so under "Collateral" (e.g. `False -> True` next to a hidden `= None`, `re.search(None,
-...)` and the dropped pattern argument next to the regex-case mutants, `lstrip(None)`,
-`read1(None)`). Counts of mutants removed from the run (static, excluding encoding names):
-layout 19, conversion 25, harness 128 (47 of them the robocopy block), c4cli 48 (41 are the deleted
-classifier), scriptengine 46, lock 16, counit 43 (before this package's later edits).
+Source `...END_VAR\n\n  x := 1;\n  end_Function_Block  \n\n  y := 2;\nEND_FUNCTION_BLOCK\n`: the clause
+said the line is "emptied" (giving `"\n  x := 1;\n\n\n  y := 3;\n"`); the code gives
+`"\n  x := 1;\n\n  y := 3;\n"`. The cause is the copied pattern `^\s*END_FUNCTION_BLOCK\s*$` with
+`re.MULTILINE`: `\s*` also eats the blank lines above, and the trailing `\s*` eats everything up to the
+last line break of the whitespace after the word. Both ends are whitespace the pattern matches on
+purpose; the text is only the body of a generated `Call` METHOD, so the extra or missing blank line has no
+effect on the program. A fix would be a change beyond §9.0 for nothing, so **the contract now says what
+the code does** (H-U2: the rule, four worked examples checked by running the code, and: with no
+`END_VAR` the header line is part of the body). **The tester's test
+`test_an_end_function_block_line_in_the_body_is_emptied_in_any_case` must change**: expect
+`"\n  x := 1;\n\n  y := 3;\n"` and drop the `xfail`. I did not edit it.
 
-## 4. Windows-only branches
+Other wording points from the tester: H-U6 now says `copy_native_project` uses `shutil`/`pathlib`, not
+`os.path`, and the module's only use of `os` is `os.name` in `_copy_library_cache`, so a namespace with
+only `name` is enough; L-U1 says the layout's order is `sorted()` of the absolute `Path` objects
+(`PurePath` ordering), not of strings, and which pair is reported.
 
-Rows 71 (harness robocopy block, `# pragma: no mutate block`), 79 (scriptengine `taskkill`
-block) and 80 (lock `msvcrt` calls): "runs only on Windows; mutmut runs in WSL", each naming the
-Windows test that covers it (`test_robocopy_exit_codes` and the H-T15 tests; the `taskkill` tests in
-`test_scriptengine.py`; `test_real_os_lock_excludes_a_second_holder`). Patching the module's `os`
-for the tests of copied code is stated as clause H-U6 and in the reworded L-T2; I wrote no tests
-for copied code.
+## 6. Other open points of the triage clauses
 
-## 5. c4-cli classifier deleted
+H-U3, H-U4, H-U5, L-U2, the L-T2 example: written as found. L-T3 mixed paths: fixed as L-U1.
 
-`c4cli.classify_mutant_build_errors`, `_MUTANT_ID`, `_ERROR_MESSAGE` removed; the classifier tests
-(`TestClassify`, the two Hypothesis tests, `TestClassifyDocumentedRules`, the `lines` helper and
-unused imports) removed from `test_c4cli.py`; the contract section and interface line removed,
-note added under "Checkpoint 3 clean-up" (clause group C-U: no clauses, the deletion is stated).
+## Contract clauses
 
-## 6. `MUT_RUNNER` FIND quirk
-
-`harness.write_runner` emits `IF RIGHT(stResults.TestSuiteResults[i].Name, <n>) = '<instance>' THEN`
-via `_suite_name_is` (`<n>` = len of the instance). Clause **H-U1**. Contract quirk paragraph and
-example text updated. **The compiled effect is not verified** (needs R6 in phase 4b): TODO item added.
-
-**Snapshot / pinned-text changes** (no `.ambr` snapshots exist for this): 
-- `tests/unit/platforms/codesys/test_harness_triage.py`: 7 expected state-12 lines
-  (`FIND(...) > 0` -> `RIGHT(..., n) = '...'`, n = 18 for `fbTestSuiteReal_T<k>`, 25 for
-  `fbTestSuiteMutant_m_<2 chars>_T<k>`, 31 for `fbTestSuiteMutant_m_00000001_T1`).
-- `tests/unit/platforms/codesys/test_harness.py`: `test_suites_are_matched_by_a_find_on_the_instance_name`
-  renamed `..._by_the_end_of_their_name`; pattern now `RIGHT(..., <18|19|19>) = '...' THEN` for
-  T1/T10/T11, and asserts there is no `FIND(`. Minimal edits to existing clean-room tests that
-  pinned the removed text; I wrote no new tests for copied code.
-
-## 7. Open points of the triage clauses
-
-Written as found: H-U2 (`<body>`), H-U3 (path form of H-T14), H-U4 (repeated header in a comment),
-H-U5 (renaming touches a comment line before the header), L-U2 (reason text for a non-int interval),
-L-T2 example reworded (module `os` replaced by a SimpleNamespace), L-T3 line updated.
-
-**L-T3 mixed paths: fixed**, as a change beyond §9.0: clause **L-U1**. `layout._validate_unique_object_files`
-stores `source_file.relative_path` instead of `.path`, so both files are named relative to the project
-root. Small, one line, existing tests (which only pinned the second path and the suffix of the first)
-pass. The clean-room tester should tighten `assert_same_parent` to equality.
-
-## Changes beyond §9.0 (list)
-1. H-U1 `MUT_RUNNER` state 12 (harness).
-2. L-U1 "same parent" message paths (layout).
-3. Deletion of `classify_mutant_build_errors` (c4cli).
-4. `_local_name` helper in `results.py` (no behaviour change).
-5. Encoding constants in five copied modules (no behaviour change).
-6. Simplifications: harness line 450, layout dead branch (no behaviour change); counit P2/P5/P6.
-
-## Contract clauses added
-- harness: H-U1 .. H-U7; layout: L-U1 .. L-U4; c4cli: note (C-U, no clauses); conversion V-U1,
-  materializer M-U1, results R-U1, scriptengine S-U1 (all "no behaviour change"); counit: section
-  without clauses.
+harness H-U1 to H-U7; layout L-U1 to L-U4; c4cli, conversion (V-U1), materializer (M-U1), results
+(R-U1), scriptengine (S-U1), counit: "no behaviour change" notes.
 
 ## TODO.md
-Checked off: top-level gate scope, classifier, open points in the triage clauses. Added: the
-state-12 compile check. Not touched: "Gate scope questions" (plcservice, `ruff format`, `ToolBackend`
-are other packages / later commits).
 
-## Provisional / open
-- Collateral hides (see rows); the author may prefer to leave those siblings visible.
-- H-U1 compile check (TODO).
-- `ruff format` of the copied modules: not done (own commit later).
+Checked off: top-level gate scope, classifier, open points in the triage clauses. Added: the state-12
+compile check; **older exclusion rows 1-8, 10, 13 hide killable mutants** (not touched: other packages'
+files; options and recommendation in the item).
 
 ## `nox -s tests`
 
@@ -138,7 +133,8 @@ SKIPPED [1] tests\unit\app\test_runlock.py:289: an open file cannot be removed o
 SKIPPED [1] tests\unit\platforms\codesys\test_layout.py:879: elsewhere the path is returned as it is
 SKIPPED [1] tests\unit\platforms\codesys\test_scriptengine_triage.py:549: the POSIX stand-in
 SKIPPED [1] tests\unit\platforms\codesys\test_scriptengine_triage.py:554: the POSIX stand-in
-========== 3362 passed, 4 skipped, 1 deselected in 527.30s (0:08:47) ==========
+XFAIL tests/unit/platforms/codesys/test_harness_checkpoint3.py::TestHU2CallBody::test_an_end_function_block_line_in_the_body_is_emptied_in_any_case - H-U2: the line is emptied and the blank line after it kept, but the code gives one blank line where the contract gives two (see the report)
+==== 3405 passed, 4 skipped, 1 deselected, 1 xfailed in 305.65s (0:05:05) =====
 nox > python tools/gates.py coverage '<USERPROFILE>\Egyetem\mt4plc\.claude\worktrees\agent-abd59c5b61a3f86d4\build\coverage.json' --min 95 config model analysis mutation plans app report plcverif core
 branch coverage per package (gate 95 %)
 ok    config      99.52 %
@@ -151,8 +147,8 @@ ok    report     100.00 %
 ok    plcverif   100.00 %
 ok    core       100.00 %
 gate passed
-nox > Session tests was successful in 9 minutes.
+nox > Session tests was successful in 5 minutes.
 exit=0
 ```
 
-Run on Windows (9 minutes), after all edits of this package except this report.
+Run on Windows (5 minutes), round 2, after all edits except this report.

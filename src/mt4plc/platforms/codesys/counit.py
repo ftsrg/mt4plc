@@ -12,7 +12,9 @@ Changes after checkpoint 3 (approved by the author, 2026-12-10; no change of out
 ``if ...isdigit(): return "INT"`` of ``infer_type`` is gone; P5, ``format_iec_literal`` tests only
 ``startswith('"')`` in the branch where the value is wrapped in quotes; P6, the suffix of a state
 is left out only for ``none`` (``----`` and ``""`` give the same identifier either way). P1, P3 and
-P4 are ``# pragma: no mutate`` with rows in ``docs/mutation-exclusions.md``.
+P4 (the ``"UTF-8"`` spelling, the default of ``target_type or ""``, the letter cases of the hex
+pattern under ``IGNORECASE``) were equivalent mutants; they stay in the mutation run as survivors
+left on purpose, because a pragma on those lines would also hide mutants that tests kill.
 
 Nothing here reads or writes files: the glue to plans, projects and manifests is ``renderer.py``.
 """
@@ -46,7 +48,7 @@ def sanitize_test_method_name(test_name: str) -> str:
       in deep CODESYS 4 directory hierarchies (*.fb.st^/*.meth.st)
     - Deterministic and collision-free
     """
-    data = test_name.encode("utf-8")  # pragma: no mutate - "UTF-8" is utf-8
+    data = test_name.encode("utf-8")
     h = hashlib.md5(data).hexdigest()[:8]
     return f"m_{h}"
 
@@ -79,8 +81,7 @@ def infer_type(val_str: str) -> str:
 
 def format_iec_literal(val_str: str, target_type: str | None = None) -> str:
     val_str = val_str.strip()
-    no_type = ""  # pragma: no mutate - only compared with type names: any other text is the same
-    target_upper = (target_type or no_type).upper()
+    target_upper = (target_type or "").upper()
     is_string_type = target_upper in ["STRING", "WSTRING"]
 
     # Strip extraneous wrapping quotes if not a string
@@ -100,7 +101,7 @@ def format_iec_literal(val_str: str, target_type: str | None = None) -> str:
 
     # Format hex
     val_str = re.sub(
-        r"0x([0-9a-fA-F]+)",  # pragma: no mutate - IGNORECASE makes the letter cases the same
+        r"0x([0-9a-fA-F]+)",
         r"16#\1",
         val_str,
         flags=re.IGNORECASE,

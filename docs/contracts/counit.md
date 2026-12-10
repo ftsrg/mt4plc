@@ -284,6 +284,11 @@ must pass unchanged.
 - `generate_test_method_st` and `suite_fb_st`: the suffix is left out only for the state `none`;
   `----` and `""` give the same identifiers (see the bullet on `<v>`).
 
+The equivalent mutants P1, P3 and P4 (the spelling `"UTF-8"`, the default of `target_type or ""`,
+the letter cases of the hex pattern under `IGNORECASE`) have no pragma and no row: a pragma on those
+lines would also hide mutants that tests kill (decided 2026-12-10). They stay in the mutation run as
+survivors left on purpose.
+
 ## Error cases
 
 None are raised on purpose. Inputs outside the described forms get the nearest rule above (an

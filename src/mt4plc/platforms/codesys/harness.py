@@ -30,8 +30,9 @@ Changes (listed in the phase 4 report):
   ``..._T10`` for ``..._T1``;
 * approved changes after checkpoint 3 (no change of output): ``in_section = True`` in
   ``_rename_in_bodies`` (the ``startswith("END_VAR")`` test was always false there); the encoding
-  names come from ``mt4plc.textfile``; ``# pragma: no mutate`` on equivalent mutants, with rows in
-  ``docs/mutation-exclusions.md``;
+  names come from ``mt4plc.textfile``; ``# pragma: no mutate`` only on dead branches of
+  ``_with_terminator``, one dead ``return`` and the Windows-only ``robocopy`` block (rows in
+  ``docs/mutation-exclusions.md``);
 * :func:`schedule_runner` is copied from the old ``core/manager.py``
   (``_schedule_native_runner``), as a function of the project root;
 * fix (phase 4 clean-room finding): every generated file is written with LF line endings
@@ -127,7 +128,8 @@ def _copy_library_cache(source_root: Path, destination_root: Path) -> None:
     if not source_cache.exists():
         return
     destination_cache = to_normal_path(destination_root) / ".library-cache"
-    if os.name == "nt":  # pragma: no mutate block - runs only on Windows; mutmut runs in WSL
+    if os.name == "nt":
+        # pragma: no mutate start - runs only on Windows; mutmut runs in WSL
         try:
             result = subprocess.run(
                 [
@@ -155,6 +157,7 @@ def _copy_library_cache(source_root: Path, destination_root: Path) -> None:
                 + (result.stderr or result.stdout)
             )
         return
+        # pragma: no mutate end - runs only on Windows; mutmut runs in WSL
     shutil.copytree(to_extended_path(source_cache), to_extended_path(destination_cache))
 
 
@@ -284,7 +287,7 @@ def generate_native_artifacts(
 
     suite_source = to_extended_path(_find_source(layout, suite_name).path).read_text(encoding=ENCODING_SIG)
     shadow = re.sub(
-        r"FUNCTION_BLOCK\s+[A-Za-z_][A-Za-z0-9_]*(?:\s+EXTENDS\s+[A-Za-z_][A-Za-z0-9_.]*)?",  # pragma: no mutate - IGNORECASE: any case
+        r"FUNCTION_BLOCK\s+[A-Za-z_][A-Za-z0-9_]*(?:\s+EXTENDS\s+[A-Za-z_][A-Za-z0-9_.]*)?",
         f"FUNCTION_BLOCK {shadow_name} EXTENDS coUnit.FB_TestSuite",
         suite_source,
         count=1,
@@ -444,14 +447,14 @@ def _rename_in_bodies(text: str, renames: dict[str, str]) -> str:
     declared = {
         name.upper()
         for section in re.findall(
-            r"(?ims)^[ \t]*VAR\w*\b(.*?)^[ \t]*END_VAR",  # pragma: no mutate - (?i): any case
+            r"(?ims)^[ \t]*VAR\w*\b(.*?)^[ \t]*END_VAR",
             text,
         )
         for name in re.findall(r"(?m)^\s*([A-Za-z_]\w*)\s*:", section)
     }
     active = {k: v for k, v in renames.items() if k.upper() not in declared}
     lines = text.splitlines(keepends=True)
-    in_section = False  # pragma: no mutate - only tested for truth: None is as false
+    in_section = False
     for index, line in enumerate(lines):
         stripped = line.strip().upper()
         if in_section:
@@ -560,7 +563,7 @@ def _write_pou_copy(
 def _interface_variables(source: str) -> list[tuple[str, str, str]]:
     variables: list[tuple[str, str, str]] = []
     for section_kind, section in re.findall(
-        r"(?is)VAR_(INPUT|OUTPUT|IN_OUT)(.*?)END_VAR",  # pragma: no mutate - (?i): any case
+        r"(?is)VAR_(INPUT|OUTPUT|IN_OUT)(.*?)END_VAR",
         source,
     ):
         variables.extend(
@@ -598,14 +601,14 @@ def _mutant_variable_name(variable: str) -> str:
 
 def _implementation_body(source: str) -> str:
     parts = re.split(
-        r"(?im)^\s*END_VAR\s*$",  # pragma: no mutate - (?i): any case
+        r"(?im)^\s*END_VAR\s*$",
         source,
     )
     if not parts:
         return ""  # pragma: no mutate - dead: re.split returns at least one part
     body = parts[-1]
     return re.sub(
-        r"(?im)^\s*END_FUNCTION_BLOCK\s*$",  # pragma: no mutate - (?i): any case
+        r"(?im)^\s*END_FUNCTION_BLOCK\s*$",
         "",
         body,
     )
@@ -614,7 +617,7 @@ def _implementation_body(source: str) -> str:
 def _last_end_var(source: str) -> int:
     matches = list(
         re.finditer(
-            r"(?im)^\s*END_VAR\s*$",  # pragma: no mutate - (?i): any case
+            r"(?im)^\s*END_VAR\s*$",
             source,
         )
     )
@@ -702,7 +705,7 @@ def schedule_runner(project_root: str | Path) -> None:
     if not path.is_file():
         raise FileNotFoundError(f"Native task configuration not found: {path}")
     data = json.loads(path.read_text(encoding=ENCODING))
-    scheduled = False  # pragma: no mutate - only tested for truth: None is as false
+    scheduled = False
     for group in data.get("taskGroups", []):
         tasks = group.get("tasks", {})
         for task in tasks.values():
@@ -726,11 +729,11 @@ def _children_for(
 
 def _with_terminator(contents: str, kind: str) -> str:
     text = contents.rstrip()
-    if kind == "itf":  # pragma: no mutate - dead: only "fb" and "meth" are ever passed
+    if kind == "itf":
         terminator = "END_INTERFACE"  # pragma: no mutate - dead: only "fb" and "meth" are passed
     elif kind == "fb":
         terminator = "END_FUNCTION_BLOCK"
-    elif kind == "prg":  # pragma: no mutate - dead: only "fb" and "meth" are ever passed
+    elif kind == "prg":
         terminator = "END_PROGRAM"  # pragma: no mutate - dead: only "fb" and "meth" are passed
     elif kind == "meth":
         terminator = "END_METHOD"
@@ -749,7 +752,7 @@ def _is_function_source(source: str) -> bool:
     """Return whether a source declares an IEC FUNCTION POU."""
     return bool(
         re.search(
-            r"(?im)^\s*FUNCTION\s+",  # pragma: no mutate - (?i): any case
+            r"(?im)^\s*FUNCTION\s+",
             source,
         )
     )
@@ -859,7 +862,7 @@ def _mutated_source(contents: str, mutant: Mutant) -> str:
         ]
         # if there are multiple matches, try to find the one that is closest to the original column index
         if len(token_positions) != 1:
-            found = False  # pragma: no mutate - only tested for truth: None is as false
+            found = False
             for pos in token_positions:
                 if abs(column_index - pos) <= 1:
                     column_index = pos

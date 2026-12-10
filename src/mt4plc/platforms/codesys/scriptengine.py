@@ -93,14 +93,7 @@ class ScriptBuilder:
         script = self._load_template(template_name)
         # One pass: a value that contains a placeholder name is not substituted again.
         markers = re.compile(
-            "|".join(
-                re.escape(key)
-                for key in sorted(
-                    replacements,
-                    key=len,  # pragma: no mutate - no key is a prefix of another: any order works
-                    reverse=True,  # pragma: no mutate - no key is a prefix of another: any order works
-                )
-            )
+            "|".join(re.escape(key) for key in sorted(replacements, key=len, reverse=True))
         )
         return markers.sub(lambda match: replacements[match.group(0)], script)
 
@@ -271,23 +264,12 @@ class _Drain:
         # written so far is collected even while a grandchild keeps the pipe open. The decoder
         # keeps the text stream's encoding, its strict errors (Popen's default) and its universal
         # newlines.
-        text = cast(
-            "io.TextIOWrapper",  # pragma: no mutate - cast() does nothing at run time
-            stream,
-        )
-        pipe = cast(
-            "io.BufferedReader",  # pragma: no mutate - cast() does nothing at run time
-            text.buffer,
-        )
+        text = cast(io.TextIOWrapper, stream)
+        pipe = cast(io.BufferedReader, text.buffer)
         decoder = io.IncrementalNewlineDecoder(
             codecs.getincrementaldecoder(text.encoding)(), translate=True
         )
-        for data in iter(
-            lambda: pipe.read1(
-                8192  # pragma: no mutate - the size only sets how much one read returns
-            ),
-            b"",
-        ):
+        for data in iter(lambda: pipe.read1(8192), b""):
             sink.append(decoder.decode(data))
         sink.append(decoder.decode(b"", final=True))
 
@@ -305,12 +287,14 @@ class _Drain:
 
 def _kill_tree(process: "subprocess.Popen[str]") -> None:
     """Kill ``process`` and the processes it started (the CODESYS.exe under ``cmd /c``)."""
-    if os.name == "nt":  # pragma: no mutate block - runs only on Windows; mutmut runs in WSL
+    if os.name == "nt":
+        # pragma: no mutate start - runs only on Windows; mutmut runs in WSL
         subprocess.run(
             ["taskkill", "/F", "/T", "/PID", str(process.pid)],
             capture_output=True,
             check=False,
         )
+        # pragma: no mutate end - runs only on Windows; mutmut runs in WSL
     if process.poll() is None:
         process.kill()
 

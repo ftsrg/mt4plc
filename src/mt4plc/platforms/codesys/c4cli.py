@@ -108,11 +108,11 @@ class Codesys4Cli:
             for match in _DIAGNOSTIC.finditer(combined)
         )
         if re.search(
-            r"Build complete -- 0 errors\b",  # pragma: no mutate - IGNORECASE: any case
+            r"Build complete -- 0 errors\b",
             combined,
             re.IGNORECASE,
         ):
-            has_error = False  # pragma: no mutate - only tested for truth, None is as false
+            has_error = False
         success = completed.returncode == 0 and not has_error
         log_file.write_text(
             "\n".join(
