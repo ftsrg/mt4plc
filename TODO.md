@@ -286,11 +286,9 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
       `encoding=ENCODING`, no `newline`), so on Windows they get CRLF, against the "mt4plc writes
       no CR" rule of phase 1. c4-cli compiles either. Options: (a) add `newline="\n"`; (b) keep.
       Recommendation: (a), with a test under `windows_text_defaults`.
-- [ ] **Hypothesis deadline flake** in `tests/unit/plcverif/test_harness.py::
-      test_harness_structure_invariant` (phase 5's test): the first example can exceed the 200 ms
-      deadline on a loaded machine (seen in the commit hook and in `nox -s tests`). Options: (a)
-      `deadline=None` for that test; (b) a larger deadline; (c) keep. Recommendation: (a), by
-      phase 5's owner (not changed here).
+- [x] **Hypothesis deadline flake** in `tests/unit/plcverif/test_harness.py::
+      test_harness_structure_invariant`: done in phase 5b (author: a larger deadline). The test
+      has `deadline=timedelta(seconds=2)`: about 60 times the typical worst example (1-33 ms).
 - [ ] **Open points in the triage clauses** (from the clean-room testers; the contracts are not
       changed yet, the tests leave these unpinned or take the behaviour as found). Options per
       point: (a) state the behaviour as found in the contract; (b) change the code (a change beyond
@@ -316,7 +314,9 @@ Phase 5 (open; see `docs/phase-reports/phase-5.md`):
       `*.st` / `*.alias` objects that are not POUs, in path order. Options: (a) keep it; (b) let
       `resolve` also return types; (c) PLCverif reads the project folder itself. Recommendation:
       (a). Phase 4 may want to list GVL and DUT suffixes here too.
-- [ ] **Helper mutants are judged on the target, transitively** (provisional): every POU on a call
+- [x] **Helper mutants are judged on the target, transitively** (author 2026-12-10: keep; the
+      difference is noted in `plcverif/sources.py` and `docs/contracts/plcverif.harness.md`, phase
+      5b): every POU on a call
       path from the target to the mutated helper gets a renamed copy (`<name>_Mut_<id>`). The CoUnit
       harness reaches only direct calls, so for a helper that is two calls deep, PLCverif may
       report a counterexample that no CoUnit test can observe. Options: keep the transitive rule,
@@ -336,8 +336,8 @@ Phase 5 (open; see `docs/phase-reports/phase-5.md`):
       reaches the POU and record `equivalent` only if all agree (several results per mutant,
       a session schema change); (c) a `--target` option, with the verdict scoped to that target.
       Recommendation: (b) together with the staleness item below; (a) until then.
-- [ ] **`--mutants` values** (provisional): the plan names `live`. The implementation also takes
-      every status and `all` (meaning not excluded and not obsolete). Recommendation: keep them.
+- [x] **`--mutants` values**: done in phase 5b (author: only `live`). Other values are usage
+      errors (exit 2).
 - [ ] **`verify plcverif` holds the run lock** (provisional): PLCverif does not use CODESYS, but
       it writes under `.mt4plc/work` and to the session. Recommendation: keep it.
 - [ ] **Emitted plans go to `.mt4plc/plans/<fb>_plcverif_<short id>.csv`** (provisional; the plan
@@ -351,7 +351,8 @@ Phase 5 (open; see `docs/phase-reports/phase-5.md`):
       key wins, empty value = unset; no escapes decoded (a backslash in double quotes stays, which
       differs from python-dotenv) and no `${VAR}` expansion. Recommendation: the orchestrator keeps
       one reader when merging, and keeps these tests (`tests/unit/config/test_env.py`).
-- [ ] **METHOD / PROPERTY mutants** cannot be compared yet: the harness compares POU bodies, so
+- [x] **METHOD / PROPERTY mutants** (done in phase 5b: left out of verify's selection; a log line
+      names how many live ones were skipped and why) cannot be compared yet: the harness compares POU bodies, so
       they get `source_generation_error`. Options: emit the children with the FB (STEP 7 SCL has
       no methods), or exclude them from verify. Recommendation: exclude them from the selection,
       with a message, once the author confirms.
@@ -366,12 +367,52 @@ Phase 5 (open; see `docs/phase-reports/phase-5.md`):
       status change that needs the resolver, so it is not small; it was not done in the review.
       Recommendation: do it in phase 6 with the report work, together with the shared-POU item
       above.
-- [ ] **R3 cannot be analysed by PLCverif**: all 23 mutants are `parse_error`. Two STEP 7 parser
+- [x] **R3 cannot be analysed by PLCverif** (done in phase 5b as far as mt4plc can: see the three
+      phase 5b items below and `docs/phase-reports/phase-5b.md`): all 23 mutants were `parse_error`. Two STEP 7 parser
       limits cause this: the array alias `TYPE oscat_delay_buf : ARRAY ...`, and `N` as an
       identifier (`buff.N := LIMIT(0, N, 32);`). The campaign saw the same errors. Options:
       rename identifiers PLCverif reserves, and inline array aliases, in
       `normalize`. Recommendation: leave it for after release 1; it is a normalization change to
       copied behaviour.
+Phase 5b (open; see `docs/phase-reports/phase-5b.md`):
+- [ ] **The phase 5 R3 diagnosis was wrong: `N` is not reserved; positional calls are the cause**
+      (provisional fix). PLCverif's STEP 7 grammar (`Step7Language.xtext` in the PLCverif jar)
+      takes a call's parameters either as one unnamed expression or as a list of named ones, so
+      `INC1(i, N)` and `LIMIT(0, N, 32)` give `missing ';' at 'N'` and `mismatched input ','`.
+      A test job showed that `N` as an identifier verifies. `plcverif/step7.py` now gives the
+      parameter names to positional calls of the job's **own** FUNCTIONs that have only
+      `VAR_INPUT` parameters (names in declaration order); calls of anything else are left as
+      they are. Options: (a) keep; (b) drop the rewrite and accept `parse_error` for such calls.
+      Recommendation: (a): CODESYS assigns positional arguments to the inputs in declaration
+      order, which is what the named form says.
+- [ ] **PLCverif's CLI does not resolve standard functions** (`LIMIT`, `INT_TO_REAL`; found on R3,
+      phase 5b). With the alias inlined and `INC1` called by name, all 23 R3 jobs still fail, now
+      only on the positional `LIMIT(0, N, 32)` (FT_AVG line 21, DELAY line 22). Test jobs showed
+      that the named form fails too ("The called unit '' is not a valid function or function
+      block"), and so does `INT_TO_REAL`, positional or named: the PLCverif jar ships a
+      `lib/builtin.scl`, but the CLI job does not seem to load it. So R3 stays `parse_error`,
+      and each job's detail names the `LIMIT` line. Options:
+      (a) leave it (R3 is the only fixture with such calls); (b) mt4plc writes typed helper
+      FUNCTIONs for the standard functions a job calls (careful: `LIMIT` with `MN > MX` and the
+      conversion rounding must match CODESYS); (c) fix or configure PLCverif's builtin library
+      loading (outside mt4plc). Recommendation: (a) for release 1, and ask the PLCverif authors
+      about (c).
+- [ ] **Reserved STEP 7 names** (provisional; `plcverif/step7.py` `RESERVED_WORDS` and the shape
+      pattern). The set is derived from PLCverif's own grammar files (keywords of the lexer that
+      the `IdLike` rule does not accept as names, and the address / timer / counter shapes the
+      lexer turns into other tokens), minus IEC/CODESYS keywords a CODESYS project cannot use as
+      names anyway. Such names are renamed `S7_<name>` in every text of the job and mapped back in
+      results and plans. Options: (a) keep the derived set; (b) a smaller set from observed
+      failures only. Recommendation: (a); no fixture uses one of these names today, so the
+      rename is tested on hand-written sources only.
+- [ ] **Copied-code tests marked `xfail` for the clean-room tester** (phase 5b): the three rule 3
+      cases in `tests/unit/plcverif/test_harness.py` that pin the old behaviour (`'a;b'` cut at the
+      first `;`, whitespace-only type or value accepted) are `xfail(strict=True)` until the tester
+      rewrites them from clauses HAR-B1 and HAR-B2.
+- [ ] **Timing flake in `tests/unit/platforms/codesys/test_scriptengine.py::
+      test_a_timeout_kills_only_the_started_process_tree`** (seen once in phase 5b's commit hook
+      while a PLCverif job loaded the machine; it passed on the retry). Not phase 5b's code.
+      Recommendation: the codesys package's owner looks at its timing margin.
 - [ ] **mutmut and `plcverif/cli.py`**: plan §6.3 excludes the subprocess wrapper from mutation.
       The `do_not_mutate` list was not changed here (gates are the triager's). Recommendation: the
       triager adds `src/mt4plc/plcverif/cli.py` with this reason.
