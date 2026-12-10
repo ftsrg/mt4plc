@@ -143,11 +143,12 @@ that target `fbMutant_<id>_T<k> : <target>_Mut_<id>`, `fbTestSuiteMutant_<id>_T<
 from `NumberOfFailedTests` by suite name. `CoUnit.RUN();` is called every cycle. A mutant
 evaluated by two targets appears once per target.
 
-Quirk (kept, copy-first): state 12 matches a suite by `FIND(<suite name>, '<instance name>') > 0`,
-so with 10 or more targets `fbTestSuiteReal_T1` also matches `..._T10` ... `..._T19` (and a
-mutant's `_T1` its `_T1x`), and those PLC-side flags can be wrong. The flags are diagnostics
-only: mt4plc takes every verdict from the xUnit report, matching suite names exactly
-(`outcomes.evaluate`).
+State 12 matches a suite by the end of its name: `RIGHT(<suite name>, <n>) = '<instance name>'`
+with `<n>` the number of characters of the instance name (clause H-U1). CoUnit names a suite
+`<device>.Application.MUT_RUNNER.<instance>`, so the instance name is the end of the name. (The
+copied code used `FIND(<suite name>, '<instance name>') > 0`, which also matched `..._T10` for
+`..._T1`; checkpoint 3 fixed that.) The flags are diagnostics only: mt4plc takes every verdict
+from the xUnit report, matching suite names exactly (`outcomes.evaluate`).
 
 ## Observed
 
@@ -218,10 +219,10 @@ pin it. `windows_text_defaults` is the fixture in `tests/conftest.py` (cp1252, C
       iState := 12;
   12:
       FOR i := 1 TO CoUnit.GVL_coUnit.NumberOfInitializedTestSuites DO
-          IF FIND(stResults.TestSuiteResults[i].Name, 'fbTestSuiteReal_T1') > 0 THEN
+          IF RIGHT(stResults.TestSuiteResults[i].Name, 18) = 'fbTestSuiteReal_T1' THEN
               bBaselinePassed_T1 := (stResults.TestSuiteResults[i].NumberOfFailedTests = 0);
           END_IF;
-          IF FIND(stResults.TestSuiteResults[i].Name, 'fbTestSuiteMutant_m_00000001_T1') > 0 THEN
+          IF RIGHT(stResults.TestSuiteResults[i].Name, 31) = 'fbTestSuiteMutant_m_00000001_T1' THEN
               bMutant_m_00000001_T1Killed := (stResults.TestSuiteResults[i].NumberOfFailedTests > 0);
           END_IF;
       END_FOR;
@@ -331,3 +332,55 @@ pin it. `windows_text_defaults` is the fixture in `tests/conftest.py` (cp1252, C
   stdout); an `OSError` is `RuntimeError("Unable to copy the CODESYS library cache")` with the
   `OSError` as `__cause__`. Testable with a fake `subprocess.run` on Windows only (the mutation
   run in WSL cannot see such a test; see the phase 4 report).
+
+## Checkpoint 3 clean-up
+
+Decided by the author on 2026-12-10 (TODO.md). **The change beyond §9.0** is H-U1 only; the rest
+states behaviour as found (no code change) or records simplifications that change no output.
+
+- **H-U1 (state 12 matches by the end of the suite name; change beyond §9.0).** For every
+  suite instance `<instance>` of the runner (`fbTestSuiteReal_T<k>`,
+  `fbTestSuiteMutant_<id>_T<k>`), state 12 contains exactly the condition line
+  `        IF RIGHT(stResults.TestSuiteResults[i].Name, <n>) = '<instance>' THEN`, where `<n>` is
+  `len(<instance>)` written in decimal (`fbTestSuiteReal_T1` gives 18, `fbTestSuiteReal_T10`
+  gives 19, `fbTestSuiteMutant_m_00000001_T1` gives 31), followed by the same assignment and
+  `END_IF;` lines as before. There is no `FIND(` in state 12. With 10 or more targets the
+  conditions of `_T1`, `_T10` and `_T11` are three different conditions (lengths 18, 19, 19;
+  different strings), none of which matches the suite of another. The rest of `MUT_RUNNER` is
+  unchanged. That the compiled `RIGHT` condition behaves so on the PLC is checked by the phase 4b
+  R6 run, not by a unit test.
+- **H-U2 (`<body>` of a mutant copy's `Call`, H-T3).** When `T` has an implementation, `<body>`
+  is the raw text of `T`'s source after its last `END_VAR` line (the line's own break is dropped,
+  see the example), with every line that consists only of `END_FUNCTION_BLOCK` (any case,
+  surrounding spaces ignored) emptied; blank lines and indentation in it are kept. Example: the
+  source `FUNCTION_BLOCK T\nVAR_INPUT\n  a:INT;\nEND_VAR\n\n  x := 1;\n\n  y := 2;\nEND_FUNCTION_BLOCK\n`
+  gives `<body> == "\n  x := 1;\n\n  y := 2;\n"`, so the file is `"METHOD Call\nVAR_INPUT\nEND_VAR\n\n"
+  + "\n  x := 1;\n\n  y := 2;\n" + "\nEND_METHOD\n"`. A source with no `END_VAR` line has its whole
+  text (without the `END_FUNCTION_BLOCK` lines) as its body.
+- **H-U3 (`schedule_runner`, the path in the `FileNotFoundError`, H-T14).** `<path>` is
+  `str(to_extended_path(<project_root>) / "Application.iecapp^" / "TaskConfiguration.json")`:
+  absolute, with the `\\?\` prefix on Windows, with the platform's separators.
+- **H-U4 (a header repeated in a comment, H-T7, H-T11, H-T12).** `discover_codesys4_project`
+  rejects a source with more than one declaration header, a header inside a comment included.
+  The cases of H-T7, H-T11 and H-T12 that need a second header-like line are therefore
+  reachable only with a source that changed after discovery (the test rewrites the file after
+  calling the layout function) or with a hand-built `Codesys4ProjectLayout`; tests build them
+  that way. The behaviour stated in those clauses (only the first header line is changed) is
+  unchanged.
+- **H-U5 (variable renaming also touches comment lines, H-T7, H-T9).** In a METHOD/PROPERTY file
+  of a mutant copy every line outside `VAR...END_VAR` sections and outside the `METHOD`,
+  `PROPERTY_GET`, `PROPERTY_SET`, `END_METHOD`, `END_PROPERTY` lines is renamed, comment lines
+  before the header included: with the FB variable `a`, the line `// a comment` becomes
+  `// _mut_a comment`. This stays as found (the renaming is textual).
+- **H-U6 (testing the Windows branches).** The branch on `os.name == "nt"` (the `robocopy` copy
+  of the library cache, H-T15) can be tested on any OS by replacing the module's `os` with an
+  object whose `name` is `"nt"` (for example `monkeypatch.setattr(harness, "os",
+  types.SimpleNamespace(name="nt"))`); this does not touch pathlib. A test that runs the real
+  `robocopy` is Windows only. The mutation run (WSL) excludes the robocopy block, see
+  `docs/mutation-exclusions.md`.
+- **H-U7 (simplification, no behaviour change).** In the renaming of METHOD/PROPERTY bodies the
+  flag "inside a VAR section" is set to true at a `VAR...` line; the copied code set it to
+  `not stripped.startswith("END_VAR")`, which was always true there (the line has just matched
+  `VAR\w*`, so it cannot start with `END_VAR`). H-T10 still holds.
+- The text encoding names are the constants of `mt4plc.textfile` (same values, H-T1 still
+  holds).
