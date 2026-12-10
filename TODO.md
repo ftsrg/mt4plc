@@ -413,9 +413,21 @@ Phase 5b (open; see `docs/phase-reports/phase-5b.md`):
       test_a_timeout_kills_only_the_started_process_tree`** (seen once in phase 5b's commit hook
       while a PLCverif job loaded the machine; it passed on the retry). Not phase 5b's code.
       Recommendation: the codesys package's owner looks at its timing margin.
-- [ ] **mutmut and `plcverif/cli.py`**: plan §6.3 excludes the subprocess wrapper from mutation.
+- [x] **mutmut and `plcverif/cli.py`**: plan §6.3 excludes the subprocess wrapper from mutation.
       The `do_not_mutate` list was not changed here (gates are the triager's). Recommendation: the
-      triager adds `src/mt4plc/plcverif/cli.py` with this reason.
+      triager adds `src/mt4plc/plcverif/cli.py` with this reason. *Closed by the triager: already
+      decided by the author on 2026-12-10 (checkpoint 3-5, "Phase 5": `plcverif/cli.py` is not
+      added to `do_not_mutate`). Left as it is.*
+- [ ] **`END_VAR` inside a string or comment ends the PLCverif interface block** (copied
+      `plcverif/harness.py` `_interface_variables`; found by the phase 5b triager while settling
+      the clean-room tester's HAR-B2 question). The block is read up to the first whole word
+      `END_VAR`, also inside `'...'` or `(* ... *)`, so `s : STRING := 'END_VAR';` in a
+      `VAR_INPUT` hides that input and every later one. If that leaves no inputs and no outputs,
+      the job is refused with "requires I/O declarations"; otherwise the harness silently drives
+      fewer inputs (the missing ones stay at their defaults, which can hide a difference). No
+      R1–R6 source has such a string or comment. Written into the contract as found (quirk, kept).
+      Options: (a) keep (copy-first); (b) skip string literals and comments when looking for
+      `END_VAR` (a change beyond §9.0, with a clause). Recommendation: (a) for release 1.
 
 Later:
 - About 20 s start-up per c4-cli call and 20–30 s per CODESYS 3.5 start; a persistent session

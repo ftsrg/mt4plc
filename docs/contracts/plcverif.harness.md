@@ -28,6 +28,15 @@ mutant source:
   An initial value after `:=` is dropped from the type, and the type is stripped.
 - Only one name per line is read: a line like `a, b : INT;` is not matched.
 - `VAR_IN_OUT` blocks are not inputs. (The regex needs `VAR_INPUT` exactly.)
+- **This reader does not follow rule 3's HAR-B2** (checked against the code, phase 5b triage). A
+  declaration ends at the first `;` after its `:`, inside a string literal or not. The type is
+  the text before the first `:=` (HAR-T2), so a `;` inside an initial value does not change the
+  type: `VAR_INPUT` / `  s : STRING := 'a;b';` / `  n : INT;` / `END_VAR` declares
+  `("s", "STRING")` and `("n", "INT")`. The rest of the line after that first `;` (`b';`) is not
+  read, as for any other line (the next declaration must start a line).
+- The block ends at the first whole word `END_VAR`, inside a string literal or a comment too:
+  `VAR_INPUT` / `  s : STRING := 'END_VAR';` / `  n : INT;` / `END_VAR` declares **no** input (the
+  block text is `  s : STRING := '`, which has no `;`). **quirk (kept, copy-first)**; see TODO.md.
 
 If there are no inputs and no outputs, it raises
 `ValueError("PLCverif comparison requires I/O declarations for <original_name>")` before writing
@@ -168,6 +177,10 @@ part of rule 3 above are unchanged.
     `x : INT :=;`, `x ::= 5;`, `x : INT :=\n;`, `x :\n:= 5;`;
   - still rewritten: `x : INT := 5;` becomes `x : INT;`; `x :INT:=5;` becomes `x :INT;`;
     `x : INT :=\n5;` becomes `x : INT;` (quirk (b), kept).
+  - The type holds no `;` anywhere, not only at its start (nor a quote or a line break, see
+    HAR-B2 and rule 3 above). A line whose text between the `:` and the `:=` has a `;` is left
+    unchanged: `x : A;B := 5;` and `x : INT; y := 5;` stay as they are. (The value may hold `;`
+    only inside string literals, HAR-B2.)
 - **HAR-B2, a `;` inside a string literal does not end the value.** The value is a sequence of
   string literals and other characters, and ends at the first `;` that is not inside a string
   literal. A string literal is `'...'` or `"..."` on one line; inside it, `$` followed by any
@@ -179,7 +192,11 @@ part of rule 3 above are unchanged.
   - `w : WSTRING := "a;b";` becomes `w : WSTRING;`.
   - `s : STRING := 'it$'s;x';` becomes `s : STRING;`.
   - A string that is not closed on its line makes the line unchanged:
-    `s : STRING := 'abc;` and `s : STRING := 'a := b;` stay as they are.
+    `s : STRING := 'abc;` and `s : STRING := 'a := b;` stay as they are. This holds wherever the
+    unclosed quote starts in the value, also after other characters or after a closed string:
+    `x : INT := 5 'a;`, `x : INT := 5 "a;`, `x : INT := 5 'a' 'b;` and `x : INT := 'a'b';`
+    stay as they are. A closed string may follow other characters: `x : INT := 5 'a';` becomes
+    `x : INT;`, and `x : INT := 5 'a'; // c` becomes `x : INT; // c`.
   - The type holds no quote character (`'` or `"`): a declaration whose text before `:=` has one
     is left unchanged.
   - A comment is not a string: in `x : INT := 5 (* ; *);` the value still ends at the `;` inside
