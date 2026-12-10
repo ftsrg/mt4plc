@@ -201,13 +201,13 @@ def _suite_mutants(
 class CodesysRunner:
     def __init__(
         self,
-        backend: Callable[[CodesysProject], Backend] | None = None,
+        backend: Callable[[CodesysProject], Backend],
         *,
         environ: Mapping[str, str] | None = None,
         lock: Callable[[str], AbstractContextManager[None]] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._backend_for = backend or _tool_backend
+        self._backend_for = backend
         self._environ = environ
         self._lock = lock or (
             lambda label: codesys_lock(label, wait_s=LOCK_WAIT_S, on_wait=tell_waiting)
@@ -243,7 +243,13 @@ class CodesysRunner:
             compiled = backend.compile(root, folder / "out", folder / "c4cli_compile.log")
         versions = backend.versions(compiled)
         if not compiled.ok:
-            original = _Original(folder, False, _compile_messages(compiled), (), versions)
+            original = _Original(
+                folder,  # pragma: no mutate - read only when ok (mutation-exclusions #14)
+                False,
+                _compile_messages(compiled),
+                (),
+                versions,
+            )
         else:
             with self._timed(stages, "build"):
                 inventory = backend.materialize(root, folder / PROJECT35, folder)
@@ -463,10 +469,3 @@ class _Timer(AbstractContextManager["_Timer"]):
         elapsed = self.clock() - self.started
         total = self.timings.get(self.stage, 0.0) + elapsed
         self.timings[self.stage] = round(total, TIMING_DECIMALS)
-
-
-def _tool_backend(project: CodesysProject) -> Backend:  # pragma: no cover - the real tools
-    """The real tools (``backend.py`` imports this module, so it is imported here, when used)."""
-    from mt4plc.platforms.codesys.backend import ToolBackend  # noqa: PLC0415 - import cycle
-
-    return ToolBackend(project, os.environ)
