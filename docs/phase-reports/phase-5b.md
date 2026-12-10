@@ -240,7 +240,7 @@ PROPERTY, R3 (as far as mt4plc can go).
 | 375cd19 | `plcverif/step7.py`, applied in `sources.comparison_set`; names mapped back in `analyse` |
 | fc00a4a | `verify plcverif`: live mutants only; METHOD / PROPERTY mutants skipped with a message |
 | f35524f | P1–P14: simplifications and rows 20–23 |
-| (next) | Rows 21 and 23 and their pragmas dropped (author's decision); report and TODO updated |
+| dbd6bf5 | Rows 21 and 23 and their pragmas dropped (author's decision); report and TODO updated |
 | a39b3cd | Hypothesis deadline of the harness structure invariant |
 | 39eb232 | TODO.md: phase 5 items checked off, phase 5b questions |
 | (last) | this report |
