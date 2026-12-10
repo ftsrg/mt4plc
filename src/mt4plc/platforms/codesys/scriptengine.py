@@ -39,9 +39,16 @@ Changes beyond imports and names (listed in the phase 4 report):
   (``read1``) instead of waiting for 8192 characters, and ``collect`` does not close a pipe whose
   reader is still blocked. Before, a grandchild that kept a pipe open made ``collect`` wait until
   it exited, and the output read so far was lost.
+* phase 4b (author decision 2026-12-10, ``run --timeout``): ``build_run_campaign_script`` and
+  ``run_campaign_in_project`` take ``run_seconds`` (default ``DEFAULT_RUN_SECONDS``, 60: the old
+  fixed loop), which the run template's test loop uses (``__RUN_SECONDS__``); ``_run_script``
+  takes ``timeout_seconds``, and ``run_campaign_in_project`` gives a run longer than the default
+  that much more than ``SCRIPT_TIMEOUT_SECONDS`` (and calls ``_run_script`` as before otherwise).
+  Contract clauses S-4b1 to S-4b4.
 """
 
 import codecs
+import functools
 import io
 import json
 import os
@@ -59,6 +66,7 @@ from mt4plc.platforms.codesys.layout import to_normal_path
 from mt4plc.platforms.codesys.results import CoUnitResultParser, MutantStatus
 
 RUNTIME_RESULT_PATH = "PlcLogic/coUnit_xunit_testresults.xml"
+DEFAULT_RUN_SECONDS = 60  # phase 4b: how long the run job lets the tests run by default
 USER_VARIABLE = "MT4PLC_CODESYS_USER"
 PASSWORD_VARIABLE = "MT4PLC_CODESYS_PASSWORD"  # pragma: allowlist secret - a variable name
 
@@ -106,9 +114,12 @@ class ScriptBuilder:
         with_credentials: bool = True,
         remote_result_path: str = RUNTIME_RESULT_PATH,
         messages_path: str | None = None,
+        run_seconds: int = DEFAULT_RUN_SECONDS,
     ) -> str:
         """
         Build script to compile, download, and run mutation tests.
+
+        The tests run for ``run_seconds`` (a positive whole number; phase 4b, ``run --timeout``).
 
         Args:
             proj_path: Path to the .project file
@@ -123,6 +134,10 @@ class ScriptBuilder:
             raise ValueError("A result path is required")
         if not remote_result_path:
             raise ValueError("A remote result path is required")
+        if isinstance(run_seconds, bool) or not isinstance(run_seconds, int) or run_seconds < 1:
+            raise ValueError(
+                f"The run time must be a positive whole number of seconds: {run_seconds!r}"
+            )
 
         harness_names = []
         for harness in harnesses:
@@ -157,6 +172,7 @@ class ScriptBuilder:
                     (messages_path or (result_path + ".codesys.log")) + ".phase"
                 ),
                 "__CREDENTIALS_BLOCK__": credentials_block,
+                "__RUN_SECONDS__": repr(run_seconds),
             },
         )
 
@@ -331,8 +347,13 @@ class Codesys35Adapter:
         profile_name: str | None = None,
         extra_args: list[str] | None = None,
         step_name: str = "script",
+        timeout_seconds: float | None = None,
     ) -> "subprocess.CompletedProcess[str]":
-        """Execute one generated CODESYS Python script for a project."""
+        """Execute one generated CODESYS Python script for a project.
+
+        ``timeout_seconds`` bounds the script (``SCRIPT_TIMEOUT_SECONDS`` when ``None``).
+        """
+        limit = self.SCRIPT_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
         safe_step_name = (
             "".join(
                 character if character.isalnum() or character in ("_", "-") else "_"
@@ -451,7 +472,7 @@ class Codesys35Adapter:
                     env=self.env,
                 )
                 drain = _Drain(process)
-                deadline = time.monotonic() + self.SCRIPT_TIMEOUT_SECONDS
+                deadline = time.monotonic() + limit
                 while not os.path.isfile(marker_file):
                     return_code = process.poll()
                     if return_code is not None:
@@ -477,7 +498,7 @@ class Codesys35Adapter:
                             )
                         raise RuntimeError(
                             "CODESYS script did not signal completion within "
-                            f"{self.SCRIPT_TIMEOUT_SECONDS} seconds.\n"
+                            f"{limit} seconds.\n"
                             + redact(f"CODESYS output:\n{stdout}\n{stderr}", self.secrets)
                         )
                     time.sleep(0.25)
@@ -575,6 +596,7 @@ class Codesys35Adapter:
         profile_name: str | None = None,
         extra_args: list[str] | None = None,
         messages_path: str | None = None,
+        run_seconds: int = DEFAULT_RUN_SECONDS,
     ) -> dict[tuple[str, int], MutantStatus]:
         """
         Execute mutation testing campaign in CODESYS.
@@ -618,8 +640,17 @@ class Codesys35Adapter:
             gateway_name=gateway_name,
             device_address=device_address,
             messages_path=messages_path,
+            run_seconds=run_seconds,
         )
-        self._run_script(
+        # phase 4b: a run longer than the default gets that much more time; the call is
+        # unchanged otherwise
+        longer = run_seconds - DEFAULT_RUN_SECONDS
+        run_script = self._run_script
+        if longer > 0:
+            run_script = functools.partial(
+                self._run_script, timeout_seconds=self.SCRIPT_TIMEOUT_SECONDS + longer
+            )
+        run_script(
             project_path=project_path,
             script_content=script,
             profile_name=profile_name,

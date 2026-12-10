@@ -227,3 +227,38 @@ Added after the phase 4 mutation run 7 (the `_Drain` fix, change 19). The same s
 
 Equivalent (no clause): the `cast(...)` type strings in `_Drain._read` have no effect at run
 time, and the `read1` size (8192) only sets how much is read at once.
+
+## Phase 4b changes
+
+Author decision 2026-12-10: `run --timeout` bounds the PLC run (default 60 s) and is passed
+through to the run job. A change to copied code beyond plan §9.0 (phase 4b report).
+
+- **S-4b1 (the run time in the script).** `build_run_campaign_script(..., run_seconds=60)` takes
+  a keyword `run_seconds`, the number of seconds the job lets the tests run: it polls the
+  exception bit once a second, as before, for `run_seconds` rounds instead of a fixed 60. The
+  rendered script holds the value as a Python integer literal in that loop (`range(<n>)`); the
+  default gives exactly the script of before. A value that is not a positive `int` is a
+  `ValueError` whose message contains the value's `repr`: `0`, `-5`, `1.5`, `"60"`, `None` and
+  `True` are refused (a `bool` is not taken as a number); `1` is accepted. The required-path
+  checks above come first.
+- **S-4b2 (the module constant).** `DEFAULT_RUN_SECONDS` is `60`; it is the default of
+  `run_seconds` in S-4b1 and S-4b3.
+- **S-4b3 (the campaign passes it on).** `run_campaign_in_project(..., run_seconds=60)` builds the
+  script with that `run_seconds`. When `run_seconds` is at most `DEFAULT_RUN_SECONDS`, it calls
+  `_run_script` exactly as before (the arguments listed above, no others). When it is longer, it
+  adds the keyword `timeout_seconds = SCRIPT_TIMEOUT_SECONDS + (run_seconds -
+  DEFAULT_RUN_SECONDS)` (the adapter's attribute at call time, so a test that sets
+  `SCRIPT_TIMEOUT_SECONDS` sees it): a longer run gets that much more time before the job is
+  killed. A `run_seconds` that S-4b1 refuses is that `ValueError`, raised before `_run_script`
+  is called (an old report at `result_path` is already deleted then, as before).
+- **S-4b4 (`_run_script`'s limit).** `_run_script` takes a keyword `timeout_seconds` (default
+  `None`). `None` means `SCRIPT_TIMEOUT_SECONDS`, as before; a number replaces it for this call:
+  the job is killed after that many seconds, and the `RuntimeError` says
+  `CODESYS script did not signal completion within <timeout_seconds> seconds.` (the number as
+  given, e.g. `930` or `2.5`).
+
+Context for the tester (new code, tested by the builder): the runner gives the backend the run
+time (60 for a check's baseline, `ceil(--timeout)` for a run, 60 without `--timeout`); the backend
+passes it to `run_campaign_in_project(run_seconds=...)`.
+
+Fixtures: none new; the recorded run job outputs above are unchanged (they ran with 60 s).
