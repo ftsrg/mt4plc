@@ -10,6 +10,7 @@ expected values are worked out by hand.
 from __future__ import annotations
 
 import csv
+import dataclasses
 import json
 import shutil
 from collections.abc import Callable, Sequence
@@ -135,6 +136,25 @@ def test_a_counterexample(tmp_path: Path) -> None:
     ]
     # the job: the mutant id, the sources in harness order, the NuSMV timeout
     assert tool.calls == [("m_1", [f"{FB}.scl", f"{FB}_Mut_m_1.scl", "test.scl"], 60)]
+
+
+def test_names_renamed_for_plcverif_are_mapped_back(tmp_path: Path) -> None:
+    # As if plcverif/step7 had renamed the target to S7_X and two of its variables (phase 5b):
+    # the result and its rows use the project's names, the job the renamed target.
+    renamed = dataclasses.replace(
+        _source_set(), target="S7_X", names=(("S7_X", FB), ("x0", "In0"), ("y1", "Out1"))
+    )
+    tool = Recorded(CEX)
+    result = analyse(tool, renamed, mutant_id="m_1", job_dir=tmp_path / "job", nusmv_timeout=60)
+    assert (result.outcome, result.target) == ("counterexample", FB)
+    with (CEX / "tests.csv").open(encoding="utf-8", newline="") as stream:
+        recorded = list(csv.reader(stream))
+    back = {"sut.x0": f"{FB}.In0", "sut.y1": f"{FB}.Out1"}
+    assert [r.as_csv_row() for r in result.rows] == [
+        ("m_1", state, direction, back.get(variable, variable.replace("sut.", f"{FB}.")), value)
+        for _, state, direction, variable, value in recorded
+    ]
+    assert tool.calls[0][1][0] == "S7_X.scl"
 
 
 def test_equivalent(tmp_path: Path) -> None:

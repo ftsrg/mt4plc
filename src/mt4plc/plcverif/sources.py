@@ -21,6 +21,16 @@ tests judge it:
 Texts are normalized first (CRLF to LF, then :meth:`VerifExporter.normalize_plcverif_source`).
 Renaming and identifier search skip comments and string literals; a name after ``.`` (a member)
 is never renamed. ST names are case-insensitive, and so is the matching here.
+
+Last, all the texts of the set go through :func:`mt4plc.plcverif.step7.adapt` together (phase 5b):
+type aliases are inlined (an alias-only declaration is left out), names PLCverif's STEP 7 parser
+reserves are renamed, and positional calls of the set's own functions get parameter names.
+:attr:`SourceSet.names` maps each renamed name back to the project's spelling.
+
+A helper mutant is judged on the target **transitively**: every POU on a call path to the helper,
+however deep, gets a mutant copy. The CoUnit harness of the codesys platform reaches only helpers
+the target calls directly, so PLCverif may report a counterexample for a helper two calls deep
+that no CoUnit test observes that way. The author keeps the transitive rule (2026-12-10).
 """
 
 from __future__ import annotations
@@ -32,6 +42,7 @@ from typing import TYPE_CHECKING
 
 from mt4plc.model.source import offset_of
 from mt4plc.mutation import apply
+from mt4plc.plcverif import step7
 from mt4plc.plcverif.harness import VerifExporter
 from mt4plc.textfile import ENCODING
 
@@ -63,7 +74,9 @@ class SourceSet:
     """What PLCverif gets for one mutant (texts normalized, LF line endings).
 
     ``dependencies`` maps file names (relative to the job folder, ``/``-separated) to texts, in
-    the order PLCverif is given them.
+    the order PLCverif is given them. ``target`` and ``mutant_name`` are the names PLCverif sees;
+    ``names`` maps each name renamed for PLCverif (:mod:`mt4plc.plcverif.step7`) to the project's
+    spelling.
     """
 
     target: str
@@ -71,6 +84,11 @@ class SourceSet:
     original_text: str
     mutant_text: str
     dependencies: tuple[tuple[str, str], ...]
+    names: tuple[tuple[str, str], ...] = ()
+
+    def project_name(self, name: str) -> str:
+        """The project's name for a name PLCverif reports (unchanged if it was not renamed)."""
+        return dict(self.names).get(name, name)
 
 
 def normalize(text: str) -> str:
@@ -215,24 +233,38 @@ def comparison_set(
         text = mutated if key == mutated_pou.upper() else pous[key][1]
         return rename(text, renamed)
 
-    dependencies: list[tuple[str, str]] = []
+    pou_files: list[tuple[str, str]] = []  # (POU name, text), the target and its copy excluded
     for key, (name, text) in pous.items():
         if key != target_key:
-            dependencies.append((f"{DEPENDENCY_DIR}/{name}.scl", text))
+            pou_files.append((name, text))
     for key in sorted(chain - {target_key}):
-        name = pous[key][0]
-        dependencies.append((f"{DEPENDENCY_DIR}/{renamed[name]}.scl", mutant_copy(key)))
+        pou_files.append((renamed[pous[key][0]], mutant_copy(key)))
     included_texts = [text for _, text in pous.values()] + [mutant_copy(k) for k in chain]
-    for number, (declared, text) in enumerate(_declarations(declarations, included_texts), start=1):
-        file = declared if declared is not None else f"declaration_{number}"
-        dependencies.append((f"{DEPENDENCY_DIR}/{file}.scl", text))
+    declared = _declarations(declarations, included_texts)
+    adapted = step7.adapt(
+        [pous[target_key][1], mutant_copy(target_key), *(text for _, text in pou_files)],
+        [text for _, text in declared],
+    )
+    original_text, mutant_text, *pou_texts = adapted.pous
+    dependencies = [
+        (f"{DEPENDENCY_DIR}/{adapted.name(name)}.scl", text)
+        for (name, _), text in zip(pou_files, pou_texts, strict=True)
+    ]
+    for number, ((declared_name, _), adapted_text) in enumerate(
+        zip(declared, adapted.declarations, strict=True), start=1
+    ):
+        if adapted_text is None:  # only type aliases, inlined
+            continue
+        file = adapted.name(declared_name) if declared_name else f"declaration_{number}"
+        dependencies.append((f"{DEPENDENCY_DIR}/{file}.scl", adapted_text))
 
     return SourceSet(
-        target=target_name,
-        mutant_name=renamed[target_name],
-        original_text=pous[target_key][1],
-        mutant_text=mutant_copy(target_key),
+        target=adapted.name(target_name),
+        mutant_name=adapted.name(renamed[target_name]),
+        original_text=original_text,
+        mutant_text=mutant_text,
         dependencies=tuple(dependencies),
+        names=tuple(adapted.original.items()),
     )
 
 

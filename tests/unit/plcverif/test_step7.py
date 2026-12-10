@@ -1,0 +1,284 @@
+"""plcverif/step7.py: rewriting a job's sources for PLCverif's STEP 7 parser (phase 5b).
+
+Expected values are worked out by hand from the module docstring's rules. The reserved names come
+from PLCverif's grammar (``Step7Language.xtext`` and ``InternalStep7LanguageLexer.g`` in the
+installed ``cern.plcverif.plc.step7`` plugin); the R3 texts are the fixture's
+(tests/fixtures/reference/R3_ft_avg), whose recorded PLCverif logs show the two parse errors
+these rewrites remove.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from mt4plc.plcverif.step7 import (
+    RESERVED_WORDS,
+    Adapted,
+    adapt,
+    function_inputs,
+    is_reserved,
+    mask,
+    named_calls,
+)
+
+INC1 = (
+    "FUNCTION INC1:INT\n\n\tVAR_INPUT\n\t\tX :\tINT;\n\t\tN :\tINT;\n\tEND_VAR\n\n"
+    "\tIF X >= N - 1 THEN\n\t\tINC1 := 0;\n\tELSE\n\t\tINC1 := X + 1;\n\tEND_IF;\nEND_FUNCTION\n"
+)
+ALIAS = "TYPE oscat_delay_buf :\n\tARRAY [0..31]   OF REAL;\nEND_TYPE\n"
+
+
+# ====================================================================== reserved names
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "OK",
+        "ok",
+        "Name",
+        "BEGIN",
+        "TITLE",
+        "VOID",
+        "nop",
+        "S5TIME",
+        "Tia300",
+        "DB",
+        "dw",
+        "MW10",  # a memory address: (I|Q|M|L|PQ|PI)(B|D|W)<digits>
+        "ib0",
+        "PQW2",
+        "PIB1_0",
+        "LD5",
+        "DBW4",  # a data block field: DB(B|D|W)<digits>, D(D|W)<digits>
+        "DD7",
+        "DW2",
+        "T1",  # a timer or a counter
+        "c5",
+        "T1_2",
+        "REGION",  # read up to the end of the line
+        "region_a",
+        "END_REGIONS",
+    ],
+)
+def test_reserved(name: str) -> None:
+    assert is_reserved(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "N",  # R3's input: not reserved (a job using it verifies, see the module docstring)
+        "IN",
+        "I",  # StlKeyword and memory prefixes are names in STEP 7 (rule IdLike)
+        "X",
+        "L",
+        "MX",
+        "IW",
+        "SET",
+        "INC",
+        "SIN",
+        "TO",
+        "IF",  # CODESYS keywords are never renamed
+        "INT",
+        "TIME",
+        "DIV",
+        "EN",
+        "T",
+        "TON",
+        "T1x",
+        "DBX",
+        "MW",
+        "MW1A",
+        "Speed",
+        "OK_1",
+    ],
+)
+def test_not_reserved(name: str) -> None:
+    assert not is_reserved(name)
+
+
+def test_the_reserved_words_are_upper_case_and_not_codesys_keywords() -> None:
+    assert all(word == word.upper() for word in RESERVED_WORDS)
+    assert not RESERVED_WORDS & {"IF", "AND", "INT", "TIME", "STRING", "VAR", "END_VAR", "EN"}
+
+
+# ====================================================================== mask
+
+
+def test_mask_blanks_comments_pragmas_and_strings_keeping_positions() -> None:
+    text = "a := 'x,y'; (* c,\nd *) b := \"w$\"z\"; // e(\n{attribute 'f'} g"
+    masked = mask(text)
+    assert len(masked) == len(text)
+    # "'x,y'" 5, "(* c," 5, "d *)" 4, the WSTRING 6, "// e(" 5, the pragma 15 characters
+    assert masked == (
+        "a := "
+        + " " * 5
+        + "; "
+        + " " * 5
+        + "\n"
+        + " " * 4
+        + " b := "
+        + " " * 6
+        + "; "
+        + " " * 5
+        + "\n"
+        + " " * 15
+        + " g"
+    )
+
+
+# ====================================================================== function inputs
+
+
+def test_function_inputs_of_r3_inc1() -> None:
+    assert function_inputs(INC1) == ("INC1", ("X", "N"))
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("FUNCTION F : INT\nVAR_INPUT\n a, b : INT;\n c:BOOL;\nEND_VAR\n", ("F", ("a", "b", "c"))),
+        (  # several VAR_INPUT sections, comments and a CONSTANT qualifier
+            "(* head *) FUNCTION F : INT\nVAR_INPUT CONSTANT\n a : INT; (* x : y; *)\nEND_VAR\n"
+            "VAR\n t : INT;\nEND_VAR\nVAR_INPUT\n b : INT := 3;\nEND_VAR\n",
+            ("F", ("a", "b")),
+        ),
+        ("FUNCTION F : INT\nVAR\n t : INT;\nEND_VAR\nF := 1;\n", ("F", ())),
+    ],
+)
+def test_function_inputs(text: str, expected: tuple[str, tuple[str, ...]]) -> None:
+    assert function_inputs(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "FUNCTION_BLOCK F\nVAR_INPUT\n a : INT;\nEND_VAR\n",
+        "PROGRAM P\nVAR_INPUT\n a : INT;\nEND_VAR\n",
+        "FUNCTION F : INT\nVAR_INPUT\n a : INT;\nEND_VAR\nVAR_OUTPUT\n q : INT;\nEND_VAR\n",
+        "FUNCTION F : INT\nVAR_IN_OUT\n a : INT;\nEND_VAR\n",
+        "FUNCTION F : INT\nVAR_INPUT\n a AT %IX0.0 : BOOL;\nEND_VAR\n",
+    ],
+)
+def test_function_inputs_refuses(text: str) -> None:
+    assert function_inputs(text) is None
+
+
+# ====================================================================== named calls
+
+FUNCTIONS = {"INC1": ("X", "N"), "F": ("P", "Q")}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("i := INC1(i, N);", "i := INC1(X := i, N := N);"),  # R3 DELAY line 33
+        ("i := INC1( i ,N );", "i := INC1( X := i ,N := N );"),  # spacing kept
+        ("i := inc1(i, n);", "i := inc1(X := i, N := n);"),  # names are case-insensitive
+        ("i := INC1 (i, N);", "i := INC1 (X := i, N := N);"),
+        ("y := INC1(INC1(a, b), N);", "y := INC1(X := INC1(X := a, N := b), N := N);"),
+        ("y := INC1(g(a, b), buf[i, j]);", "y := INC1(X := g(a, b), N := buf[i, j]);"),
+        ("y := F('a,b', c);", "y := F(P := 'a,b', Q := c);"),
+        ("y := INC1(i (* a, b *), N);", "y := INC1(X := i (* a, b *), N := N);"),
+        ("y := INC1(i,\n\tN);", "y := INC1(X := i,\n\tN := N);"),
+    ],
+)
+def test_positional_calls_get_parameter_names(text: str, expected: str) -> None:
+    assert named_calls(text, FUNCTIONS) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "y := INC1(i);",  # a single argument may stay unnamed
+        "y := INC1();",
+        "y := INC1(X := i, N := N);",  # already named
+        "y := INC1(i, N := N);",  # mixed
+        "y := INC1(i, Q => N);",
+        "y := INC1(a, b, c);",  # not as many arguments as inputs
+        "y := LIMIT(0, N, 32);",  # not a function of the job
+        "y := inst.INC1(i, N);",  # a method
+        "y := INC1(i, N;",  # not closed
+        "(* INC1(i, N) *) s := 'INC1(i, N)';",  # comments and strings are not code
+    ],
+)
+def test_calls_left_as_they_are(text: str) -> None:
+    assert named_calls(text, FUNCTIONS) == text
+
+
+# ====================================================================== adapt
+
+
+def test_adapt_r3_inlines_the_alias_and_names_the_calls() -> None:
+    delay = (
+        "FUNCTION_BLOCK DELAY\n\tVAR\n\t\tbuf :\toscat_delay_buf;\n\t\ti :\tINT;\n\tEND_VAR\n"
+        "\ti := INC1(i, N);\nEND_FUNCTION_BLOCK\n"
+    )
+    adapted = adapt([delay, INC1], [ALIAS])
+    assert adapted.pous == (
+        "FUNCTION_BLOCK DELAY\n\tVAR\n\t\tbuf :\tARRAY [0..31] OF REAL;\n\t\ti :\tINT;\n\tEND_VAR\n"
+        "\ti := INC1(X := i, N := N);\nEND_FUNCTION_BLOCK\n",
+        INC1,
+    )
+    assert adapted.declarations == (None,)  # it held only the alias
+    assert (dict(adapted.renamed), dict(adapted.original)) == ({}, {})
+
+
+def test_adapt_keeps_structs_enums_and_other_text_of_a_declaration() -> None:
+    struct = "TYPE S :\nSTRUCT\n  a : INT;\nEND_STRUCT\nEND_TYPE\n"
+    enum = "TYPE E : (red, green) := red;\nEND_TYPE\n"
+    mixed = "TYPE A : INT := 5;\nEND_TYPE\n" + struct
+    adapted = adapt(["FUNCTION_BLOCK F\nVAR\n s : S; e : E; a : A;\nEND_VAR\n"], [mixed, enum])
+    assert adapted.declarations == ("\n" + struct, enum)
+    assert adapted.pous == ("FUNCTION_BLOCK F\nVAR\n s : S; e : E; a : INT;\nEND_VAR\n",)
+
+
+def test_adapt_resolves_aliases_of_aliases_and_skips_members_and_comments() -> None:
+    declarations = ["TYPE B : ARRAY [1..2] OF A; END_TYPE\n", "TYPE A : INT; END_TYPE\n"]
+    pou = "FUNCTION_BLOCK F\nVAR\n x : B; (* B *)\nEND_VAR\nx[1] := s.B + A#1;\n"
+    adapted = adapt([pou], declarations)
+    assert adapted.pous == (
+        "FUNCTION_BLOCK F\nVAR\n x : ARRAY [1..2] OF INT; (* B *)\nEND_VAR\nx[1] := s.B + A#1;\n",
+    )
+    assert adapted.declarations == (None, None)
+
+
+def test_adapt_renames_reserved_names_everywhere() -> None:
+    fb = (
+        "FUNCTION_BLOCK F\nVAR_INPUT\n  Ok : BOOL;\n  dw : WORD;\nEND_VAR\n"
+        "VAR\n  t1 : G;\nEND_VAR\n"
+        "t1(OK := ok);\ndw := DW#16#FF; (* OK *)\nmsg := 'OK';\n"
+    )
+    g = "FUNCTION_BLOCK G\nVAR_INPUT\n  OK : BOOL;\nEND_VAR\nIF t1.OK THEN END_IF;\n"
+    adapted = adapt([fb, g])
+    assert adapted.pous == (
+        "FUNCTION_BLOCK F\nVAR_INPUT\n  S7_Ok : BOOL;\n  S7_dw : WORD;\nEND_VAR\n"
+        "VAR\n  S7_t1 : G;\nEND_VAR\n"
+        "S7_t1(S7_Ok := S7_Ok);\nS7_dw := DW#16#FF; (* OK *)\nmsg := 'OK';\n",
+        "FUNCTION_BLOCK G\nVAR_INPUT\n  S7_Ok : BOOL;\nEND_VAR\nIF S7_t1.S7_Ok THEN END_IF;\n",
+    )
+    # the first spelling seen names the new name; it maps back to that spelling
+    assert dict(adapted.renamed) == {"DW": "S7_dw", "OK": "S7_Ok", "T1": "S7_t1"}
+    assert dict(adapted.original) == {"S7_dw": "dw", "S7_Ok": "Ok", "S7_t1": "t1"}
+    assert adapted.name("ok") == "S7_Ok"
+    assert adapted.name("Speed") == "Speed"
+
+
+def test_adapt_avoids_names_that_are_taken() -> None:
+    adapted = adapt(["FUNCTION_BLOCK F\nVAR\n OK, s7_ok, S72_OK : BOOL;\nEND_VAR\n"])
+    assert adapted.pous == ("FUNCTION_BLOCK F\nVAR\n S73_OK, s7_ok, S72_OK : BOOL;\nEND_VAR\n",)
+    assert dict(adapted.original) == {"S73_OK": "OK"}
+
+
+def test_adapt_names_calls_of_renamed_and_mutant_functions() -> None:
+    # the function list is read after the renaming, from every POU text of the job
+    fn = "FUNCTION Fn_Mut_m_1 : INT\nVAR_INPUT\n name : INT;\n b : INT;\nEND_VAR\n"
+    adapted = adapt(["y := Fn_Mut_m_1(a, NAME);\n", fn])
+    # the first spelling seen is the call's NAME
+    assert adapted.pous[0] == "y := Fn_Mut_m_1(S7_NAME := a, b := S7_NAME);\n"
+
+
+def test_adapt_without_anything_to_do() -> None:
+    texts = ["FUNCTION_BLOCK F\nVAR_INPUT\n a : INT;\nEND_VAR\nb := a;\n"]
+    assert adapt(texts) == Adapted(tuple(texts), ())
