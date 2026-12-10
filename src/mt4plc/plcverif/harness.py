@@ -7,8 +7,9 @@ with LF line endings (mt4plc writes no CR). Phase 5b (author, 2026-12-10; change
 rule 3 of the normalization refuses a whitespace-only type or value, and no longer cuts a value at
 a ``;`` inside a string literal. Phase 5b simplifications (no behaviour change; equivalent mutants
 P12 to P14 of the phase 5 triage): rules 1 and 2 and the interface pattern are written in lower
-case with an inline ``(?i)``, the type is cut with ``partition(":=")``, and the section names carry
-a pragma (``docs/mutation-exclusions.md`` row 23). The contract is
+case with an inline ``(?i)``, and the type is cut with ``partition(":=")``. P12's lower-case
+``"input"`` / ``"output"`` mutants are left as survivors (author, 2026-12-10: no pragma may hide a
+killable mutant, and the ``XX`` mutants on the same literals are killable). The contract is
 ``docs/contracts/plcverif.harness.md``.
 """
 
@@ -37,14 +38,8 @@ class VerifExporter:
         output_dir: str | Path,
     ) -> list[Path]:
         """Export a native CODESYS source pair and a comparison harness."""
-        inputs = self._interface_variables(
-            original_source,
-            "INPUT",  # pragma: no mutate - row 23: the section is matched case-insensitively
-        )
-        outputs = self._interface_variables(
-            original_source,
-            "OUTPUT",  # pragma: no mutate - row 23: the section is matched case-insensitively
-        )
+        inputs = self._interface_variables(original_source, "INPUT")
+        outputs = self._interface_variables(original_source, "OUTPUT")
         if not inputs and not outputs:
             raise ValueError(f"PLCverif comparison requires I/O declarations for {original_name}")
 

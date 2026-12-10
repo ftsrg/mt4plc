@@ -454,6 +454,14 @@ Later:
       at init); conversion time on large projects (SEQUENCE_8 > 3600 s).
 
 ## Decided
+- 2026-12-10 (author, during phase 5b): **no `# pragma: no mutate` may hide a mutant that a test
+  kills or could kill.** Where a pragma's node would also hide a killable sibling, the pragma and its
+  row are dropped, and the equivalent mutant stays a survivor, listed in the phase report with its
+  argument. Code is not moved to module level to escape mutation. Applied in phase 5b: rows 20 and 22
+  kept (each `""` is alone on its line and hides only its `"XXXX"` mutant); rows 21 (P8) and 23 (P12)
+  dropped, leaving 3 equivalent survivors in `plcverif` (`docs/phase-reports/phase-5b.md`, "Survivors
+  left on purpose"). Phase 5b's P11 (`textfile.ENCODING`) and P1/P13/P14 (lower-case patterns with
+  `(?i)`) are accepted.
 - 2026-12-10 (checkpoint 3-5, author). Open items above that these answer are checked off by the work
   package that carries them out (phase 4b, phase 5b, gate clean-up, phase 6).
   - **Phase 3.** counit P1-P6: exclusions for P1, P3, P4, simplifications for P2, P5, P6. The 8

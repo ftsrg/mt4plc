@@ -33,8 +33,9 @@ step. No CODESYS runs were made. The PLCverif runs are listed below. `nox -s mut
      see "R3 findings" below and TODO.md.
 5. **P1–P14** (equivalent mutants in the copied PLCverif code). Each was re-checked against the code
    and against mutmut 3.10's generated mutants (the case mutants of raw strings keep `\s`, `\w`
-   and `\b`; seen in the WSL mutation cache). Four got a pragma and a row (20–23). The others were
-   removed by simplifying the code without changing behaviour. See "P1–P14" below.
+   and `\b`; seen in the WSL mutation cache). Two got a pragma and a row (20, 22). Two stay as
+   survivors on purpose (P8, P12; author's decision below). The others were removed by simplifying
+   the code without changing behaviour. See "P1–P14" below.
 6. **Hypothesis deadline** of `test_harness_structure_invariant`: `deadline=timedelta(seconds=2)`.
    This is a test-setting change: typical examples take 1–33 ms (three runs with
    `--hypothesis-show-statistics`), but the first example has gone over the default 200 ms on a
@@ -53,10 +54,10 @@ No new file was copied. The copied files changed as follows.
 | File | Change | Kind |
 |---|---|---|
 | `plcverif/harness.py` | Rule 3: HAR-B1 (a whitespace-only type or value is refused) and HAR-B2 (a `;` in a string literal does not end the value) | **behaviour change beyond §9.0** (author-approved fixes (a) and (c)); clauses HAR-B1, HAR-B2 |
-| `plcverif/harness.py` | Rules 1 and 2 and the interface pattern are written in lower case with an inline `(?i)` / `(?im)` instead of mixed case under `re.IGNORECASE`; `split(":=", 1)[0]` became `partition(":=")[0]`; the `"INPUT"` / `"OUTPUT"` arguments each sit on their own line with a pragma (row 23) | simplification, no behaviour change (P12–P14) |
+| `plcverif/harness.py` | Rules 1 and 2 and the interface pattern are written in lower case with an inline `(?i)` / `(?im)` instead of mixed case under `re.IGNORECASE`; `split(":=", 1)[0]` became `partition(":=")[0]` | simplification, no behaviour change (P12–P14) |
 | `plcverif/results.py` | Result pattern in lower case with an inline `(?i)`; `not beginnings or len(beginnings) != len(endings)`; `rpartition(".")[2]`; `parse_counterexample_file` no longer passes the unused `pou_name` on | simplification, no behaviour change (P1–P4) |
 | `plcverif/cli.py` | `_text` decodes with `bytes.decode`'s default codec (UTF-8) | simplification, no behaviour change (P5) |
-| `plcverif/outcomes.py` | The dead store `detail = ""` is removed; rule 6 uses `findall(...)[-1]` without the `or [""]` fallback; files are opened with `textfile.ENCODING`; three literals carry a pragma on exploded lines (rows 20–22) | simplification, no behaviour change (P6–P11) |
+| `plcverif/outcomes.py` | The dead store `detail = ""` is removed; rule 6 uses `findall(...)[-1]` without the `or [""]` fallback; files are opened with `textfile.ENCODING`; two `""` literals carry a pragma, each on a line of its own (rows 20, 22) | simplification, no behaviour change (P6–P11) |
 | `tests/unit/plcverif/test_harness.py` (the clean-room tester's file) | The three cases that pin the old rule 3 behaviour are `xfail(strict=True)`, with reason "old rule 3 behaviour, replaced in phase 5b (contract HAR-B1, HAR-B2); the clean-room tester rewrites this test": the `'a;b'` parameter of `test_declaration_rule_cuts_type_and_value_at_the_first_semicolon`, `test_quirk_rule3_a_value_containing_a_semicolon_is_cut_at_the_first_one`, and `test_quirk_rule3_a_whitespace_only_type_or_value_counts_as_not_empty` (4 parameters) | **test change**: 6 xfails until the tester rewrites them |
 | `tests/unit/plcverif/test_harness.py` | `@settings(deadline=timedelta(seconds=2))` on `test_harness_structure_invariant` | **test-setting change** (see item 6) |
 
@@ -169,21 +170,53 @@ here.
 | P5 | Holds | Simplified as proposed (`decode(errors="replace")`) |
 | P6 | Holds | **Pragma, row 20**. The expression is exploded so that only the `""` line is covered; the `or` keeps its `and` mutant. |
 | P7 | Holds | Simplified: `detail = ""` deleted |
-| P8 | Holds | **Pragma, row 21**. The pragma also covers the "drop `dash`" mutant of the same call (a `TypeError`, killable), which cannot be split from its receiver. The row says so. |
+| P8 | Holds | **Survivor on purpose** (no pragma). A pragma on the `" "` would also hide the `join(None)` mutant of the call it starts (killable). |
 | P9 | Holds | **Pragma, row 22**, exploded as for P6 |
 | P10 | Holds | Simplified as proposed |
 | P11 | Holds | **Simplified instead of excluded**: `encoding=ENCODING`. With the module-level constant there is no spelling mutant. A pragma on the argument line would also have hidden the killed `encoding=None` and argument-dropped mutants (OUT-T3). This differs from the proposal (exclusion), so it is for the author. |
-| P12 | Holds | **Pragma, row 23**, on the two exploded argument lines. It also covers the `XX` and drop-argument mutants (killable). The row says so. |
+| P12 | Holds | **Survivors on purpose** (no pragma). A pragma on `"INPUT"` / `"OUTPUT"` would also hide their killable `"XXINPUTXX"` / `"XXOUTPUTXX"` mutants. |
 | P13 | Holds | **Simplified instead of excluded**: lower-case patterns with an inline `(?i)`, as in P1. This differs from the proposal (exclusion). |
 | P14 | Holds | Simplified: `partition(":=")[0]` (its `rpartition` mutant is killed by HAR-T2) and the pattern class `[a-z_]` under `(?im)` (upper-case mutant `(?IM)` is a regex error). No pragma needed. |
 
-Rows and pragmas added: rows 20–23 in `docs/mutation-exclusions.md`, and 5 `# pragma: no mutate`
-lines (rows 20, 21 and 22 in `outcomes.py`, two lines for row 23 in `harness.py`). Each pragma
-names its row. Rows 14–19 and from 50 on are left to the other phase 5b packages. Row 13 is
-unchanged.
+Rows and pragmas added: rows 20 and 22 in `docs/mutation-exclusions.md`, and 2 `# pragma: no
+mutate` lines in `outcomes.py`. Each pragma names its row. Rows 21 and 23 are unused (dropped, see
+below). Rows 14–19 and from 50 on are left to the other phase 5b packages. Row 13 is unchanged.
 
-**For the triager:** the mutation run should confirm that P1, P13 and P14's remaining case
-mutants are killed (regex error) and that no other survivor of P1–P14 is left.
+### Author's decision (2026-12-10): no pragma may hide a killable mutant
+
+No `# pragma: no mutate` may hide a mutant that a test kills or could kill. Where a pragma's node
+would also hide a killable sibling, the pragma and its row are dropped, and the equivalent mutant
+stays a survivor, listed below with its argument.
+
+I checked this against mutmut 3.10's source (`mutmut/mutation/file_mutation.py` and
+`mutators.py` in the WSL mutation venv). A pragma skips every mutant of every node that *starts*
+on its line. Argument removal and the `None` argument are mutants of the call node. The `and` /
+`or` swap is a mutant of the boolean operation node, and the string mutants belong to the literal.
+- **Rows 20 and 22 are kept.** Each `""` is alone on its line, after an `or` that starts on the
+  line above. The only node that starts on the pragma line is the empty string. It has no case
+  mutants, so the pragma hides exactly one mutant: the equivalent `"XXXX"`.
+- **Row 21 (P8) is dropped.** `" ".join(dash)` is a call node that starts at the `" "`, so the
+  pragma would also hide `" ".join(None)`, which is killable. Rewriting the call as
+  `str.join(" ", dash)`, with the literal on a line of its own, would separate them. I did not
+  restructure copied code that far for one mutant.
+- **Row 23 (P12) is dropped.** The equivalent lower-case mutant and the killable `XX` mutant belong
+  to the same literal, so they cannot be separated.
+
+The pragma lines are removed, and the code is back to the phase 5 form at those places.
+
+### Survivors left on purpose (equivalent, no pragma)
+
+| Where | Mutant | Why no input can tell it apart |
+|---|---|---|
+| `plcverif/outcomes.py` `classify`, `" ".join(dash)` in the `(line:col)` search (P8) | `"XX XX".join(dash)` | `\((\d+):\d+\)` matches only `(`, digits, `:` and `)`. No separator character can be part of a match, so no match spans two items, and `re.search` finds the same first match. |
+| `plcverif/harness.py` `export_comparison_sources`, `"INPUT"` (P12) | `"input"` | `_interface_variables` searches `(?is)\bVAR_<section>\b`, which is case-insensitive. |
+| same, `"OUTPUT"` (P12) | `"output"` | Same. |
+
+So 3 equivalent survivors are left in `plcverif` by design.
+
+**For the triager:** the mutation run should confirm two things. First, the remaining case
+mutants of P1, P13 and P14 are killed (they are regex errors). Second, the only P1–P14 survivors
+left are the 3 listed above.
 
 ## Open questions (TODO.md, "Phase 5b")
 
@@ -207,6 +240,7 @@ PROPERTY, R3 (as far as mt4plc can go).
 | 375cd19 | `plcverif/step7.py`, applied in `sources.comparison_set`; names mapped back in `analyse` |
 | fc00a4a | `verify plcverif`: live mutants only; METHOD / PROPERTY mutants skipped with a message |
 | f35524f | P1–P14: simplifications and rows 20–23 |
+| (next) | Rows 21 and 23 and their pragmas dropped (author's decision); report and TODO updated |
 | a39b3cd | Hypothesis deadline of the harness structure invariant |
 | 39eb232 | TODO.md: phase 5 items checked off, phase 5b questions |
 | (last) | this report |

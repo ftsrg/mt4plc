@@ -14,8 +14,9 @@ blocks. The contract is ``docs/contracts/plcverif.outcomes.md``.
 
 Phase 5b (no behaviour change; equivalent mutants P6 to P11 of the phase 5 triage): the dead store
 ``detail = ""`` is gone, rule 6 reads ``findall(...)[-1]`` (the log holds the match), files are
-opened with ``mt4plc.textfile.ENCODING``, and three literals carry a pragma
-(``docs/mutation-exclusions.md`` rows 20 to 22).
+opened with ``mt4plc.textfile.ENCODING``, and two ``""`` literals carry a pragma on a line of their
+own (``docs/mutation-exclusions.md`` rows 20 and 22). P8's ``"XX XX"`` mutant is left as a survivor
+(author, 2026-12-10: no pragma may hide a killable mutant).
 """
 
 from __future__ import annotations
@@ -81,10 +82,7 @@ def classify(
         # "- <message> (line:col)" lines
         dash = [line[2:].strip() for line in txt.splitlines() if line.startswith("- ")]
         detail = " || ".join(spec + dash)[:600]
-        m = re.search(r"Line: (\d+)", " ".join(spec)) or re.search(
-            r"\((\d+):\d+\)",
-            " ".join(dash),  # pragma: no mutate - row 21: no match can span a separator
-        )
+        m = re.search(r"Line: (\d+)", " ".join(spec)) or re.search(r"\((\d+):\d+\)", " ".join(dash))
         if m:
             ln = int(m.group(1))
             for name, text in _scl_items(scl_files):
