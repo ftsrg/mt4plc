@@ -33,7 +33,7 @@ from mt4plc.plcverif.analyse import report_path
 from mt4plc.plcverif.cli import PlcverifCliError, PlcverifRunResult
 from mt4plc.plcverif.sources import comparison_set
 from tests.platforms.fake import FakeProject
-from tests.support import TWO_TARGETS_TOML, exact
+from tests.support import TWO_TARGETS_TOML, exact, mark_live
 from tests.unit.app.conftest import HOST, LINE10, LINE11, PID, PUMP8, PUMP9, SCALE18, Env, ids
 
 if TYPE_CHECKING:
@@ -79,10 +79,13 @@ class Scripted:
         return PlcverifRunResult(True, 0, "", "", ("plcverif",), output_dir)
 
 
-def _ready(env: Env) -> None:
+def _ready(env: Env, *, live: bool = True) -> None:
+    """Init, check and generate; then, unless ``live`` is false, a run leaves every mutant live."""
     app.init(env.config, env.services)
     app.check(env.config, env.services)
     app.generate_mutants(env.config, env.services)
+    if live:
+        mark_live(env.root)
 
 
 def _statuses(env: Env) -> dict[str, tuple[MutantStatus, bool]]:
@@ -109,10 +112,10 @@ def _recorded_rows(case: str) -> list[list[str]]:
 # ====================================================================== analyses
 
 
-def test_verify_all_mutants(env: Env) -> None:
+def test_verify_all_live_mutants(env: Env) -> None:
     _ready(env)
     tool = Scripted()
-    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+    outcome = app.verify_plcverif(env.config, env.services, tool=tool)
     assert outcome.analysis_id == "v0001"
     assert outcome.nusmv_timeout_s == 60
     # inconclusive: neither equivalent nor a counterexample (plcverif/outcomes.summarize)
@@ -142,7 +145,7 @@ def test_verify_all_mutants(env: Env) -> None:
 
 def test_the_analysis_is_recorded_and_equivalent_overrides_the_status(env: Env) -> None:
     _ready(env)
-    app.verify_plcverif(env.config, env.services, mutants="never-run", tool=Scripted())
+    app.verify_plcverif(env.config, env.services, tool=Scripted())
     (analysis,) = session_from_json(_session(env)).analyses
     assert (analysis.tool, analysis.nusmv_timeout_s) == ("plcverif", 60.0)
     assert analysis.results[EQUIVALENT_ID].outcome == "equivalent"
@@ -151,7 +154,7 @@ def test_the_analysis_is_recorded_and_equivalent_overrides_the_status(env: Env) 
     statuses = _statuses(env)
     assert statuses[EQUIVALENT_ID] == (MutantStatus.EQUIVALENT, False)
     # an analysis without equivalent verdict leaves the status alone
-    assert {statuses[i] for i in CONVEYOR_CEX + PUMP_IDS} == {(MutantStatus.NEVER_RUN, False)}
+    assert {statuses[i][0] for i in CONVEYOR_CEX + PUMP_IDS} == {MutantStatus.LIVE}
     summary = json.loads((env.root / ".mt4plc/work/v0001/summary.json").read_text("utf-8"))
     assert {item["mutant"]: item["status"] for item in summary}[EQUIVALENT_ID] == "equivalent"
     assert {item["outcome"] for item in summary if item["mutant"] in PUMP_IDS} == {"nusmv_timeout"}
@@ -159,7 +162,7 @@ def test_the_analysis_is_recorded_and_equivalent_overrides_the_status(env: Env) 
 
 def test_an_equivalent_verdict_goes_stale_when_its_pou_changes(env: Env) -> None:
     _ready(env)
-    app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+    app.verify_plcverif(env.config, env.services, tool=Scripted())
     conveyor = env.root / "src" / "conveyor.st"
     text = conveyor.read_bytes().replace(b"Speed > 0;", b"Speed > 0; (* edited *)")
     conveyor.write_bytes(text)  # line 10 keeps its tokens where they were
@@ -169,7 +172,7 @@ def test_an_equivalent_verdict_goes_stale_when_its_pou_changes(env: Env) -> None
 def test_a_helper_mutant_is_judged_on_its_target(env: Env) -> None:
     _ready(env)
     tool = Scripted()
-    app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+    app.verify_plcverif(env.config, env.services, tool=tool)
     helper = ids(SCALE18)[0]
     files = {job_id: names for job_id, names, _ in tool.calls}
     assert files[helper] == [
@@ -191,9 +194,7 @@ def test_a_helper_mutant_is_judged_on_its_target(env: Env) -> None:
 def test_an_emitted_plan_reads_back_imports_and_renders(env: Env) -> None:
     """The --emit-plan file is a phase 3 plan: same id read back, accepted by import and render."""
     _ready(env)
-    outcome = app.verify_plcverif(
-        env.config, env.services, mutants="all", emit_plan=True, tool=Scripted()
-    )
+    outcome = app.verify_plcverif(env.config, env.services, emit_plan=True, tool=Scripted())
     (emitted,) = outcome.plans
     assert emitted.path is not None
     path = env.root / emitted.path
@@ -216,9 +217,7 @@ def test_an_emitted_plan_reads_back_imports_and_renders(env: Env) -> None:
 
 def test_emit_plan_writes_and_records_the_plan(env: Env) -> None:
     _ready(env)
-    outcome = app.verify_plcverif(
-        env.config, env.services, mutants="all", emit_plan=True, tool=Scripted()
-    )
+    outcome = app.verify_plcverif(env.config, env.services, emit_plan=True, tool=Scripted())
     (emitted,) = outcome.plans
     short = emitted.id.removeprefix("sha256:")[:8]
     assert emitted.path == f".mt4plc/plans/FB_Conveyor_plcverif_{short}.csv"
@@ -239,13 +238,16 @@ def test_emit_plan_writes_and_records_the_plan(env: Env) -> None:
 
 def test_a_second_analysis_is_appended(env: Env) -> None:
     _ready(env)
-    app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
-    second = app.verify_plcverif(
-        env.config, env.services, mutants="equivalent", nusmv_timeout_s=300, tool=Scripted()
+    app.verify_plcverif(env.config, env.services, tool=Scripted())
+    # the equivalent mutant is no longer live: the second analysis leaves it out
+    second = app.verify_plcverif(env.config, env.services, nusmv_timeout_s=300, tool=Scripted())
+    assert (second.analysis_id, second.counts) == (
+        "v0002",
+        {"counterexample": 7, "nusmv_timeout": 4, "inconclusive": 4},
     )
-    assert (second.analysis_id, second.counts) == ("v0002", {"equivalent": 1})
     analyses = session_from_json(_session(env)).analyses
-    assert [(a.nusmv_timeout_s, len(a.results)) for a in analyses] == [(60.0, 12), (300.0, 1)]
+    assert [(a.nusmv_timeout_s, len(a.results)) for a in analyses] == [(60.0, 12), (300.0, 11)]
+    assert EQUIVALENT_ID not in analyses[1].results
     assert (env.root / ".mt4plc/work/v0001/summary.json").is_file()
 
 
@@ -254,13 +256,13 @@ def test_excluded_mutants_are_not_analysed(env: Env) -> None:
     for mutant_id in PUMP_IDS:
         app.exclude(env.config, env.services, mutant_id=mutant_id, reason="not interesting")
     tool = Scripted()
-    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+    outcome = app.verify_plcverif(env.config, env.services, tool=tool)
     assert outcome.counts == {"equivalent": 1, "counterexample": 7}  # no inconclusive: 0
     assert not {job_id for job_id, _, _ in tool.calls} & set(PUMP_IDS)
 
 
 def test_nothing_selected(env: Env) -> None:
-    _ready(env)
+    _ready(env, live=False)  # no run: every mutant is never-run
     tool = Scripted()
     outcome = app.verify_plcverif(env.config, env.services, tool=tool)  # default: live
     assert outcome.analysis_id is None
@@ -282,7 +284,9 @@ def test_nothing_selected(env: Env) -> None:
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
-        ({"mutants": "some"}, "--mutants: 'some' is not one of all, "),
+        ({"mutants": "some"}, "--mutants: 'some': verify analyses live mutants only$"),
+        ({"mutants": "all"}, "--mutants: 'all': verify analyses live mutants only$"),
+        ({"mutants": "never-run"}, "--mutants: 'never-run': verify analyses live mutants only$"),
         ({"nusmv_timeout_s": 0}, "--nusmv-timeout must be a positive number of seconds"),
     ],
 )
@@ -297,7 +301,7 @@ def test_verify_takes_the_run_lock(env: Env) -> None:
     lock = env.root / ".mt4plc" / "run.lock"
     lock.write_text(json.dumps({"pid": PID, "command": "run", "started_at": "t", "host": HOST}))
     with pytest.raises(RunLockBusy, match="another run holds"):
-        app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+        app.verify_plcverif(env.config, env.services, tool=Scripted())
 
 
 # ====================================================================== tool paths
@@ -338,7 +342,7 @@ def test_tool_from_env_needs_files(tmp_path: Path) -> None:
 METHOD = "METHOD M_Check : BOOL\nM_Check := Demand > 3;\nEND_METHOD\n\n"
 
 
-def test_a_method_mutant_is_a_source_generation_error(env: Env) -> None:
+def test_a_method_mutant_is_skipped_with_a_message(env: Env) -> None:
     pump = env.root / "src" / "pump.st"
     text = pump.read_bytes().decode()
     # a METHOD of FB_Pump, between FB_Pump and TS_Conveyor (FB_Pump's lines do not move)
@@ -347,17 +351,39 @@ def test_a_method_mutant_is_a_source_generation_error(env: Env) -> None:
     )
     _ready(env)
     tool = Scripted()
-    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
-    methods = [r for r in outcome.results if r.outcome == "source_generation_error"]
+    outcome = app.verify_plcverif(env.config, env.services, tool=tool)
+    session = session_from_json(_session(env))
+    methods = {m.id for m in session.mutants if m.ref.child is not None}
     assert len(methods) == 2  # ROR on ">": ">=" and "<=", as for LINE10's ">"
-    for result in methods:
-        assert result.target == "FB_Pump"
-        assert result.detail == (
-            f"the PLCverif harness compares POU bodies only; {result.mutant_id} is in "
-            "FB_Pump.M_Check"
-        )
-        assert result.runtime_s is None
-    assert not {r.mutant_id for r in methods} & {job_id for job_id, _, _ in tool.calls}
+    assert {m.ref.child for m in session.mutants if m.id in methods} == {"M_Check"}
+    # no result and no job: the other 12 live mutants are analysed as before
+    assert len(outcome.results) == 12
+    assert not methods & {r.mutant_id for r in outcome.results}
+    assert not methods & {job_id for job_id, _, _ in tool.calls}
+    message = (
+        "2 live mutants in a METHOD or PROPERTY skipped: the PLCverif harness compares POU "
+        "bodies only"
+    )
+    assert message in [e.data.get("message") for e in env.events]
+    _statuses_after = _statuses(env)
+    assert {_statuses_after[i][0] for i in methods} == {MutantStatus.LIVE}
+
+
+def test_only_method_mutants_live_means_nothing_to_analyse(env: Env) -> None:
+    pump = env.root / "src" / "pump.st"
+    text = pump.read_bytes().decode()
+    pump.write_bytes(
+        text.replace("FUNCTION_BLOCK TS_Conveyor", METHOD + "FUNCTION_BLOCK TS_Conveyor").encode()
+    )
+    _ready(env, live=False)
+    session = session_from_json(_session(env))
+    mark_live(env.root, [m.id for m in session.mutants if m.ref.child is not None])
+    tool = Scripted()
+    outcome = app.verify_plcverif(env.config, env.services, tool=tool)
+    assert (outcome.analysis_id, tool.calls) == (None, [])
+    messages = [e.data.get("message") for e in env.events]
+    assert "no mutant matches --mutants live; nothing to analyse" in messages
+    assert any(str(m).startswith("2 live mutants in a METHOD or PROPERTY") for m in messages)
 
 
 def test_a_mutant_whose_source_cannot_be_built(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -366,7 +392,7 @@ def test_a_mutant_whose_source_cannot_be_built(env: Env, monkeypatch: pytest.Mon
 
     monkeypatch.setattr(verify, "mutated_pou_text", mismatch)
     _ready(env)
-    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+    outcome = app.verify_plcverif(env.config, env.services, tool=Scripted())
     assert outcome.counts == {"source_generation_error": 12, "inconclusive": 12}
     assert {r.detail for r in outcome.results} == {"expected '>' at 10:28"}
     # the mutant is still analysed against its target (FB_Conveyor or FB_Pump)
@@ -386,7 +412,7 @@ def test_the_project_declarations_are_given_to_the_source_set(
 
     monkeypatch.setattr(verify, "comparison_set", spy)
     _ready(env)
-    app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+    app.verify_plcverif(env.config, env.services, tool=Scripted())
     assert seen
     # the fake platform's declarations: the TYPE blocks of its files
     assert set(seen) == {("TYPE T_Level : INT;\nEND_TYPE",)}
@@ -397,7 +423,7 @@ def test_the_project_declarations_are_given_to_the_source_set(
 
 def test_the_summary_file(env: Env) -> None:
     _ready(env)
-    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+    outcome = app.verify_plcverif(env.config, env.services, tool=Scripted())
     data = (env.root / ".mt4plc" / "work" / "v0001" / "summary.json").read_bytes()
     # json with indent 2 and LF line endings (the app tests run with Windows text defaults)
     assert data.startswith(b'[\n  {\n    "mutant": ')
@@ -413,7 +439,7 @@ def test_the_summary_file(env: Env) -> None:
 
 def test_the_runtimes_are_recorded(env: Env) -> None:
     _ready(env)
-    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+    outcome = app.verify_plcverif(env.config, env.services, tool=Scripted())
     (analysis,) = session_from_json(_session(env)).analyses
     assert all(r.runtime_s is not None for r in outcome.results)
     assert {i: r.runtime_s for i, r in analysis.results.items()} == {
@@ -426,7 +452,7 @@ def test_a_stale_work_folder_is_removed_first(env: Env) -> None:
     stale = env.root / ".mt4plc" / "work" / "v0001" / "old" / "old.cli.log"
     stale.parent.mkdir(parents=True)
     stale.write_bytes(b"Error: from an earlier attempt")
-    app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+    app.verify_plcverif(env.config, env.services, tool=Scripted())
     assert not stale.parent.exists()
 
 
@@ -445,14 +471,14 @@ class LockReader(Scripted):
 def test_the_run_lock_names_the_command(env: Env) -> None:
     _ready(env)
     tool = LockReader(lock=env.root / ".mt4plc" / "run.lock")
-    app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+    app.verify_plcverif(env.config, env.services, tool=tool)
     assert set(tool.commands) == {"verify plcverif"}
 
 
 def test_the_analyses_run_in_a_plcverif_stage(env: Env) -> None:
     _ready(env)
     env.events.clear()
-    app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+    app.verify_plcverif(env.config, env.services, tool=Scripted())
     kinds = [(e.kind, e.data.get("stage")) for e in env.events if e.kind != MUTANT_RESULT]
     assert (STAGE_STARTED, "plcverif") in kinds
     assert (STAGE_FINISHED, "plcverif") in kinds
@@ -464,9 +490,7 @@ def test_the_analyses_run_in_a_plcverif_stage(env: Env) -> None:
 def test_a_one_second_nusmv_timeout_is_allowed(env: Env) -> None:
     _ready(env)
     tool = Scripted()
-    outcome = app.verify_plcverif(
-        env.config, env.services, mutants="all", nusmv_timeout_s=1, tool=tool
-    )
+    outcome = app.verify_plcverif(env.config, env.services, nusmv_timeout_s=1, tool=tool)
     assert outcome.nusmv_timeout_s == 1
     assert {timeout for _, _, timeout in tool.calls} == {1}
 
@@ -481,18 +505,14 @@ class PumpCounterexamples(Scripted):
 
 def test_a_target_without_counterexamples_does_not_stop_the_plans(env: Env) -> None:
     _ready(env)
-    outcome = app.verify_plcverif(
-        env.config, env.services, mutants="all", tool=PumpCounterexamples()
-    )
+    outcome = app.verify_plcverif(env.config, env.services, tool=PumpCounterexamples())
     # FB_Conveyor comes first in the config and has no plan; FB_Pump's plan follows
     assert [(p.target, p.cases) for p in outcome.plans] == [("FB_Pump", 1)]
 
 
 def test_emitted_plan_json_and_file_bytes(env: Env) -> None:
     _ready(env)
-    outcome = app.verify_plcverif(
-        env.config, env.services, mutants="all", emit_plan=True, tool=Scripted()
-    )
+    outcome = app.verify_plcverif(env.config, env.services, emit_plan=True, tool=Scripted())
     (emitted,) = outcome.plans
     assert outcome.to_json()["plans"] == [
         {"target": "FB_Conveyor", "id": emitted.id, "path": emitted.path, "cases": 1, "rows": 12}
@@ -505,9 +525,7 @@ def test_emitted_plan_json_and_file_bytes(env: Env) -> None:
 
 def test_emitting_the_same_plan_again_keeps_its_rendering(env: Env) -> None:
     _ready(env)
-    first = app.verify_plcverif(
-        env.config, env.services, mutants="all", emit_plan=True, tool=Scripted()
-    )
+    first = app.verify_plcverif(env.config, env.services, emit_plan=True, tool=Scripted())
     (emitted,) = first.plans
     data = _session(env)
     plans = data["plans"]
@@ -516,9 +534,7 @@ def test_emitting_the_same_plan_again_keeps_its_rendering(env: Env) -> None:
     plans[0]["rendered"] = {"renderer": "fake/trivial@1", "manifest": manifest}
     session_file = env.root / ".mt4plc" / "session.json"
     session_file.write_text(json.dumps(data), encoding="utf-8", newline="\n")
-    second = app.verify_plcverif(
-        env.config, env.services, mutants="all", emit_plan=True, tool=Scripted()
-    )
+    second = app.verify_plcverif(env.config, env.services, emit_plan=True, tool=Scripted())
     assert [p.id for p in second.plans] == [emitted.id]  # same traces, same plan
     (record,) = session_from_json(_session(env)).plans
     assert record.rendered is not None
@@ -548,9 +564,7 @@ def test_a_target_spelt_in_another_case_keeps_its_plan(env: Env) -> None:
     # The config says fb_conveyor; the project (and so each result) says FB_Conveyor.
     _write_config(env, TWO_TARGETS_TOML.replace('fb = "FB_Conveyor"', 'fb = "fb_conveyor"'))
     _ready(env)
-    outcome = app.verify_plcverif(
-        env.config, env.services, mutants="all", emit_plan=True, tool=Scripted()
-    )
+    outcome = app.verify_plcverif(env.config, env.services, emit_plan=True, tool=Scripted())
     (emitted,) = outcome.plans  # the 7 counterexamples of FB_Conveyor (test_verify_all_mutants)
     assert (emitted.target, emitted.cases, emitted.rows) == ("fb_conveyor", 1, 12)
     short = emitted.id.removeprefix("sha256:")[:8]
@@ -581,7 +595,7 @@ def test_a_shared_helper_is_judged_on_an_owner_that_calls_it(env: Env) -> None:
     _conveyor_without_fn_scale(env)
     _ready(env)
     tool = Scripted()
-    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+    outcome = app.verify_plcverif(env.config, env.services, tool=tool)
     targets = {r.mutant_id: r.target for r in outcome.results}
     assert {targets[i] for i in ids(SCALE18)} == {"FB_Pump"}  # FB_Pump calls Fn_Scale
     assert {targets[i] for i in ids(LINE10)} == {"FB_Conveyor"}  # its own target first
@@ -599,7 +613,7 @@ def test_a_helper_no_owner_reaches_gets_no_verdict(env: Env) -> None:
     _conveyor_without_fn_scale(env)
     _ready(env)
     tool = Scripted()
-    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+    outcome = app.verify_plcverif(env.config, env.services, tool=tool)
     helpers = [r for r in outcome.results if r.mutant_id in ids(SCALE18)]
     assert [r.outcome for r in helpers] == ["source_generation_error"] * 2
     for r in helpers:
@@ -609,7 +623,7 @@ def test_a_helper_no_owner_reaches_gets_no_verdict(env: Env) -> None:
         )
     assert not set(ids(SCALE18)) & {job_id for job_id, _, _ in tool.calls}
     statuses = _statuses(env)
-    assert {statuses[i][0] for i in ids(SCALE18)} == {MutantStatus.NEVER_RUN}  # not equivalent
+    assert {statuses[i][0] for i in ids(SCALE18)} == {MutantStatus.LIVE}  # not equivalent
 
 
 @dataclass
@@ -629,7 +643,7 @@ def test_a_tool_failure_mid_run_keeps_the_finished_analyses(env: Env) -> None:
     _ready(env)
     tool = Breaking(fail_at=3)
     with pytest.raises(ToolFailure) as info:
-        app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+        app.verify_plcverif(env.config, env.services, tool=tool)
     third = tool.calls[2][0]
     assert str(info.value) == (
         f"PLCverif failed on mutant {third}: Unable to start PLCverif CLI: [WinError 2] not "
@@ -645,7 +659,7 @@ def test_a_tool_failure_on_the_first_mutant_saves_nothing(env: Env) -> None:
     _ready(env)
     tool = Breaking(fail_at=1)
     with pytest.raises(ToolFailure, match=r"; nothing was analysed$"):
-        app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+        app.verify_plcverif(env.config, env.services, tool=tool)
     assert session_from_json(_session(env)).analyses == ()
 
 
@@ -658,7 +672,7 @@ def test_declarations_are_read_before_any_job(env: Env, monkeypatch: pytest.Monk
     monkeypatch.setattr(FakeProject, "declarations", unreadable)
     tool = Scripted()
     with pytest.raises(ConfigError, match="not UTF-8"):
-        app.verify_plcverif(env.config, env.services, mutants="all", tool=tool)
+        app.verify_plcverif(env.config, env.services, tool=tool)
     assert tool.calls == []  # no job was run, so no result was lost
 
 
@@ -678,6 +692,6 @@ def test_a_target_fb_is_judged_on_its_own_target_before_an_owner_that_reaches_it
     line = b"Level := Fn_Scale(Speed) + 1; (* fake: no-compile *)"
     conveyor.write_bytes(conveyor.read_bytes().replace(line, line + b" Spare := FB_Pump;"))
     _ready(env)
-    outcome = app.verify_plcverif(env.config, env.services, mutants="all", tool=Scripted())
+    outcome = app.verify_plcverif(env.config, env.services, tool=Scripted())
     targets = {r.mutant_id: r.target for r in outcome.results}
     assert {targets[i] for i in PUMP_IDS} == {"FB_Pump"}  # the declared spelling

@@ -15,7 +15,7 @@ from mt4plc.app.events import LOG, MUTANT_RESULT, STAGE_FINISHED, STAGE_STARTED,
 from mt4plc.cli.main import build_parser, event_text, main
 from tests.conftest import CliResult
 from tests.platforms.fake import FAKE, FakeRunner
-from tests.support import CONVEYOR_ST, PUMP_ST, write_project
+from tests.support import CONVEYOR_ST, PUMP_ST, mark_live, write_project
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -171,10 +171,11 @@ def test_verify_text_output(cli: Cli, config: str, monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(verify, "tool_from_env", lambda *_: Scripted())
     _ready(cli, config)
-    result = cli("verify", "plcverif", "--mutants", "all", "--config", config)
+    mark_live(Path(config).parent)
+    result = cli("verify", "plcverif", "--config", config)
     assert result.code == 0, result.err
     head, plan, details = result.out.splitlines()
-    # counts: tests/unit/app/test_verify.py::test_verify_all_mutants
+    # counts: tests/unit/app/test_verify.py::test_verify_all_live_mutants
     assert head == (
         "plcverif analysis v0001 (NuSMV timeout 60 s): 12 mutants: "
         "1 equivalent, 7 counterexample, 4 nusmv_timeout"
@@ -190,14 +191,15 @@ def test_verify_without_tool_paths_exits_4(
     monkeypatch.delenv("MT4PLC_PLCVERIF", raising=False)
     monkeypatch.delenv("MT4PLC_NUSMV", raising=False)
     _ready(cli, config)
-    result = cli("verify", "plcverif", "--mutants", "all", "--config", config)
+    mark_live(Path(config).parent)
+    result = cli("verify", "plcverif", "--config", config)
     assert result.code == 4
     assert "MT4PLC_PLCVERIF is not set" in result.err
 
 
 @pytest.mark.parametrize(
     "argv",
-    [["--mutants", "some"], ["--nusmv-timeout", "x"]],
+    [["--mutants", "some"], ["--mutants", "all"], ["--nusmv-timeout", "x"]],
 )
 def test_verify_option_errors_exit_2(cli: Cli, config: str, argv: list[str]) -> None:
     assert cli("verify", "plcverif", *argv, "--config", config).code == 2
@@ -207,9 +209,9 @@ def test_verify_options() -> None:
     args = build_parser().parse_args(["verify", "plcverif"])
     assert (args.mutants, args.nusmv_timeout, args.emit_plan) == ("live", 60, False)
     args = build_parser().parse_args(
-        ["verify", "plcverif", "--mutants", "all", "--nusmv-timeout", "300", "--emit-plan"]
+        ["verify", "plcverif", "--mutants", "live", "--nusmv-timeout", "300", "--emit-plan"]
     )
-    assert (args.mutants, args.nusmv_timeout, args.emit_plan) == ("all", 300, True)
+    assert (args.mutants, args.nusmv_timeout, args.emit_plan) == ("live", 300, True)
 
 
 # ====================================================================== output channels

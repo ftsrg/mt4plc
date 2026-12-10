@@ -19,10 +19,15 @@ FB_Pump and Fn_Scale mutants, so it kills line 18 only).
 
 from __future__ import annotations
 
+import json
 import re
 from typing import TYPE_CHECKING
 
+from mt4plc.model import MutantResult, MutantStatus, RunRecord
+from mt4plc.model.session import session_from_json, session_to_json
+
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from pathlib import Path
 
 CONVEYOR_ST = "\r\n".join(
@@ -125,6 +130,23 @@ def write_project(root: Path, config: str = TWO_TARGETS_TOML, *, plan: bool = Fa
     config_path = root / "mt4plc.toml"
     config_path.write_text(config, encoding="utf-8", newline="\n")
     return config_path
+
+
+def mark_live(root: Path, mutant_ids: Iterable[str] | None = None) -> None:
+    """Record in ``root``'s session a run in which ``mutant_ids`` (default: every mutant) survived.
+
+    ``verify plcverif`` analyses live mutants only; this stands in for a run of the test suite.
+    """
+    path = root / ".mt4plc" / "session.json"
+    session = session_from_json(json.loads(path.read_text(encoding="utf-8")))
+    chosen = [m.id for m in session.mutants] if mutant_ids is None else list(mutant_ids)
+    run = RunRecord(
+        id=f"r{len(session.runs) + 1:04d}",
+        source_hash="sha256:none",
+        results={i: MutantResult(MutantStatus.LIVE) for i in chosen},
+    )
+    text = json.dumps(session_to_json(session.with_run(run)), indent=2) + "\n"
+    path.write_text(text, encoding="utf-8", newline="\n")
 
 
 def exact(message: str) -> str:
