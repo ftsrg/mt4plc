@@ -7,6 +7,9 @@ operators, mutant identity, ``apply``, plans, PLCverif, session, reports, CLI) i
 Adaptations of the §3.2 sketch, each needed to make the types concrete:
 
 * ``Runner.check`` takes ``baseline`` (keyword, default ``True``) for ``check --no-baseline``.
+* ``Runner.check`` takes the :class:`Suite` of every target at once (phase 4b, author decision
+  2026-12-10): one check builds one harness with every target's baseline suite and runs it once,
+  as a run does (plan §3.3a); the record holds the result of every suite.
 * ``TestRef`` names the test FB a check or run uses: the user's own (in the project) or one
   rendered from a plan (:class:`RenderedTests`, never written into the user's sources).
 * ``RunPlan`` carries the check record, so every runner can refuse ``prepare`` without a valid
@@ -28,7 +31,7 @@ Adaptations of the §3.2 sketch, each needed to make the types concrete:
 from __future__ import annotations
 
 import importlib
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -171,9 +174,13 @@ class RunResult:
 
 class Runner(Protocol):
     def check(
-        self, target: Target, tests: TestRef, project: Project, *, baseline: bool = True
+        self, suites: Sequence[Suite], project: Project, *, baseline: bool = True
     ) -> CheckRecord:
-        """Compile the unmodified project and run the unmutated tests (plan §3.3)."""
+        """Compile the unmodified project and run every suite's unmutated tests (plan §3.3).
+
+        ``baseline_ok`` is ``True`` when every suite passed, ``False`` when one failed (its
+        messages name the failing test FBs), ``None`` when no baseline ran.
+        """
         ...
 
     def prepare(self, run: RunPlan) -> PreparedRun:

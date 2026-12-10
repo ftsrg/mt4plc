@@ -4,26 +4,30 @@ The steps are the old tool's, on the copied modules; the order, the files and th
 the glue here. Every step that drives a tool goes through a :class:`Backend`, so that the glue is
 tested with a fake one; :class:`ToolBackend` is the real one (c4-cli, CODESYS 3.5, the virtual PLC).
 
-``check(target)``:
+``check(suites)``:
 
 1. *compile*: copy the project to a short work folder (the user's sources are never written),
    restore its libraries when the copy has no library cache, and compile it with c4-cli.
 2. *build*: materialize it as a CODESYS 3.5 project in one Script Engine pass and build it; the
    object inventory comes from ``get_children`` there.
-   Steps 1-2 depend only on the sources, so they run once per source hash and process: the next
-   target's check reuses them (and does not count their time again).
-3. *baseline* (unless ``baseline=False``): the harness of this target with no mutants (interface,
-   wrapper, shadow suite and ``MUT_RUNNER``, as in a run) is compiled with c4-cli, materialized and
-   built (*harness*), the virtual PLC is restarted (*restart*) and the unmutated tests run
-   (*baseline*). This also shows, before any run, that the harness works for the target.
+   Steps 1-2 depend only on the sources, so they run once per source hash and process: a later
+   check reuses them (and does not count their time again).
+3. *baseline* (unless ``baseline=False``): one harness with every suite and no mutants (each
+   target's interface, wrapper and shadow suite, one ``MUT_RUNNER``, as in a run) is compiled with
+   c4-cli, materialized and built (*harness*), the virtual PLC is restarted (*restart*) and the
+   unmutated tests run once (*baseline*, for :data:`DEFAULT_RUN_S`). This also shows, before any
+   run, that the harness works for every target (phase 4b: one harness for all targets).
+   A runtime fault of the PLC here is a failed baseline (``baseline_ok=False``), not a tool error.
 
 ``prepare(run)``: copy, add the harness of every suite with its mutants, run the c4-cli gate; the
 mutants it reports are ``compile_error`` and the harness is generated again without them, until it
 compiles. A harness that cannot be generated (``Codesys4MutationError``, e.g. a function block
 helper the target never declares) is a :class:`ToolFailure`. Then materialize and build.
-``execute``: restart the virtual PLC, run ``MUT_RUNNER``, read the xUnit report. A run in which
-a mutant has no complete result in the report fails as a whole (:class:`ToolFailure`, plan:
-a run that cannot complete fails).
+``execute``: restart the virtual PLC, run ``MUT_RUNNER`` for ``run.timeout_s`` (rounded up to
+whole seconds; :data:`DEFAULT_RUN_S` without one), read the xUnit report. A run in which a mutant
+has no complete result in the report fails as a whole (:class:`ToolFailure`, plan: a run that
+cannot complete fails). A runtime fault of the PLC is a :class:`ToolFailure` that names the state
+the PLC went into and says how to exclude the faulting mutant (release 1: no bisection).
 
 Every CODESYS step holds the machine-wide CODESYS lock (:mod:`.lock`); while another process
 holds it, one "waiting for the CODESYS lock" line goes to stderr. Work folders are short
@@ -35,11 +39,12 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import math
 import os
 import shutil
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -73,7 +78,7 @@ if TYPE_CHECKING:
         Project,
         RenderedTests,
         RunPlan,
-        TestRef,
+        Suite,
     )
 
 LOCK_WAIT_S = 3600.0
@@ -84,6 +89,10 @@ PROJECT35 = "p35/p.project"
 RESULT = "counit.xml"
 MESSAGES = "codesys_messages.log"
 RUNTIME_FAULT = "RUNTIME ERROR"
+OPERATING_STATE = "OperatingState:"
+EXCEPTION_STATE = 32  # the bit of OperatingState that the run job reads as the exception state
+DEFAULT_RUN_S = 60  # how long the PLC runs the tests without --timeout (the run job's old loop)
+EXCLUDE_REASON = "PLC runtime fault"
 # What a message lists at most (the rest is in the log or report it names).
 MAX_COMPILE_MESSAGES = 20  # c4-cli diagnostics in a check record
 SHOWN_UNMAPPED = 5  # gate diagnostics that are in no mutant
@@ -117,8 +126,11 @@ class Backend(Protocol):
         """Restart the virtual PLC service (plan §3.3b). Raises ToolFailure."""
         ...
 
-    def execute(self, project35: Path, result: Path, messages: Path) -> None:
-        """Download, run ``MUT_RUNNER`` and upload the xUnit report. Raises ToolFailure."""
+    def execute(self, project35: Path, result: Path, messages: Path, run_s: int) -> None:
+        """Download, run ``MUT_RUNNER`` for ``run_s`` seconds, upload the xUnit report.
+
+        Raises ToolFailure.
+        """
         ...
 
     def versions(self, compiled: Compiled) -> dict[str, str]:
@@ -260,12 +272,13 @@ class CodesysRunner:
 
     # ------------------------------------------------------------------ Runner protocol
     def check(
-        self, target: Target, tests: TestRef, project: Project, *, baseline: bool = True
+        self, suites: Sequence[Suite], project: Project, *, baseline: bool = True
     ) -> CheckRecord:
         codesys = _codesys_project(project)
         backend = self._backend_for(codesys)
         timings: dict[str, float] = {}
-        with self._lock(f"mt4plc check {target.fb}"):
+        names = " ".join(suite.target.fb for suite in suites)
+        with self._lock(f"mt4plc check {names}"):
             original = self._original(codesys, backend, timings)
             record = CheckRecord(
                 source_hash=codesys.source_hash(),
@@ -278,27 +291,31 @@ class CodesysRunner:
             )
             if not original.ok or not baseline:
                 return record
-            return self._baseline(backend, target, tests, original, record, timings)
+            return self._baseline(backend, suites, names, original, record, timings)
 
     def _baseline(
         self,
         backend: Backend,
-        target: Target,
-        tests: TestRef,
+        suites: Sequence[Suite],
+        names: str,
         original: _Original,
         record: CheckRecord,
         timings: dict[str, float],
     ) -> CheckRecord:
-        folder = _fresh(original.folder / f"t{_key(target.fb)}")
+        """One harness with every target's baseline suite: one build and one PLC run (phase 4b)."""
+        folder = _fresh(original.folder / f"t{_key(names)}")
         with self._timed(timings, "harness"):
             root = copy_native_project(
                 discover_codesys4_project(original.folder / PROJECT_NAME), folder / PROJECT_NAME
             )
-            _write_rendered(root, tests.rendered)
-            runner_target = generate_native_artifacts(
-                discover_codesys4_project(root), root, target.fb, tests.test_fb, []
-            )
-            write_runner(root, [runner_target])
+            for suite in suites:
+                _write_rendered(root, suite.tests.rendered)
+            layout = discover_codesys4_project(root)
+            generated = [
+                generate_native_artifacts(layout, root, s.target.fb, s.tests.test_fb, [])
+                for s in suites
+            ]
+            write_runner(root, generated)
             schedule_runner(root)
             compiled = backend.compile(root, folder / "out", folder / "c4cli_harness.log")
             if not compiled.ok:
@@ -308,12 +325,19 @@ class CodesysRunner:
         with self._timed(timings, "restart"):
             backend.restart_plc()
         with self._timed(timings, "baseline"):
-            backend.execute(folder / PROJECT35, folder / RESULT, folder / MESSAGES)
-        _runtime_fault(folder)
-        evaluation = evaluate(folder / RESULT, [RunTarget(tests.test_fb, ())])
-        passed = evaluation.baseline[tests.test_fb]
-        failed = evaluation.failures[tests.test_fb]
-        messages = () if passed else (f"{tests.test_fb}: {', '.join(failed)}",)
+            backend.execute(folder / PROJECT35, folder / RESULT, folder / MESSAGES, DEFAULT_RUN_S)
+        fault = _runtime_fault(folder / MESSAGES)
+        if fault is not None:
+            message = f"{fault}; see {folder / MESSAGES}"
+            return dataclasses.replace(record, baseline_ok=False, messages=(message,))
+        evaluation = evaluate(folder / RESULT, [RunTarget(s.tests.test_fb, ()) for s in suites])
+        test_fbs = [s.tests.test_fb for s in suites]  # one per target (config rule 3)
+        messages = tuple(
+            f"{fb}: {', '.join(evaluation.failures[fb])}"
+            for fb in test_fbs
+            if not evaluation.baseline[fb]
+        )
+        passed = all(evaluation.baseline[fb] for fb in test_fbs)
         return dataclasses.replace(record, baseline_ok=passed, messages=messages)
 
     def prepare(self, run: RunPlan) -> PreparedRun:
@@ -402,8 +426,15 @@ class CodesysRunner:
                 with self._timed(timings, "restart"):
                     backend.restart_plc()
                 with self._timed(timings, "execute"):
-                    backend.execute(state.project35, state.folder / RESULT, state.folder / MESSAGES)
-            _runtime_fault(state.folder)
+                    backend.execute(
+                        state.project35,
+                        state.folder / RESULT,
+                        state.folder / MESSAGES,
+                        run_seconds(run.timeout_s),
+                    )
+            fault = _runtime_fault(state.folder / MESSAGES)
+            if fault is not None:  # the run job then reports no tests
+                raise ToolFailure(_fault_advice(fault, prepared))
             evaluation = evaluate(state.folder / RESULT, state.targets)
         finally:
             _keep_logs(state.folder, run.workdir)
@@ -424,16 +455,59 @@ def _compile_messages(compiled: Compiled) -> tuple[str, ...]:
     return (*found[:MAX_COMPILE_MESSAGES], f"c4-cli log: {compiled.log}")
 
 
-def _runtime_fault(folder: Path) -> None:
-    """Raise when the PLC stopped on a runtime exception (the run script then reports no tests)."""
-    messages = folder / MESSAGES
+def run_seconds(timeout_s: float | None) -> int:
+    """How long the PLC runs the tests: ``--timeout`` rounded up, :data:`DEFAULT_RUN_S` without."""
+    return DEFAULT_RUN_S if timeout_s is None else math.ceil(timeout_s)
+
+
+def _operating_state(lines: Sequence[str]) -> int | None:
+    """The PLC's operating state the run job recorded, if it is a number."""
+    for line in lines:
+        if line.startswith(OPERATING_STATE):
+            value = line.removeprefix(OPERATING_STATE).strip()
+            return int(value) if value.isdigit() else None
+    return None
+
+
+def _runtime_fault(messages: Path) -> str | None:
+    """What the run job recorded about a runtime fault of the PLC, or ``None`` if there was none.
+
+    The run job writes a ``RUNTIME ERROR`` line (and reports no tests) when the application stopped
+    on a runtime exception. The state is named "the exception state" when bit 32 of the recorded
+    ``OperatingState`` is set (author decision 2026-12-10).
+    """
     if not messages.is_file():
-        return
-    text = messages.read_text(encoding=ENCODING, errors="replace")
-    for line in text.splitlines():
-        if line.startswith(RUNTIME_FAULT):
-            detail = line.removeprefix(RUNTIME_FAULT).lstrip(":").strip()
-            raise ToolFailure(f"the PLC stopped on a runtime fault ({detail}); see {messages}")
+        return None
+    lines = messages.read_text(encoding=ENCODING, errors="replace").splitlines()
+    details = [line for line in lines if line.startswith(RUNTIME_FAULT)]
+    if not details:
+        return None
+    detail = details[0].removeprefix(RUNTIME_FAULT).lstrip(":").strip()
+    state = _operating_state(lines)
+    if state is None:
+        where = "the PLC stopped on a runtime fault"
+    elif state & EXCEPTION_STATE:
+        where = f"the PLC application went into the exception state (OperatingState {state})"
+    else:
+        where = f"the PLC stopped on a runtime fault (OperatingState {state})"
+    return f"{where}: {detail}"
+
+
+def _fault_advice(fault: str, prepared: PreparedRun) -> str:
+    """The message of a run that faulted: the fault, the mutant to exclude, the log."""
+    run = prepared.run
+    ran = [m.id for m in run.mutants if m.id not in prepared.compile_errors]
+    command = 'mt4plc mutants exclude {} --reason "' + EXCLUDE_REASON + '"'
+    if not ran:
+        advice = "no mutant ran, so the unmutated tests fault; fix them, then `mt4plc check`"
+    elif len(ran) == 1:
+        advice = f"mutant {ran[0]} causes it; exclude it with `{command.format(ran[0])}`"
+    else:
+        advice = (
+            f"one of the {len(ran)} mutants in this run causes it; find it with runs of single "
+            f"mutants (`mt4plc run --mutant ID`), then exclude it with `{command.format('ID')}`"
+        )
+    return f"{fault}; {advice}; see {run.workdir / MESSAGES}"
 
 
 def tell_waiting(message: str) -> None:

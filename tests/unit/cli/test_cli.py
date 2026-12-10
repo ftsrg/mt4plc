@@ -18,11 +18,10 @@ from tests.platforms.fake import FAKE, FakeRunner
 from tests.support import CONVEYOR_ST, PUMP_ST, write_project
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
-    from mt4plc.config import Target
     from mt4plc.model import CheckRecord
-    from mt4plc.platforms.base import Platform, Project, TestRef
+    from mt4plc.platforms.base import Platform, Project, Suite
     from tests.conftest import Cli
 
 MATIEC = "MatIEC projects are not supported yet (planned for release 2)."
@@ -249,7 +248,7 @@ def test_json_mode_prints_one_document_and_nothing_else(cli: Cli, config: str) -
     assert data["ok"] is True
     assert data["baseline_ok"] is True
     assert data["cached"] is False
-    assert "... check FB_Conveyor" in result.err
+    assert "... check\n" in result.err
 
 
 def test_json_events_streams_events_then_the_result(cli: Cli, config: str) -> None:
@@ -339,7 +338,7 @@ def test_list_with_source_json_after_a_pou_is_gone(cli: Cli, config: str, tmp_pa
 
 class _Crash(FakeRunner):
     def check(
-        self, target: Target, tests: TestRef, project: Project, *, baseline: bool = True
+        self, suites: Sequence[Suite], project: Project, *, baseline: bool = True
     ) -> CheckRecord:
         raise RuntimeError("boom")
 
@@ -401,6 +400,14 @@ def test_run_text(cli: Cli, config: str) -> None:
     none = cli("run", "--status", "never-run", "--config", config)
     assert none.out == "no mutant matches the selection\n"
     assert cli("run", "--timeout", "abc", "--config", config).code == 2
+
+
+def test_run_refuses_a_timeout_that_is_not_positive(cli: Cli, config: str) -> None:
+    _ready(cli, config)
+    refused = cli("run", "--timeout", "0", "--config", config)
+    assert refused.code == 2
+    assert "mt4plc: error: --timeout must be a positive number of seconds, not 0.0" in refused.err
+    assert refused.out == ""
 
 
 def test_report_text_and_json(cli: Cli, config: str) -> None:

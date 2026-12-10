@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -116,6 +117,8 @@ def run(
     """
     if plan is not None:
         raise UsageError("run --plan is not available yet (test plans arrive in phase 3)")
+    if timeout_s is not None and not 0 < timeout_s < math.inf:
+        raise UsageError(f"--timeout must be a positive number of seconds, not {timeout_s}")
     ws = open_workspace(config_path, services)
     planned = _plan(ws, ws.load_session(), selection)
     if dry_run or not planned.chosen:

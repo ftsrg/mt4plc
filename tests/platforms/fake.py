@@ -54,11 +54,12 @@ from mt4plc.platforms.base import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from mt4plc.config import Target
     from mt4plc.plans import TestPlan
-    from mt4plc.platforms.base import Project, RunPlan, TestRef
+    from mt4plc.platforms.base import Project, RunPlan, Suite, TestRef
 
 RENDERER = "fake/trivial@1"
 NO_COMPILE = "(* fake: no-compile *)"
@@ -277,21 +278,25 @@ class FakeRenderer:
 
 class FakeRunner:
     def check(
-        self, target: Target, tests: TestRef, project: Project, *, baseline: bool = True
+        self, suites: Sequence[Suite], project: Project, *, baseline: bool = True
     ) -> CheckRecord:
-        fake = _with_tests(_fake(project), tests)
+        fake = _fake(project)
+        for suite in suites:
+            fake = _with_tests(fake, suite.tests)
         messages: list[str] = []
-        for name in (target.fb, tests.test_fb):
-            try:
-                fake.resolve(name)
-            except ResolveError as error:
-                messages.append(f"cannot resolve {error}")
+        for suite in suites:
+            for name in (suite.target.fb, suite.tests.test_fb):
+                try:
+                    fake.resolve(name)
+                except ResolveError as error:
+                    messages.append(f"cannot resolve {error}")
         ok = not messages
         baseline_ok = None
         if baseline and ok:
-            baseline_ok = not fake.baseline_fails(tests.test_fb)
-            if not baseline_ok:
-                messages.append(f"{tests.test_fb}: the baseline failed")
+            test_fbs = [suite.tests.test_fb for suite in suites]
+            failing = [test_fb for test_fb in test_fbs if fake.baseline_fails(test_fb)]
+            baseline_ok = not failing
+            messages.extend(f"{test_fb}: the baseline failed" for test_fb in failing)
         return CheckRecord(
             source_hash=project.source_hash(),
             ok=ok,

@@ -6,6 +6,7 @@ unchanged, unless a baseline run is asked for and the cached check skipped it.
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -13,7 +14,7 @@ from mt4plc.app.events import log, stage
 from mt4plc.app.workspace import open_workspace
 from mt4plc.errors import BaselineFailed, ToolFailure
 from mt4plc.model import CheckRecord, PlanRecord, Session
-from mt4plc.platforms.base import CheckRequired
+from mt4plc.platforms.base import CheckRequired, Suite
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -115,27 +116,6 @@ def require_valid_check(ws: Workspace, session: Session) -> CheckRecord:
     return check
 
 
-def merge_checks(records: Sequence[CheckRecord]) -> CheckRecord:
-    """One project-level record from the per-target records (stage timings are added up)."""
-    baselines = [r.baseline_ok for r in records]
-    timings: dict[str, float] = {}
-    versions: dict[str, str] = {}
-    for r in records:
-        for key, seconds in r.timings_s.items():
-            timings[key] = timings.get(key, 0.0) + seconds
-        for key, version in r.versions.items():
-            versions.setdefault(key, version)
-    return CheckRecord(
-        source_hash=records[0].source_hash,
-        ok=all(r.ok for r in records),
-        baseline_ok=None if None in baselines else all(baselines),
-        inventory=tuple(sorted({name for r in records for name in r.inventory})),
-        timings_s=timings,
-        versions=versions,
-        messages=tuple(message for r in records for message in r.messages),
-    )
-
-
 def _with_plans(session: Session, plans: Sequence[PlanRecord]) -> Session:
     for plan in plans:
         session = session.with_plan(plan)
@@ -163,29 +143,21 @@ def check(config_path: Path, services: Services, *, baseline: bool = True) -> Ch
         return CheckOutcome(cached, cached=True)
 
     with ws.run_lock("check"):
-        records: list[CheckRecord] = []
-        refs = []
-        for target in ws.config.targets:
-            with stage(ws.on_event, f"check {target.fb}"):
+        suites = []
+        with stage(ws.on_event, "check"):
+            for target in ws.config.targets:
                 tests, session = ws.test_ref(target, session)
-                refs.append(tests)
-                records.append(
-                    ws.platform.runner.check(target, tests, ws.project, baseline=baseline)
-                )
-        merged = merge_checks(records)
-        record = CheckRecord(
+                suites.append(Suite(target, tests))
+            # One check of every target: one harness and one baseline run (phase 4b).
+            checked = ws.platform.runner.check(tuple(suites), ws.project, baseline=baseline)
+        record = dataclasses.replace(
+            checked,
             source_hash=ws.project.source_hash(),
-            ok=merged.ok,
-            baseline_ok=merged.baseline_ok,
-            inventory=merged.inventory,
-            timings_s=merged.timings_s,
-            versions=merged.versions,
-            messages=merged.messages,
             started_at=ws.now_iso(),
             config_hash=ws.config.config_hash,
             plan_ids=ws.plan_ids(),
         )
-        plans = ws.plan_records(session, refs)
+        plans = ws.plan_records(session, (s.tests for s in suites))
         ws.update_session(lambda current: _with_plans(current, plans).with_check(record))
 
     details = "; ".join(record.messages)

@@ -83,7 +83,7 @@ class ToolBackend:  # pragma: no cover - drives the real tools; exercised by `py
         if not service.restart_codesys_control_service():
             raise ToolFailure(f"the virtual PLC service {self.tools.plc_service} did not start")
 
-    def execute(self, project35: Path, result: Path, messages: Path) -> None:
+    def execute(self, project35: Path, result: Path, messages: Path, run_s: int) -> None:
         adapter = self._adapter()
         try:
             adapter.run_campaign_in_project(
@@ -94,6 +94,7 @@ class ToolBackend:  # pragma: no cover - drives the real tools; exercised by `py
                 str(result),
                 with_credentials=self.tools.login,
                 messages_path=str(messages),
+                run_seconds=run_s,
             )
         except (RuntimeError, ValueError, OSError) as error:
             raise ToolFailure(self.tools.redact(f"the PLC run failed: {error}")) from None

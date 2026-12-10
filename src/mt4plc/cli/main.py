@@ -327,7 +327,12 @@ def build_parser() -> argparse.ArgumentParser:
     _filters(p)
     p.add_argument("--dry-run", action="store_true", help="print the selection only")
     p.add_argument("--plan", metavar="ID", help="(phase 3)")
-    p.add_argument("--timeout", type=float, metavar="SECONDS")
+    p.add_argument(
+        "--timeout",
+        type=float,
+        metavar="SECONDS",
+        help="how long the PLC runs the tests (default: 60)",
+    )
     p.set_defaults(handler=do_run)
 
     verify = commands.add_parser("verify", help="equivalence checking")
