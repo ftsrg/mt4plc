@@ -8,11 +8,16 @@ stay consistent across them:
 1. **Type aliases are inlined.** STEP 7 knows only ``TYPE <name> STRUCT ... END_STRUCT END_TYPE``
    (the parser expects ``STRUCT`` after ``TYPE <name> :``). A CODESYS alias
    ``TYPE <name> : <type>; END_TYPE`` whose type is not a ``STRUCT`` and not an enumeration
-   (``(...)``) is removed from the declarations, and every use of ``<name>`` as a type (after
-   ``:``, ``OF`` or ``TO``; not a member, a call or a typed-literal prefix) becomes ``<type>``.
-   An initial value of the alias (``:= ...``) is dropped, as rule 3 of the copied normalization
-   drops initial values. Aliases of
-   aliases are resolved. R3: ``TYPE oscat_delay_buf : ARRAY [0..31] OF REAL; END_TYPE``.
+   (``(...)``) is removed from the declarations, and every use of ``<name>`` as a type becomes
+   ``<type>``. A use as a type is a name after ``:`` (not ``:=``), ``OF`` or ``TO`` (``ARRAY ...
+   OF``, ``POINTER TO``, ``REFERENCE TO``), not followed by ``.``, ``(`` or ``#``, **in a
+   declaration part only**: a ``VAR...END_VAR`` block (every kind), a ``TYPE...END_TYPE`` block,
+   or the header line of a FUNCTION, METHOD or PROPERTY (its return type). Bodies are never
+   rewritten, so a CASE or jump label (``1: x := 2;``) and a FOR bound (``TO n``) keep their
+   names (code review). An initial value of the alias (``:= ...``) is dropped, as rule 3 of the
+   copied normalization drops initial values. Aliases of aliases are resolved, also when an
+   alias's whole type is another alias (``TYPE B : A; END_TYPE``), through any chain. R3:
+   ``TYPE oscat_delay_buf : ARRAY [0..31] OF REAL; END_TYPE``.
 2. **Identifiers that STEP 7 reserves are renamed** to ``S7_<name>`` (``S7<n>_<name>`` if that is
    taken), everywhere, members included (``buff.OK`` follows ``OK : BOOL``). The reserved names are
    :data:`RESERVED_WORDS` and the shapes of :func:`is_reserved`.
@@ -127,6 +132,15 @@ _NAME = re.compile(r"(?<![\w#])(?P<name>[A-Za-z_]\w*)(?![\w#])")
 _TYPE_USE = re.compile(
     r"(?::(?!=)|\b(?:OF|TO)\b)\s*(?P<name>[A-Za-z_]\w*)(?![\w#.(])", re.IGNORECASE
 )
+# The parts of a text where types are named: VAR blocks (VAR, VAR_INPUT, VAR_GLOBAL, ...), TYPE
+# blocks, and the header line of a FUNCTION, METHOD or PROPERTY (its return type).
+_DECLARATION_PART = re.compile(
+    r"\bVAR(?:_(?:INPUT|OUTPUT|IN_OUT|GLOBAL|TEMP|STAT|INST|EXTERNAL|CONFIG|ACCESS))?\b"
+    r".*?\bEND_VAR\b|\bTYPE\b.*?\bEND_TYPE\b"
+    r"|^[ \t]*(?:FUNCTION|METHOD|PROPERTY)\b[^\n]*",
+    re.IGNORECASE | re.DOTALL | re.MULTILINE,
+)
+_BARE_NAME = re.compile(r"[A-Za-z_]\w*")
 _ALIAS = re.compile(r"\bTYPE\s+([A-Za-z_]\w*)\s*:(.*?)\bEND_TYPE\b", re.IGNORECASE | re.DOTALL)
 _FUNCTION = re.compile(r"^\s*FUNCTION\s+([A-Za-z_]\w*)\s*:", re.IGNORECASE)
 _SECTION = re.compile(r"\bVAR_(INPUT|OUTPUT|IN_OUT)\b(.*?)\bEND_VAR\b", re.IGNORECASE | re.DOTALL)
@@ -153,17 +167,32 @@ def mask(text: str) -> str:
     return _SKIPPED.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
 
 
-def _replace_names(text: str, pattern: re.Pattern[str], names: Mapping[str, str]) -> str:
+def _replace_names(
+    text: str,
+    pattern: re.Pattern[str],
+    names: Mapping[str, str],
+    within: Sequence[tuple[int, int]] | None = None,
+) -> str:
     """``text`` with each ``pattern`` match (its group ``name``) found in ``names`` replaced.
 
-    ``names`` has upper-case keys; the match is looked up in upper case.
+    ``names`` has upper-case keys; the match is looked up in upper case. With ``within`` (spans of
+    ``text``), only a name that starts inside one of them is replaced.
     """
     # From the last match back, so that the positions of the earlier matches stay valid.
     for match in reversed(list(pattern.finditer(mask(text)))):
+        start = match.start("name")
+        if within is not None and not any(begin <= start < end for begin, end in within):
+            continue
         new = names.get(match.group("name").upper())
         if new is not None:
-            text = text[: match.start("name")] + new + text[match.end("name") :]
+            text = text[:start] + new + text[match.end("name") :]
     return text
+
+
+def _inline_aliases(text: str, aliases: Mapping[str, str]) -> str:
+    """``text`` with each alias used as a type in a declaration part replaced by its type."""
+    parts = [m.span() for m in _DECLARATION_PART.finditer(mask(text))]
+    return _replace_names(text, _TYPE_USE, aliases, parts)
 
 
 @dataclass(frozen=True)
@@ -202,10 +231,21 @@ def _split_aliases(text: str) -> tuple[dict[str, str], str]:
 
 
 def _resolve(aliases: dict[str, str]) -> dict[str, str]:
-    """Aliases whose types name other aliases, inlined (as many rounds as there are aliases)."""
+    """Aliases whose types name other aliases, inlined (as many rounds as there are aliases).
+
+    An alias's type is type text throughout: a type that is just another alias's name
+    (``TYPE B : A;``) is replaced whole, and a name after ``OF`` or ``TO`` inside it too.
+    """
     for _ in aliases:
-        aliases = {k: _replace_names(v, _TYPE_USE, aliases) for k, v in aliases.items()}
+        aliases = {k: _resolve_type(v, aliases) for k, v in aliases.items()}
     return aliases
+
+
+def _resolve_type(body: str, aliases: Mapping[str, str]) -> str:
+    """One round of :func:`_resolve` on one alias's type."""
+    if _BARE_NAME.fullmatch(body):
+        return aliases.get(body.upper(), body)
+    return _replace_names(body, _TYPE_USE, aliases)
 
 
 def _used_names(texts: Iterable[str]) -> dict[str, str]:
@@ -338,7 +378,7 @@ def adapt(pous: Sequence[str], declarations: Sequence[str] = ()) -> Adapted:
         aliases.update(found)
         kept.append(rest)
     aliases = _resolve(aliases)
-    texts = [_replace_names(t, _TYPE_USE, aliases) for t in [*pous, *kept]]
+    texts = [_inline_aliases(t, aliases) for t in [*pous, *kept]]
     renamed, original = _reserved_renames(texts)
     texts = [_replace_names(t, _NAME, renamed) for t in texts]
     functions = {}

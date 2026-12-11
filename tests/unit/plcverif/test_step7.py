@@ -312,3 +312,77 @@ def test_adapt_names_calls_of_renamed_and_mutant_functions() -> None:
 def test_adapt_without_anything_to_do() -> None:
     texts = ["FUNCTION_BLOCK F\nVAR_INPUT\n a : INT;\nEND_VAR\nb := a;\n"]
     assert adapt(texts) == Adapted(tuple(texts), ())
+
+
+# ---------------------------------------------------------------------- code review (phase 5b)
+
+
+def test_adapt_resolves_an_alias_whose_type_is_another_alias() -> None:
+    # review finding 1: "TYPE B : A;" has a bare alias name as its whole type
+    adapted = adapt(
+        ["FUNCTION_BLOCK F\nVAR\n x : B;\nEND_VAR\n"],
+        ["TYPE B : A; END_TYPE\n", "TYPE A : INT; END_TYPE\n"],
+    )
+    assert adapted.pous == ("FUNCTION_BLOCK F\nVAR\n x : INT;\nEND_VAR\n",)
+    assert adapted.declarations == (None, None)
+
+
+def test_adapt_resolves_a_chain_of_three_aliases_in_any_order() -> None:
+    chain = "TYPE C : b; END_TYPE\nTYPE A : ARRAY [0..1] OF INT; END_TYPE\nTYPE B : a; END_TYPE\n"
+    adapted = adapt(["FUNCTION_BLOCK F\nVAR\n x : C;\n y : POINTER TO B;\nEND_VAR\n"], [chain])
+    assert adapted.pous == (
+        "FUNCTION_BLOCK F\nVAR\n x : ARRAY [0..1] OF INT;\n y : POINTER TO ARRAY [0..1] OF INT;"
+        "\nEND_VAR\n",
+    )
+    assert adapted.declarations == (None,)  # three aliases and line breaks only
+
+
+BUF = "TYPE BUF : ARRAY [0..1] OF INT; END_TYPE\n"
+BUF_TYPE = "ARRAY [0..1] OF INT"
+
+
+def test_adapt_never_inlines_an_alias_in_a_body() -> None:
+    # review finding 2: a CASE label, a jump label and a FOR bound are no type positions
+    body = (
+        "CASE i OF\n1: Buf := 2;\n2: buf := 3;\nEND_CASE;\n"
+        "lbl: BUF := 4;\n"
+        "FOR i := 0 TO buf DO\n  i := i;\nEND_FOR;\n"
+    )
+    fb = (
+        "FUNCTION_BLOCK F\nVAR_INPUT\n  buf : INT;\nEND_VAR\nVAR\n  b : Buf;\n  i : INT;\nEND_VAR\n"
+        + body
+    )
+    adapted = adapt([fb], [BUF])
+    assert adapted.pous == (fb.replace("  b : Buf;", f"  b : {BUF_TYPE};"),)
+
+
+def test_adapt_inlines_an_alias_in_every_declaration_part() -> None:
+    # VAR blocks of any kind, a FUNCTION's return type, a METHOD's and a PROPERTY's, struct
+    # members of a kept TYPE, a global declaration, POINTER TO / REFERENCE TO / ARRAY OF
+    fn = "FUNCTION G : buf\nVAR_INPUT\n  a : REFERENCE TO Buf;\nEND_VAR\nG := a;\n"
+    method = "METHOD M : BUF\nVAR_TEMP\n  t : ARRAY [1..2] OF buf;\nEND_VAR\nM := t[1];\n"
+    prop = "PROPERTY P : Buf\n"
+    struct = "TYPE S :\nSTRUCT\n  m : buf;\nEND_STRUCT\nEND_TYPE\n"
+    gvl = "VAR_GLOBAL\n  g : BUF;\nEND_VAR\n"
+    adapted = adapt([fn, method, prop], [BUF + struct, gvl])
+    assert adapted.pous == (
+        f"FUNCTION G : {BUF_TYPE}\nVAR_INPUT\n  a : REFERENCE TO {BUF_TYPE};\nEND_VAR\nG := a;\n",
+        f"METHOD M : {BUF_TYPE}\nVAR_TEMP\n  t : ARRAY [1..2] OF {BUF_TYPE};\nEND_VAR\n"
+        "M := t[1];\n",
+        f"PROPERTY P : {BUF_TYPE}\n",
+    )
+    assert adapted.declarations == (
+        f"\nTYPE S :\nSTRUCT\n  m : {BUF_TYPE};\nEND_STRUCT\nEND_TYPE\n",
+        f"VAR_GLOBAL\n  g : {BUF_TYPE};\nEND_VAR\n",
+    )
+
+
+def test_adapt_does_not_take_a_variable_named_like_var_for_a_var_block() -> None:
+    # "var_count" is a name, not VAR_<kind>: the body from it to the METHOD's END_VAR is no
+    # declaration part
+    fb = (
+        "FUNCTION_BLOCK F\nVAR\n  var_count : INT;\nEND_VAR\n"
+        "var_count := 1;\nCASE var_count OF\n1: buf := 2;\nEND_CASE;\n"
+        "METHOD M\nVAR\n  z : INT;\nEND_VAR\n"
+    )
+    assert adapt([fb], [BUF]).pous == (fb,)
