@@ -221,10 +221,10 @@ SINGLE_RUNNER = "\n".join(
         "    iState := 12;",
         "12:",
         "    FOR i := 1 TO CoUnit.GVL_coUnit.NumberOfInitializedTestSuites DO",
-        "        IF FIND(stResults.TestSuiteResults[i].Name, 'fbTestSuiteReal_T1') > 0 THEN",
+        "        IF RIGHT(stResults.TestSuiteResults[i].Name, 18) = 'fbTestSuiteReal_T1' THEN",
         "            bBaselinePassed_T1 := (stResults.TestSuiteResults[i].NumberOfFailedTests = 0);",  # noqa: E501
         "        END_IF;",
-        "        IF FIND(stResults.TestSuiteResults[i].Name, 'fbTestSuiteMutant_m_00000001_T1') > 0 THEN",  # noqa: E501
+        "        IF RIGHT(stResults.TestSuiteResults[i].Name, 31) = 'fbTestSuiteMutant_m_00000001_T1' THEN",  # noqa: E501
         "            bMutant_m_00000001_T1Killed := (stResults.TestSuiteResults[i].NumberOfFailedTests > 0);",  # noqa: E501
         "        END_IF;",
         "    END_FOR;",
@@ -291,19 +291,19 @@ MULTI_RUNNER = "\n".join(
         "    iState := 12;",
         "12:",
         "    FOR i := 1 TO CoUnit.GVL_coUnit.NumberOfInitializedTestSuites DO",
-        "        IF FIND(stResults.TestSuiteResults[i].Name, 'fbTestSuiteReal_T1') > 0 THEN",
+        "        IF RIGHT(stResults.TestSuiteResults[i].Name, 18) = 'fbTestSuiteReal_T1' THEN",
         "            bBaselinePassed_T1 := (stResults.TestSuiteResults[i].NumberOfFailedTests = 0);",  # noqa: E501
         "        END_IF;",
-        "        IF FIND(stResults.TestSuiteResults[i].Name, 'fbTestSuiteMutant_m_01_T1') > 0 THEN",
+        "        IF RIGHT(stResults.TestSuiteResults[i].Name, 25) = 'fbTestSuiteMutant_m_01_T1' THEN",  # noqa: E501
         "            bMutant_m_01_T1Killed := (stResults.TestSuiteResults[i].NumberOfFailedTests > 0);",  # noqa: E501
         "        END_IF;",
-        "        IF FIND(stResults.TestSuiteResults[i].Name, 'fbTestSuiteMutant_m_02_T1') > 0 THEN",
+        "        IF RIGHT(stResults.TestSuiteResults[i].Name, 25) = 'fbTestSuiteMutant_m_02_T1' THEN",  # noqa: E501
         "            bMutant_m_02_T1Killed := (stResults.TestSuiteResults[i].NumberOfFailedTests > 0);",  # noqa: E501
         "        END_IF;",
-        "        IF FIND(stResults.TestSuiteResults[i].Name, 'fbTestSuiteReal_T2') > 0 THEN",
+        "        IF RIGHT(stResults.TestSuiteResults[i].Name, 18) = 'fbTestSuiteReal_T2' THEN",
         "            bBaselinePassed_T2 := (stResults.TestSuiteResults[i].NumberOfFailedTests = 0);",  # noqa: E501
         "        END_IF;",
-        "        IF FIND(stResults.TestSuiteResults[i].Name, 'fbTestSuiteMutant_m_03_T2') > 0 THEN",
+        "        IF RIGHT(stResults.TestSuiteResults[i].Name, 25) = 'fbTestSuiteMutant_m_03_T2' THEN",  # noqa: E501
         "            bMutant_m_03_T2Killed := (stResults.TestSuiteResults[i].NumberOfFailedTests > 0);",  # noqa: E501
         "        END_IF;",
         "    END_FOR;",

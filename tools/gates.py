@@ -12,6 +12,13 @@
     A mutant left ``not checked`` means the run is incomplete, and the gate fails.
     Without packages, every package with mutants is gated.
 
+``python tools/gates.py patterns <package> ...``
+    The mutmut name patterns of the packages, one per line (``tools/mutate_wsl.sh`` passes them to
+    ``mutmut run``).
+
+The package ``core`` is the top-level modules of ``mt4plc`` listed in ``CORE_MODULES``
+(``textfile.py``, ``errors.py``): the coverage and the mutation gate treat them as one package.
+
 Exit code 1 when a gate fails, 0 otherwise.
 """
 
@@ -31,6 +38,11 @@ DETECTED = frozenset({"killed", "timeout", "segfault"})
 UNDETECTED = frozenset({"survived", "no tests", "suspicious"})
 NOT_SCORED = frozenset({"skipped"})
 INCOMPLETE = "not checked"
+# The top-level modules of src/mt4plc that are covered and mutated, as the package "core". Not in
+# the list: __init__.py and __main__.py (no code inside functions), sysinfo.py (not mutated, see
+# do_not_mutate in pyproject.toml). tests/tools/test_gates.py checks the list against the folder.
+CORE = "core"
+CORE_MODULES = ("errors", "textfile")
 RESULT_LINE = re.compile(r"^\s*(?P<name>mt4plc\.\S+__mutmut_\d+):\s*(?P<status>.+?)\s*$")
 
 
@@ -52,14 +64,19 @@ class Coverage:
         return 100.0 * (self.covered_lines + self.covered_branches) / total
 
 
+def _group(name: str) -> str:
+    """``errors`` -> ``core`` (a top-level module of the list); a package or other module as is."""
+    return CORE if name in CORE_MODULES else name
+
+
 def package_of_file(path: str) -> str | None:
-    """``src/mt4plc/app/run.py`` -> ``app``; ``src/mt4plc/errors.py`` -> ``errors``."""
+    """``src/mt4plc/app/run.py`` -> ``app``; ``src/mt4plc/errors.py`` -> ``core``."""
     parts = path.replace("\\", "/").split("/")
     if "mt4plc" not in parts:
         return None
     last = len(parts) - 1 - parts[::-1].index("mt4plc")  # the package, not a folder above it
     rest = parts[last + 1 :]
-    return rest[0].removesuffix(".py") if rest else None
+    return _group(rest[0].removesuffix(".py")) if rest else None
 
 
 def coverage_by_package(report: Mapping[str, Any]) -> dict[str, Coverage]:
@@ -117,8 +134,14 @@ class Mutation:
 
 
 def package_of_mutant(name: str) -> str:
-    """``mt4plc.app.check.x_covers__mutmut_1`` -> ``app``."""
-    return name.split(".")[1]
+    """``mt4plc.app.a.x_f__mutmut_1`` -> ``app``; ``mt4plc.errors.x_g__mutmut_1`` -> ``core``."""
+    return _group(name.split(".")[1])
+
+
+def mutmut_patterns(packages: list[str]) -> list[str]:
+    """The ``mutmut run`` name patterns of the packages: ``app`` -> ``mt4plc.app.*``."""
+    modules = [m for package in packages for m in (CORE_MODULES if package == CORE else (package,))]
+    return [f"mt4plc.{module}.*" for module in modules]
 
 
 def parse_results(text: str) -> dict[str, Mutation]:
@@ -171,13 +194,18 @@ def mutation_gate(text: str, packages: list[str], minimum: float) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    arguments = sys.argv[1:] if argv is None else argv
+    if arguments[:1] == ["patterns"]:
+        for pattern in mutmut_patterns(arguments[1:]):
+            print(pattern)
+        return 0
     parser = argparse.ArgumentParser(prog="gates")
     parser.add_argument("gate", choices=["coverage", "mutation", "suspicious"])
     parser.add_argument("report", type=Path)
     parser.add_argument("--min", type=float, dest="minimum")
     parser.add_argument("packages", nargs="*")
     # Intermixed: the packages may follow --min on every 3.12.x (3.12.3 in WSL needs it).
-    args = parser.parse_intermixed_args(argv)
+    args = parser.parse_intermixed_args(arguments)
     text = args.report.read_text(encoding="utf-8")
     if args.gate == "suspicious":
         # Names only, one per line, for `mutmut run` (tools/mutate_wsl.sh).

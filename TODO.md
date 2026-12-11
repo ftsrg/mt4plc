@@ -106,7 +106,7 @@ Phase 3:
       parses with `sut_name=<target FB>`, so emitted plans read `FB_Conveyor.x0`. Checked after the
       merge by `test_an_emitted_plan_reads_back_imports_and_renders` (read_csv gives the same id;
       `plan import` and `plan render` accept it).
-- [ ] **Mutation gate scope: top-level modules** (triager, phase 3). `nox -s mutate` runs mutmut on
+- [x] **Mutation gate scope: top-level modules** (triager, phase 3). **Done 2026-12-10 (checkpoint 3 clean-up, option (a)): `core` entry in the mutation and coverage gates.** `nox -s mutate` runs mutmut on
       `mt4plc.<package>.*` for the §6.3 packages only, so the modules directly in `src/mt4plc/`
       (`textfile.py`, which now holds the long-path code of the rendered store; `errors.py`) are never
       mutated (`sysinfo.py` is excluded on purpose). Phase 3's triager ran `mutmut run
@@ -169,7 +169,7 @@ Phase 4 (branch `phase-4-runner`, see `docs/phase-reports/phase-4.md`):
       Proposal (not decided): extend the allow-list by `*.itf`, `*.meth`, `*.prop` (in an
       interface's `^` folder), `*.struct`, `*.enum` and `*.union`; add the GVL suffix once the author
       saves one GVL in the IDE (same as option (a) above).
-- [ ] **Copied c4-cli classifier misses type errors** (found on R4's recorded gate log): the copied
+- [x] **Copied c4-cli classifier misses type errors** **(deleted 2026-12-10, checkpoint 3 clean-up; contract `codesys-c4cli.md`)** (found on R4's recorded gate log): the copied
       `classify_mutant_build_errors` starts a block only at a line with `error`, `expected`, `not
       defined`, ...; `Cannot convert type 'UDINT' to type 'TIME'` has none, so the old tool mapped
       nothing and gave up (why R4's sibling pairs are in the campaign's `error_logs`). The runner uses
@@ -261,6 +261,55 @@ Phase 4 code review (open; see "Review fixes" in `docs/phase-reports/phase-4.md`
       tools and are exercised by `pytest -m codesys` and the real lock test.
 
 Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-reports/phase-4.md`):
+- [ ] **Older exclusion rows hide killable mutants** (found 2026-12-10 while applying the author's
+      rule "no pragma hides a mutant a test kills", round 2 of the checkpoint 3 clean-up). Rows 11
+      (fixed), and 50-52 of the first version (fixed) were removed. The same check (a static
+      comparison of mutmut's mutants with and without pragmas) shows collateral in rows 1-8, 10 and 13:
+      `data = None` / `encode(None)` / `decode(None)` next to the `"UTF-8"` spelling (rows 3, 4, 5, and
+      `mutant_id` in `mutation/ids.py`); `json.dumps(separators=None)`, `ensure_ascii=None`, the dropped
+      arguments and `ensure_ascii=False -> True` (rows 1, 2); `with_suffix(None)`, `tmp = None`,
+      `encoding=None` and the dropped `encoding` of the two `write_text` calls (rows 6, 7, 8, 13);
+      `Session(..., None)` and the dropped arguments (row 10). Options: (a) drop each pragma and
+      list the equivalent as a survivor left on purpose (as done for row 11); (b) keep. Recommendation:
+      (a), by the owners of those files (`app/`: package A). Not changed here.
+- [ ] **Rows 53-55 now hide mutants that WSL tests can kill** (triager, checkpoint 3 clean-up,
+      2026-12-11). The three rows rest on "runs only on Windows; mutmut runs in WSL, where the
+      block is never executed". That is no longer true. The H-U6 tests (`test_harness_checkpoint3.py`)
+      run the `robocopy` block in WSL, with the module's `os` replaced (row 53). The lock tests of
+      f746d44 run the `msvcrt` calls with a stand-in `msvcrt` (row 55). Clause S-U2 asks for the
+      same for `taskkill` (row 54). Options: (a) drop the three pragmas and rows, and let those
+      tests kill the mutants; (b) keep (the author's earlier decision). Recommendation: (a), once
+      the S-U2 tests exist. Not changed here: the brief says to leave rows 53-55.
+- [ ] **Redundant code in copied modules, shown by equivalent mutants** (triager, checkpoint 3
+      clean-up; proposals only, the code is copied). (1) `scriptengine._run_script`: `--noUI` is
+      always appended, so `headless` is always true. The `else cmd` of `command = ... if headless
+      else cmd` and the `headless and` of `if headless and profile_name` are dead (mutants 215,
+      217). (2) `_run_script`: `"_"` in `character in ("_", "-")` changes nothing, because any other
+      character becomes `_` anyway (mutant 12). (3) `results._baseline_failures`: `detail` is never
+      `None` there (the test case has a failure or an error), so `if detail is not None else ""` is
+      dead (mutants 56, 65). Options: simplify as changes beyond §9.0, or keep. Recommendation:
+      keep for release 1 (each costs one survivor, no behaviour).
+- [ ] **Three new-code equivalent survivors** (checkpoint 3 clean-up). (1) `runner._tool_backend`
+      2: decided 2026-12-10, "`_tool_backend` moves into `backend.py`". Not done by the gate
+      clean-up, because phase 4b changes `runner.py`; whoever owns `runner.py` next should do it.
+      (2) `runner.CodesysRunner._original` 42, `_Original(None, False, ...)` on a failed compile:
+      the folder is read only for a compiled original. One constructor call for both paths
+      (`_Original(folder, compiled.ok, messages, inventory, versions)`) would make the mutant
+      killable. Same owner as (1). (3) `outcomes.diagnostics` 7, `while index <= len(lines)`: at
+      `index == len(lines)` `_locations` finds nothing and the loop ends. A pragma would also hide
+      `len(None)`, so it stays a survivor. Recommendation: (1) and (2) in phase 4b or the next
+      `runner.py` change; (3) keep.
+- [ ] **Two contrived triage clauses** (checkpoint 3 clean-up): S-U6 item 6 (a marker holding
+      `٣`, U+0663) and the read half of M-U2 (a manifest holding `Łódź`). Each kills one
+      encoding mutant of a file that mt4plc itself writes in ASCII. Options: (a) the clean-room
+      tester writes them; (b) the author accepts the two as survivors left on purpose.
+      Recommendation: (a), they are cheap. The author may choose (b).
+- [ ] **The `MUT_RUNNER` state-12 fix is not compiled yet** (checkpoint 3 clean-up, 2026-12-10):
+      state 12 now uses `RIGHT(<name>, <n>) = '<instance>'` instead of `FIND(...) > 0` (clause H-U1).
+      The unit tests pin the text only. Whether CODESYS compiles it and the suite names end with the
+      instance name as assumed is for the phase 4b R6 `check`/`run` to show. If a suite name does
+      not end with its instance name, the fallback is `FIND(...) > 0` with a following-character
+      test. Recommendation: confirm on R6 before the next release.
 - [ ] **Build leftovers in a fixture break the R6 tests.** After the phase 4 merge, `nox -s tests`
       on main failed (18 failed, 6 errors in `test_harness.py`, `test_harness_triage.py`,
       `test_runner.py`): `tests/fixtures/reference/R6_handmade/R6_handmade.fbsdev` held git-ignored
@@ -289,7 +338,7 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
 - [x] **Hypothesis deadline flake** in `tests/unit/plcverif/test_harness.py::
       test_harness_structure_invariant`: done in phase 5b (author: a larger deadline). The test
       has `deadline=timedelta(seconds=2)`: about 60 times the typical worst example (1-33 ms).
-- [ ] **Open points in the triage clauses** (from the clean-room testers; the contracts are not
+- [x] **Open points in the triage clauses** **(done 2026-12-10: contracts H-U2..H-U5, L-U1, L-U2 and the L-T2 example; the mixed paths of L-T3 are fixed as L-U1, a change beyond §9.0)** (from the clean-room testers; the contracts are not
       changed yet, the tests leave these unpinned or take the behaviour as found). Options per
       point: (a) state the behaviour as found in the contract; (b) change the code (a change beyond
       §9.0). Recommendation: (a) for all, except the first, where (b) is worth a look.

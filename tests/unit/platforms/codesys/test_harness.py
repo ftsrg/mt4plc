@@ -2000,18 +2000,19 @@ class TestFbHelperDeclarations:
 
 
 class TestRunnerStateTwelve:
-    def test_suites_are_matched_by_a_find_on_the_instance_name(self, tmp_path: Path) -> None:
-        # contract: state 12 matches a suite by `FIND(<suite name>, '<instance name>') > 0`
+    def test_suites_are_matched_by_the_end_of_their_name(self, tmp_path: Path) -> None:
+        # contract: state 12 matches a suite by `RIGHT(<suite name>, <n>) = '<instance name>'`
         targets = [
             RunnerTarget(f"FB_N{n}", f"FB_N{n}_Wrapper", f"TS_N{n}_Shadow", (f"m_{n:08x}",))
             for n in range(1, 12)
         ]
         branch = states(runner_text(tmp_path, targets))[12]
         for k in (1, 10, 11):
-            pattern = rf"FIND\([^;]*?, '(fbTestSuiteReal_T{k})'\) > 0"
+            size = {1: 18, 10: 19, 11: 19}[k]  # len("fbTestSuiteReal_T<k>")
+            pattern = rf"RIGHT\([^;]*?, {size}\) = '(fbTestSuiteReal_T{k})' THEN"
             assert re.search(pattern, branch), k
-        # the quirk: `fbTestSuiteReal_T1` is a substring of `fbTestSuiteReal_T10`/`_T11`; the
-        # runner does not tell them apart (the verdicts come from the xUnit report instead)
+        # not a substring match any more: `fbTestSuiteReal_T1` is not `..._T10` or `..._T11`
+        assert "FIND(" not in branch
 
 
 # ----------------------------------------------------------------------------- CRLF and CR sources

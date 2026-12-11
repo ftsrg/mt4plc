@@ -26,8 +26,11 @@ COVERAGE_PER_PACKAGE = 95
 MUTATION_SCORE = 85
 # Plan §6.2: the pure packages with the per-package coverage gate.
 PURE_PACKAGES = ["config", "model", "analysis", "mutation", "plans", "app", "report", "plcverif"]
+# "core" is the top-level modules (src/mt4plc/textfile.py, errors.py; tools/gates.py CORE_MODULES):
+# gated for coverage and mutation like a package (checkpoint 3, 2026-12-10).
+GATED_PACKAGES = [*PURE_PACKAGES, "core"]
 # Plan §6.3: the mutated packages (platforms: the pure parts of platforms/codesys and base.py).
-MUTATED_PACKAGES = [*PURE_PACKAGES, "platforms"]
+MUTATED_PACKAGES = [*GATED_PACKAGES, "platforms"]
 
 
 def _sync(session: nox.Session) -> None:
@@ -63,7 +66,7 @@ def _tests(session: nox.Session) -> None:
         str(build / "coverage.json"),
         "--min",
         str(COVERAGE_PER_PACKAGE),
-        *PURE_PACKAGES,
+        *GATED_PACKAGES,
     )
 
 

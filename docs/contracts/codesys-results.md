@@ -64,3 +64,11 @@ Written by the triager from the phase 4 mutation run; each was checked against t
 - **R-T2 (other testcases do not hide baseline failures).** Testcases of other suites (mutant
   suites, testcases without a `classname`) anywhere in the report, also before a failing
   baseline testcase, are skipped and the baseline failures after them are still reported.
+
+## Checkpoint 3 clean-up
+
+Decided by the author on 2026-12-10 (TODO.md). **No behaviour change and no new clauses.** The namespace strip of an
+element tag (`tag.rsplit("}", 1)[-1]`, five places) is one private helper, `_local_name`
+(`tag.rpartition("}")[2]`), with the same result (a tag has at most one `}`; a tag without one is
+returned whole). Clause R-U1: nothing in the interface, the inputs, the outputs or the error cases
+above changes; the existing tests pass unchanged.

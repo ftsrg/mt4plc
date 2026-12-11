@@ -3,24 +3,25 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
 from tools.gates import (
+    CORE_MODULES,
     Coverage,
     coverage_by_package,
     coverage_gate,
     main,
     mutation_gate,
+    mutmut_patterns,
     package_of_file,
     package_of_mutant,
     parse_results,
     suspicious_mutants,
 )
 
-if TYPE_CHECKING:
-    from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def _summary(statements: int, covered: int, branches: int, covered_branches: int) -> object:
@@ -52,7 +53,9 @@ REPORT = {
         ("src/mt4plc/app/run.py", "app"),
         ("src\\mt4plc\\app\\run.py", "app"),
         ("C:/Users/x/mt4plc/wt/src/mt4plc/model/source.py", "model"),
-        ("src/mt4plc/errors.py", "errors"),
+        ("src/mt4plc/errors.py", "core"),
+        ("src\\mt4plc\\textfile.py", "core"),
+        ("src/mt4plc/sysinfo.py", "sysinfo"),
         ("src/mt4plc", None),
         ("tools/gates.py", None),
     ],
@@ -67,7 +70,8 @@ def test_coverage_is_lines_plus_branches() -> None:
     found = coverage_by_package(REPORT)
     assert found["app"] == Coverage(100, 90, 10, 8)
     assert found["model"].percent == 100.0
-    assert set(found) == {"app", "model", "errors"}
+    assert set(found) == {"app", "model", "core"}
+    assert found["core"] == Coverage(10, 10, 0, 0)
 
 
 def test_coverage_gate() -> None:
@@ -101,6 +105,32 @@ def test_package_of_mutant() -> None:
     assert package_of_mutant("mt4plc.app.check.x_covers__mutmut_1") == "app"
 
 
+def test_the_top_level_modules_are_the_package_core() -> None:
+    assert package_of_mutant("mt4plc.textfile.x_extended_path__mutmut_3") == "core"
+    assert package_of_mutant("mt4plc.errors.xǁMt4plcErrorǁf__mutmut_1") == "core"
+    assert package_of_mutant("mt4plc.sysinfo.x_f__mutmut_1") == "sysinfo"
+
+
+def test_the_core_modules_are_the_top_level_files_that_are_gated() -> None:
+    # Not gated: no code inside functions (__init__, __main__), or not mutated (sysinfo).
+    not_gated = {"__init__", "__main__", "sysinfo"}
+    top_level = {p.stem for p in (ROOT / "src" / "mt4plc").glob("*.py")}
+    assert set(CORE_MODULES) == top_level - not_gated
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"src/mt4plc/sysinfo.py"' in pyproject  # the do_not_mutate entry of the one not mutated
+
+
+def test_mutmut_patterns() -> None:
+    assert mutmut_patterns(["app", "platforms"]) == ["mt4plc.app.*", "mt4plc.platforms.*"]
+    assert mutmut_patterns(["core"]) == ["mt4plc.errors.*", "mt4plc.textfile.*"]
+    assert mutmut_patterns(["model", "core"]) == [
+        "mt4plc.model.*",
+        "mt4plc.errors.*",
+        "mt4plc.textfile.*",
+    ]
+    assert mutmut_patterns([]) == []
+
+
 def test_parse_results() -> None:
     found = parse_results(RESULTS)
     app = found["app"]
@@ -131,6 +161,20 @@ def test_mutation_gate() -> None:
     ]
 
 
+def test_the_mutants_of_the_top_level_modules_are_scored_as_core() -> None:
+    text = (
+        "    mt4plc.textfile.x_long_path__mutmut_1: killed\n"
+        "    mt4plc.textfile.x_long_path__mutmut_2: survived\n"
+        "    mt4plc.errors.xǁUsageErrorǁf__mutmut_1: killed\n"
+        "    mt4plc.textfile.x_long_path__mutmut_3: killed\n"
+    )
+    # Hand calculation: three killed, one survived: 3 / 4 = 75 %.
+    assert mutation_gate(text, ["core"], 70) == [
+        "ok    core        75.00 % (killed 3, survived 1)",
+        "      survivor mt4plc.textfile.x_long_path__mutmut_2: survived",
+    ]
+
+
 def test_an_unchecked_mutant_fails_the_gate() -> None:
     text = "    mt4plc.app.x.x_f__mutmut_1: killed\n    mt4plc.app.x.x_f__mutmut_2: not checked\n"
     assert mutation_gate(text, ["app"], 0) == [
@@ -154,6 +198,11 @@ def test_main(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["mutation", str(results), "--min", "85"]) == 1
     with pytest.raises(SystemExit):
         main(["coverage", str(cov), "--min", "95"])
+
+
+def test_main_prints_the_patterns(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["patterns", "core", "app"]) == 0
+    assert capsys.readouterr().out == "mt4plc.errors.*\nmt4plc.textfile.*\nmt4plc.app.*\n"
 
 
 SUSPICIOUS = """    mt4plc.app.check.x_a__mutmut_1: killed

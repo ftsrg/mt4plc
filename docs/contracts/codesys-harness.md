@@ -143,11 +143,12 @@ that target `fbMutant_<id>_T<k> : <target>_Mut_<id>`, `fbTestSuiteMutant_<id>_T<
 from `NumberOfFailedTests` by suite name. `CoUnit.RUN();` is called every cycle. A mutant
 evaluated by two targets appears once per target.
 
-Quirk (kept, copy-first): state 12 matches a suite by `FIND(<suite name>, '<instance name>') > 0`,
-so with 10 or more targets `fbTestSuiteReal_T1` also matches `..._T10` ... `..._T19` (and a
-mutant's `_T1` its `_T1x`), and those PLC-side flags can be wrong. The flags are diagnostics
-only: mt4plc takes every verdict from the xUnit report, matching suite names exactly
-(`outcomes.evaluate`).
+State 12 matches a suite by the end of its name: `RIGHT(<suite name>, <n>) = '<instance name>'`
+with `<n>` the number of characters of the instance name (clause H-U1). CoUnit names a suite
+`<device>.Application.MUT_RUNNER.<instance>`, so the instance name is the end of the name. (The
+copied code used `FIND(<suite name>, '<instance name>') > 0`, which also matched `..._T10` for
+`..._T1`; checkpoint 3 fixed that.) The flags are diagnostics only: mt4plc takes every verdict
+from the xUnit report, matching suite names exactly (`outcomes.evaluate`).
 
 ## Observed
 
@@ -218,10 +219,10 @@ pin it. `windows_text_defaults` is the fixture in `tests/conftest.py` (cp1252, C
       iState := 12;
   12:
       FOR i := 1 TO CoUnit.GVL_coUnit.NumberOfInitializedTestSuites DO
-          IF FIND(stResults.TestSuiteResults[i].Name, 'fbTestSuiteReal_T1') > 0 THEN
+          IF RIGHT(stResults.TestSuiteResults[i].Name, 18) = 'fbTestSuiteReal_T1' THEN
               bBaselinePassed_T1 := (stResults.TestSuiteResults[i].NumberOfFailedTests = 0);
           END_IF;
-          IF FIND(stResults.TestSuiteResults[i].Name, 'fbTestSuiteMutant_m_00000001_T1') > 0 THEN
+          IF RIGHT(stResults.TestSuiteResults[i].Name, 31) = 'fbTestSuiteMutant_m_00000001_T1' THEN
               bMutant_m_00000001_T1Killed := (stResults.TestSuiteResults[i].NumberOfFailedTests > 0);
           END_IF;
       END_FOR;
@@ -331,3 +332,127 @@ pin it. `windows_text_defaults` is the fixture in `tests/conftest.py` (cp1252, C
   stdout); an `OSError` is `RuntimeError("Unable to copy the CODESYS library cache")` with the
   `OSError` as `__cause__`. Testable with a fake `subprocess.run` on Windows only (the mutation
   run in WSL cannot see such a test; see the phase 4 report).
+
+## Checkpoint 3 clean-up
+
+Decided by the author on 2026-12-10 (TODO.md). **The change beyond §9.0** is H-U1 only; the rest
+states behaviour as found (no code change) or records simplifications that change no output.
+
+- **H-U1 (state 12 matches by the end of the suite name; change beyond §9.0).** For every
+  suite instance `<instance>` of the runner (`fbTestSuiteReal_T<k>`,
+  `fbTestSuiteMutant_<id>_T<k>`), state 12 contains exactly the condition line
+  `        IF RIGHT(stResults.TestSuiteResults[i].Name, <n>) = '<instance>' THEN`, where `<n>` is
+  `len(<instance>)` written in decimal (`fbTestSuiteReal_T1` gives 18, `fbTestSuiteReal_T10`
+  gives 19, `fbTestSuiteMutant_m_00000001_T1` gives 31), followed by the same assignment and
+  `END_IF;` lines as before. There is no `FIND(` in state 12. With 10 or more targets the
+  conditions of `_T1`, `_T10` and `_T11` are three different conditions (lengths 18, 19, 19;
+  different strings), none of which matches the suite of another. The rest of `MUT_RUNNER` is
+  unchanged. That the compiled `RIGHT` condition behaves so on the PLC is checked by the phase 4b
+  R6 run, not by a unit test.
+- **H-U2 (`<body>` of a mutant copy's `Call`, H-T3; decided 2026-12-10: the contract is made to
+  say what the code does, no code change).** `<body>` is computed on `T`'s source text in two
+  steps, both with one multi-line, case-insensitive pattern `^\s*<WORD>\s*$`:
+  1. The text is cut at its **last** line consisting only of `END_VAR`; the part after the match
+     is kept (the part before it, the header line included, is dropped). A source with **no**
+     `END_VAR` line is not cut: its whole text, **the header line `FUNCTION_BLOCK T` included**,
+     goes on to step 2.
+  2. Every line consisting only of `END_FUNCTION_BLOCK` (any case, spaces around it ignored) is
+     deleted together with the whitespace around it: the match starts at the beginning of the
+     first of the whitespace-only lines directly above the line (or at the line's own start) and
+     ends **before the last line break** of the whitespace that follows the word, so the blank
+     lines above it go, and exactly one line break stays where it was; at the very end of the
+     text all trailing whitespace goes. (The same rule applies to the `END_VAR` match of step 1:
+     the part kept starts at that last kept line break.)
+
+  Examples (`<body>` for the source on the left; `\n` is a line break):
+  - `FUNCTION_BLOCK T\nVAR_INPUT\n  a:INT;\nEND_VAR\n\n  x := 1;\n\n  y := 2;\nEND_FUNCTION_BLOCK\n` gives
+    `"\n  x := 1;\n\n  y := 2;\n"`, so the file is `"METHOD Call\nVAR_INPUT\nEND_VAR\n\n" +
+    "\n  x := 1;\n\n  y := 2;\n" + "\nEND_METHOD\n"`.
+  - the same with `  x := 1;\n  end_Function_Block  \n\n  y := 2;\n` in the middle gives
+    `"\n  x := 1;\n\n  y := 2;\n"` (the line, its trailing spaces and its own break go; the
+    blank line after it stays as the one kept break). It is **not** `"\n  x := 1;\n\n\n  y := 2;\n"`.
+  - `...END_VAR\n  x := 1;\n\n\n  END_FUNCTION_BLOCK\n  y := 1;\n` gives
+    `"\n  x := 1;\n\n  y := 1;\n"` (the two blank lines above the word go too).
+  - `FUNCTION_BLOCK T\n  x := 1;\nEND_FUNCTION_BLOCK\n` (no `END_VAR`) gives
+    `"FUNCTION_BLOCK T\n  x := 1;\n"`: the header line is part of the body.
+- **H-U3 (`schedule_runner`, the path in the `FileNotFoundError`, H-T14).** `<path>` is
+  `str(to_extended_path(<project_root>) / "Application.iecapp^" / "TaskConfiguration.json")`:
+  absolute, with the `\\?\` prefix on Windows, with the platform's separators.
+- **H-U4 (a header repeated in a comment, H-T7, H-T11, H-T12).** `discover_codesys4_project`
+  rejects a source with more than one declaration header, a header inside a comment included.
+  The cases of H-T7, H-T11 and H-T12 that need a second header-like line are therefore
+  reachable only with a source that changed after discovery (the test rewrites the file after
+  calling the layout function) or with a hand-built `Codesys4ProjectLayout`; tests build them
+  that way. The behaviour stated in those clauses (only the first header line is changed) is
+  unchanged.
+- **H-U5 (variable renaming also touches comment lines, H-T7, H-T9).** In a METHOD/PROPERTY file
+  of a mutant copy every line outside `VAR...END_VAR` sections and outside the `METHOD`,
+  `PROPERTY_GET`, `PROPERTY_SET`, `END_METHOD`, `END_PROPERTY` lines is renamed, comment lines
+  before the header included: with the FB variable `a`, the line `// a comment` becomes
+  `// _mut_a comment`. This stays as found (the renaming is textual).
+- **H-U6 (testing the Windows branches).** The branch on `os.name == "nt"` (the `robocopy` copy
+  of the library cache, H-T15) can be tested on any OS by replacing the module's `os` with an
+  object whose `name` is `"nt"` (for example `monkeypatch.setattr(harness, "os",
+  types.SimpleNamespace(name="nt"))`); this does not touch pathlib. The module uses `os` for
+  nothing else than `os.name` in `_copy_library_cache` (`copy_native_project` uses `shutil`,
+  `pathlib` and the layout's path functions, not `os.path`), so a namespace with only `name` is
+  enough. A test that runs the real
+  `robocopy` is Windows only. The mutation run (WSL) excludes the robocopy block, see
+  `docs/mutation-exclusions.md`.
+- **H-U7 (simplification, no behaviour change).** In the renaming of METHOD/PROPERTY bodies the
+  flag "inside a VAR section" is set to true at a `VAR...` line; the copied code set it to
+  `not stripped.startswith("END_VAR")`, which was always true there (the line has just matched
+  `VAR\w*`, so it cannot start with `END_VAR`). H-T10 still holds.
+- The text encoding names are the constants of `mt4plc.textfile` (same values, H-T1 still
+  holds).
+
+## Mutation triage clauses (checkpoint 3)
+
+Written by the triager from the clean-up mutation run of 2026-12-11
+(`docs/phase-reports/cleanup-checkpoint3.md`, "Mutation gate (triager)"); each was checked against
+the copied code, the examples by running it. No code change: they state behaviour that the
+clauses above leave implicit, or inputs that the existing tests do not use.
+
+- **H-U8 (text encoding: the files that H-T1's tests do not reach).** Under
+  `windows_text_defaults`, each file below is UTF-8 with `\n` line endings: a non-ASCII character
+  of the input is in the file as its UTF-8 bytes, and the file holds no `\r`.
+  1. The interface's `<I>.itf^/<v>.prop` of an interface variable whose type text holds a
+     non-ASCII character. `  a : INT (* Prüfung *);` in `T`'s `VAR_INPUT` gives `ITF_T.itf^/a.prop`
+     = `PROPERTY_GET a : INT (* Prüfung *)\nEND_PROPERTY\n\nPROPERTY_SET a : INT (* Prüfung *)\nEND_PROPERTY\n`.
+     The same type text is in the wrapper's and every mutant copy's `<v>.prop.st`
+     (`FB_T_Wrapper.fb.st^/a.prop.st` = `PROPERTY_GET a : INT (* Prüfung *)\n  a := fbReal.a;\nEND_PROPERTY\n\nPROPERTY_SET a : INT (* Prüfung *)\n  fbReal.a := a;\nEND_PROPERTY\n`).
+  2. The interface's `<I>.itf^/<m>.meth` of a user METHOD whose **declaration part** holds a
+     non-ASCII character: `METHOD Open : BOOL\nVAR_INPUT\n  x : INT; // Prüfung\nEND_VAR\n  Open := TRUE;\nEND_METHOD\n`
+     gives `ITF_T.itf^/Open.meth` = `METHOD Open : BOOL\nVAR_INPUT\n  x : INT; // Prüfung\nEND_VAR\nEND_METHOD\n`.
+     A non-ASCII character only in the METHOD's body does not reach this file.
+  3. The interface's `<I>.itf^/<p>.prop` of a user PROPERTY of `T`: `PROPERTY_GET P : INT (* ä *)\n  P := 1;\nEND_PROPERTY\n\nPROPERTY_SET P : INT (* ä *)\nEND_PROPERTY\n`
+     gives `ITF_T.itf^/P.prop` = `PROPERTY_GET P : INT (* ä *)\nEND_PROPERTY\n\nPROPERTY_SET P : INT (* ä *)\nEND_PROPERTY\n`
+     (no `\r` also when the text is ASCII only).
+  4. The interface file `<I>.itf` = `INTERFACE <I>\nEND_INTERFACE\n`, when the target's name holds
+     a non-ASCII letter (`FB_Prüf` gives `ITF_Prüf.itf`). Discovery accepts only ASCII names, so
+     this needs a hand-built `Codesys4ProjectLayout`, as in H-U4.
+  5. The METHOD and PROPERTY files of a helper copy (`Mutants/<H>_HMut_<id>.fb.st^/<file>`, or
+     `.fn.st^`) when the helper's METHOD holds a non-ASCII character, for a mutant in the helper's
+     main text and for one in that METHOD (no `\r` also when the text is ASCII only).
+  6. `MUT_RUNNER.prg.st`, when a name in a `RunnerTarget` given to `write_runner` holds a
+     non-ASCII letter (wrapper name `FB_Prüf_Wrapper` gives the line `    fbReal_T1 : FB_Prüf_Wrapper;`).
+
+  Not in the list, because no input changes their bytes under any locale: the interface's
+  `Call.meth` and `FB_Init.meth` and the copies' `FB_Init.meth.st` are fixed ASCII texts, and the
+  rewritten `TaskConfiguration.json` is `json.dumps(..., indent=2)` output (a non-ASCII character
+  is written as `\uXXXX`, H-T1).
+- **H-U9 (generated children of the interface, H-T5, exact names).** A user METHOD of `T` named
+  `Call` or `FB_Init`, in any case, never replaces the interface's generated file. With
+  `Call.meth.st` = `METHOD Call\nVAR_INPUT\n  y : INT;\nEND_VAR\nEND_METHOD\n`, `ITF_T.itf^/Call.meth`
+  is the generated `METHOD Call\nVAR_INPUT\nEND_VAR\nEND_METHOD\n`. With `fb_init.meth.st` or
+  `call.meth.st`, `ITF_T.itf^` holds no file named `fb_init.meth` or `call.meth`. Compare the
+  names in the folder's listing exactly, and the contents of `Call.meth` and `FB_Init.meth`: on
+  Windows a differently cased name would overwrite the generated file, on Linux it would add a
+  second file.
+- **H-U10 (the token search looks only where the whole token fits).** When the token is not at
+  the mutant's column, it is looked for (upper-cased) only at the start positions where a slice of
+  the token's length fits into the line. `ß` upper-cases to `SS`, but a slice that starts at a
+  final `ß` is one character long. Example: `T` = `FUNCTION_BLOCK FB_T\nVAR\n  s : INT;\nEND_VAR\n  s := 1; // aß`
+  (no line break after the last line) and a mutant of `T` at line 5, column 20, with
+  `original="SS"`. Generating the harness raises `Codesys4MutationError("Mutation token mismatch
+  in FB_T at 5:20: expected 'SS', found ''")`.

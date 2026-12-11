@@ -25,6 +25,14 @@ Changes (listed in the phase 4 report):
   mutant copy is ``<helper>_HMut_<id>`` (was ``<helper>_Mut_<id>``), so it cannot clash with the
   harness copy ``<FB>_Mut_<id>`` of the same mutant when the helper is also a target of the run.
   The c4-cli error classification still finds the id (it looks for ``Mut_<id>``);
+* approved change (TODO.md, Decided 2026-12-10): state 12 of ``MUT_RUNNER`` matches a suite by the
+  end of its name (``RIGHT(name, n) = '<instance>'``), not by ``FIND(...) > 0``, which also matched
+  ``..._T10`` for ``..._T1``;
+* approved changes after checkpoint 3 (no change of output): ``in_section = True`` in
+  ``_rename_in_bodies`` (the ``startswith("END_VAR")`` test was always false there); the encoding
+  names come from ``mt4plc.textfile``; ``# pragma: no mutate`` only on dead branches of
+  ``_with_terminator``, one dead ``return`` and the Windows-only ``robocopy`` block (rows in
+  ``docs/mutation-exclusions.md``);
 * :func:`schedule_runner` is copied from the old ``core/manager.py``
   (``_schedule_native_runner``), as a function of the project root;
 * fix (phase 4 clean-room finding): every generated file is written with LF line endings
@@ -61,6 +69,7 @@ from mt4plc.platforms.codesys.layout import (
     to_extended_path,
     to_normal_path,
 )
+from mt4plc.textfile import ENCODING, ENCODING_SIG
 
 _IGNORED_COPY_DIRECTORIES = {
     ".bootapp",
@@ -120,6 +129,7 @@ def _copy_library_cache(source_root: Path, destination_root: Path) -> None:
         return
     destination_cache = to_normal_path(destination_root) / ".library-cache"
     if os.name == "nt":
+        # pragma: no mutate start - runs only on Windows; mutmut runs in WSL
         try:
             result = subprocess.run(
                 [
@@ -147,6 +157,7 @@ def _copy_library_cache(source_root: Path, destination_root: Path) -> None:
                 + (result.stderr or result.stdout)
             )
         return
+        # pragma: no mutate end - runs only on Windows; mutmut runs in WSL
     shutil.copytree(to_extended_path(source_cache), to_extended_path(destination_cache))
 
 
@@ -170,7 +181,7 @@ def generate_native_artifacts(
     """
     application = to_extended_path(project_root) / "Application.iecapp^"
     source = _find_source(layout, target_name)
-    original = to_extended_path(source.path).read_text(encoding="utf-8-sig")
+    original = to_extended_path(source.path).read_text(encoding=ENCODING_SIG)
     children = _user_children(layout, target_name)
     interface_name = interface_name_for(target_name)
     wrapper_name = f"{target_name}_Wrapper"
@@ -208,7 +219,7 @@ def generate_native_artifacts(
 
     for auxiliary_name, dependency_mutants in auxiliary_mutants or []:
         auxiliary_source = to_extended_path(_find_source(layout, auxiliary_name).path).read_text(
-            encoding="utf-8-sig"
+            encoding=ENCODING_SIG
         )
         auxiliary_children = _user_children(layout, auxiliary_name)
         is_function = _is_function_source(auxiliary_source)
@@ -235,7 +246,7 @@ def generate_native_artifacts(
             auxiliary_suffix = ".fn.st" if is_function else ".fb.st"
             (mutants_directory / f"{auxiliary_mutant_name}{auxiliary_suffix}").write_text(
                 renamed_auxiliary,
-                encoding="utf-8", newline="\n",
+                encoding=ENCODING, newline="\n",
             )
             (mutants_directory / f"{auxiliary_mutant_name}{auxiliary_suffix}^").mkdir(
                 exist_ok=True
@@ -244,7 +255,7 @@ def generate_native_artifacts(
                 (
                     mutants_directory / f"{auxiliary_mutant_name}{auxiliary_suffix}^"
                     / child.path.name
-                ).write_text(text, encoding="utf-8", newline="\n")
+                ).write_text(text, encoding=ENCODING, newline="\n")
 
             target_variant, redirected = _redirect_helper(
                 original, auxiliary_name, auxiliary_mutant_name, is_function
@@ -274,7 +285,7 @@ def generate_native_artifacts(
                 children=variant_children,
             )
 
-    suite_source = to_extended_path(_find_source(layout, suite_name).path).read_text(encoding="utf-8-sig")
+    suite_source = to_extended_path(_find_source(layout, suite_name).path).read_text(encoding=ENCODING_SIG)
     shadow = re.sub(
         r"FUNCTION_BLOCK\s+[A-Za-z_][A-Za-z0-9_]*(?:\s+EXTENDS\s+[A-Za-z_][A-Za-z0-9_.]*)?",
         f"FUNCTION_BLOCK {shadow_name} EXTENDS coUnit.FB_TestSuite",
@@ -283,14 +294,14 @@ def generate_native_artifacts(
         flags=re.IGNORECASE,
     ).replace(f": {target_name};", f": {interface_name};")
     (application / f"{shadow_name}.fb.st").write_text(
-        _with_terminator(shadow, "fb"), encoding="utf-8", newline="\n"
+        _with_terminator(shadow, "fb"), encoding=ENCODING, newline="\n"
     )
     (application / f"{shadow_name}.fb.st^").mkdir(exist_ok=True)
     for child in _children_for(layout, suite_name):
-        body = to_extended_path(child.path).read_text(encoding="utf-8-sig")
+        body = to_extended_path(child.path).read_text(encoding=ENCODING_SIG)
         body = re.sub(r"\b(sut)\s*\(\s*\)", r"\1.Call()", body)
         destination = application / f"{shadow_name}.fb.st^" / child.path.name
-        destination.write_text(body, encoding="utf-8", newline="\n")
+        destination.write_text(body, encoding=ENCODING, newline="\n")
 
     runner_mutants = list(mutants)
     for _, dependency_mutants in auxiliary_mutants or []:
@@ -305,7 +316,7 @@ def _user_children(
 ) -> list[tuple[Codesys4SourceFile, str]]:
     """The METHOD and PROPERTY files of a POU, with their text."""
     return [
-        (child, to_extended_path(child.path).read_text(encoding="utf-8-sig"))
+        (child, to_extended_path(child.path).read_text(encoding=ENCODING_SIG))
         for child in _children_for(layout, object_name)
         if child.object_kind in _USER_CHILD_KINDS
     ]
@@ -363,32 +374,32 @@ def _write_interface_from_pou(
         if section_kind != "IN_OUT"
     ]
     body = [f"INTERFACE {name}", "END_INTERFACE", ""]
-    (application / f"{name}.itf").write_text("\n".join(body), encoding="utf-8", newline="\n")
+    (application / f"{name}.itf").write_text("\n".join(body), encoding=ENCODING, newline="\n")
     interface_children = application / f"{name}.itf^"
     interface_children.mkdir(exist_ok=True)
     for var, typ in properties:
         (interface_children / f"{var}.prop").write_text(
             f"PROPERTY_GET {var} : {typ.strip()}\nEND_PROPERTY\n\n"
             f"PROPERTY_SET {var} : {typ.strip()}\nEND_PROPERTY\n",
-            encoding="utf-8", newline="\n",
+            encoding=ENCODING, newline="\n",
         )
     (interface_children / "Call.meth").write_text(
         "METHOD Call\nVAR_INPUT\nEND_VAR\nEND_METHOD\n",
-        encoding="utf-8", newline="\n",
+        encoding=ENCODING, newline="\n",
     )
     (interface_children / "FB_Init.meth").write_text(
         "METHOD FB_Init : BOOL\nVAR_INPUT\n"
         "    bInitRetains : BOOL;\n"
         "    bInCopyCode : BOOL;\n"
         "END_VAR\nEND_METHOD\n",
-        encoding="utf-8", newline="\n",
+        encoding=ENCODING, newline="\n",
     )
     for child, text in children:
         if child.object_name.upper() in _GENERATED_CHILDREN:
             continue
         if child.object_kind == "meth":
             (interface_children / f"{child.object_name}.meth").write_text(
-                _with_terminator(_method_signature(text), "meth"), encoding="utf-8", newline="\n"
+                _with_terminator(_method_signature(text), "meth"), encoding=ENCODING, newline="\n"
             )
         else:
             (interface_children / f"{child.object_name}.prop").write_text(
@@ -396,7 +407,7 @@ def _write_interface_from_pou(
                     f"PROPERTY_{accessor} {prop} : {typ}\nEND_PROPERTY\n"
                     for accessor, prop, typ in _accessors(text)
                 ),
-                encoding="utf-8", newline="\n",
+                encoding=ENCODING, newline="\n",
             )
 
 
@@ -425,7 +436,7 @@ def _write_user_children(
             )
         else:
             contents = _rename_in_bodies(text, renames)
-        (children_directory / child.path.name).write_text(contents, encoding="utf-8", newline="\n")
+        (children_directory / child.path.name).write_text(contents, encoding=ENCODING, newline="\n")
 
 
 def _rename_in_bodies(text: str, renames: dict[str, str]) -> str:
@@ -435,7 +446,10 @@ def _rename_in_bodies(text: str, renames: dict[str, str]) -> str:
     """
     declared = {
         name.upper()
-        for section in re.findall(r"(?ims)^[ \t]*VAR\w*\b(.*?)^[ \t]*END_VAR", text)
+        for section in re.findall(
+            r"(?ims)^[ \t]*VAR\w*\b(.*?)^[ \t]*END_VAR",
+            text,
+        )
         for name in re.findall(r"(?m)^\s*([A-Za-z_]\w*)\s*:", section)
     }
     active = {k: v for k, v in renames.items() if k.upper() not in declared}
@@ -447,7 +461,7 @@ def _rename_in_bodies(text: str, renames: dict[str, str]) -> str:
             in_section = not stripped.startswith("END_VAR")
             continue
         if re.match(r"VAR\w*\b", stripped):
-            in_section = not stripped.startswith("END_VAR")
+            in_section = True
             continue
         if re.match(r"(METHOD|PROPERTY_GET|PROPERTY_SET|END_METHOD|END_PROPERTY)\b", stripped):
             continue
@@ -500,7 +514,7 @@ def _write_pou_copy(
             flags=re.IGNORECASE | re.MULTILINE,
         )
     path = directory / f"{name}.fb.st"
-    path.write_text(_with_terminator(source, "fb"), encoding="utf-8", newline="\n")
+    path.write_text(_with_terminator(source, "fb"), encoding=ENCODING, newline="\n")
     children_directory = directory / f"{name}.fb.st^"
     children_directory.mkdir(exist_ok=True)
     for variable, data_type, _ in exposed_variables:
@@ -516,7 +530,7 @@ def _write_pou_copy(
             f"{getter}\nEND_PROPERTY\n\n"
             f"PROPERTY_SET {variable} : {data_type}\n"
             f"{setter}\nEND_PROPERTY\n",
-            encoding="utf-8", newline="\n",
+            encoding=ENCODING, newline="\n",
         )
     renames = {
         variable: _mutant_variable_name(variable)
@@ -529,7 +543,7 @@ def _write_pou_copy(
     (children_directory / "Call.meth.st").write_text(
         "METHOD Call\nVAR_INPUT\nEND_VAR\n\n"
         f"{call_body or ''}\nEND_METHOD\n",
-        encoding="utf-8", newline="\n",
+        encoding=ENCODING, newline="\n",
     )
     user_children = [
         (child, text)
@@ -541,7 +555,7 @@ def _write_pou_copy(
         "    bInitRetains : BOOL;\n"
         "    bInCopyCode : BOOL;\n"
         "END_VAR\nEND_METHOD\n",
-        encoding="utf-8", newline="\n",
+        encoding=ENCODING, newline="\n",
     )
     _write_user_children(children_directory, user_children, is_wrapper, renames)
 
@@ -549,7 +563,8 @@ def _write_pou_copy(
 def _interface_variables(source: str) -> list[tuple[str, str, str]]:
     variables: list[tuple[str, str, str]] = []
     for section_kind, section in re.findall(
-        r"(?is)VAR_(INPUT|OUTPUT|IN_OUT)(.*?)END_VAR", source
+        r"(?is)VAR_(INPUT|OUTPUT|IN_OUT)(.*?)END_VAR",
+        source,
     ):
         variables.extend(
             (name, data_type.split(":=", 1)[0].strip(), section_kind.upper())
@@ -585,17 +600,39 @@ def _mutant_variable_name(variable: str) -> str:
 
 
 def _implementation_body(source: str) -> str:
-    parts = re.split(r"(?im)^\s*END_VAR\s*$", source)
+    parts = re.split(
+        r"(?im)^\s*END_VAR\s*$",
+        source,
+    )
     if not parts:
-        return ""
+        return ""  # pragma: no mutate - dead: re.split returns at least one part
     body = parts[-1]
-    return re.sub(r"(?im)^\s*END_FUNCTION_BLOCK\s*$", "", body)
+    return re.sub(
+        r"(?im)^\s*END_FUNCTION_BLOCK\s*$",
+        "",
+        body,
+    )
 
 
 def _last_end_var(source: str) -> int:
-    matches = list(re.finditer(r"(?im)^\s*END_VAR\s*$", source))
+    matches = list(
+        re.finditer(
+            r"(?im)^\s*END_VAR\s*$",
+            source,
+        )
+    )
     return matches[-1].end() if matches else 0
 
+
+
+def _suite_name_is(instance: str) -> str:
+    """The ST condition "the suite's name is ``instance``" (checkpoint 3, exact match).
+
+    CoUnit names a suite ``<device>.Application.MUT_RUNNER.<instance>``, so the name ends with the
+    instance name. ``FIND(name, instance) > 0`` also matched ``..._T10`` for ``..._T1``; the end of
+    the name is compared instead.
+    """
+    return f"RIGHT(stResults.TestSuiteResults[i].Name, {len(instance)}) = '{instance}'"
 
 
 def write_runner(
@@ -618,7 +655,7 @@ def write_runner(
         )
         initializers.append(f"            {suite}(sut := {real});")
         checks.append(
-            f"        IF FIND(stResults.TestSuiteResults[i].Name, '{suite}') > 0 THEN\n"
+            f"        IF {_suite_name_is(suite)} THEN\n"
             f"            bBaselinePassed_T{number} := "
             f"(stResults.TestSuiteResults[i].NumberOfFailedTests = 0);\n"
             "        END_IF;"
@@ -636,8 +673,7 @@ def write_runner(
             )
             flags.append(f"            bMutant_{safe}Killed := FALSE;")
             checks.append(
-                f"        IF FIND(stResults.TestSuiteResults[i].Name, "
-                f"'fbTestSuiteMutant_{safe}') > 0 THEN\n"
+                f"        IF {_suite_name_is(f'fbTestSuiteMutant_{safe}')} THEN\n"
                 f"            bMutant_{safe}Killed := "
                 f"(stResults.TestSuiteResults[i].NumberOfFailedTests > 0);\n"
                 "        END_IF;"
@@ -660,7 +696,7 @@ def write_runner(
         *checks, "    END_FOR;", "END_CASE;",
         "CoUnit.RUN();", "END_PROGRAM", "",
     ])
-    (application / "MUT_RUNNER.prg.st").write_text(body, encoding="utf-8", newline="\n")
+    (application / "MUT_RUNNER.prg.st").write_text(body, encoding=ENCODING, newline="\n")
 
 
 def schedule_runner(project_root: str | Path) -> None:
@@ -668,7 +704,7 @@ def schedule_runner(project_root: str | Path) -> None:
     path = to_extended_path(project_root) / "Application.iecapp^" / "TaskConfiguration.json"
     if not path.is_file():
         raise FileNotFoundError(f"Native task configuration not found: {path}")
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding=ENCODING))
     scheduled = False
     for group in data.get("taskGroups", []):
         tasks = group.get("tasks", {})
@@ -677,7 +713,7 @@ def schedule_runner(project_root: str | Path) -> None:
             scheduled = True
     if not scheduled:
         raise ValueError("Native task configuration contains no tasks")
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding=ENCODING, newline="\n")
 
 
 def _children_for(
@@ -694,17 +730,19 @@ def _children_for(
 def _with_terminator(contents: str, kind: str) -> str:
     text = contents.rstrip()
     if kind == "itf":
-        terminator = "END_INTERFACE"
+        terminator = "END_INTERFACE"  # pragma: no mutate - dead: only "fb" and "meth" are passed
     elif kind == "fb":
         terminator = "END_FUNCTION_BLOCK"
     elif kind == "prg":
-        terminator = "END_PROGRAM"
+        terminator = "END_PROGRAM"  # pragma: no mutate - dead: only "fb" and "meth" are passed
     elif kind == "meth":
         terminator = "END_METHOD"
-    elif kind == "prop":
-        terminator = "END_PROPERTY"
+    elif kind == "prop":  # pragma: no mutate - dead: only "fb" and "meth" are ever passed
+        terminator = "END_PROPERTY"  # pragma: no mutate - dead: only "fb" and "meth" are passed
     else:
-        raise Codesys4MutationError(f"Unsupported generated CODESYS object kind: {kind}")
+        raise Codesys4MutationError(  # pragma: no mutate - dead: only "fb" and "meth" are passed
+            f"Unsupported generated CODESYS object kind: {kind}"
+        )
     if text.upper().endswith(terminator):
         return text + "\n"
     return text + f"\n{terminator}\n"
@@ -712,7 +750,12 @@ def _with_terminator(contents: str, kind: str) -> str:
 
 def _is_function_source(source: str) -> bool:
     """Return whether a source declares an IEC FUNCTION POU."""
-    return bool(re.search(r"(?im)^\s*FUNCTION\s+", source))
+    return bool(
+        re.search(
+            r"(?im)^\s*FUNCTION\s+",
+            source,
+        )
+    )
 
 
 def _rename_pou_declaration(

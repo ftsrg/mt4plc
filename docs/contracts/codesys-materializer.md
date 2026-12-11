@@ -82,3 +82,25 @@ Written by the triager from the phase 4 mutation run; each was checked against t
   but that are iterable are hashed as lists: a hand-built layout whose task group holds
   `{"calls": frozenset({"PLC_PRG"})}` hashes like the same layout with `{"calls": ["PLC_PRG"]}`
   (no error).
+
+## Checkpoint 3 clean-up
+
+Decided by the author on 2026-12-10 (TODO.md). **No behaviour change and no new clauses.** The text encoding names
+are the constants of `mt4plc.textfile` (same values). Clause M-U1: nothing in the interface, the
+inputs, the outputs or the error cases above changes; the existing tests pass unchanged.
+
+## Mutation triage clauses (checkpoint 3)
+
+Written by the triager from the clean-up mutation run of 2026-12-11
+(`docs/phase-reports/cleanup-checkpoint3.md`, "Mutation gate (triager)"); checked against the
+copied code. No code change.
+
+- **M-U2 (the manifest under Windows defaults).** Under `windows_text_defaults`:
+  - the manifest written by `materialize` (`<project>.manifest.json`, `json.dumps(manifest,
+    indent=2)`) has `\n` line endings and no `\r`;
+  - a manifest is read as UTF-8. A reusable manifest (as a first `materialize` wrote it) with an
+    extra key holding a non-ASCII value, e.g. `"note": "Łódź"`, is still reused: the second
+    `materialize` returns `reused=True` and does not run the build again. Read as cp1252 the same bytes would not decode
+    (`Ł` is `C5 81` in UTF-8, and `81` is undefined in cp1252), so the manifest would count as
+    damaged and the project would be built again. The text is contrived (mt4plc writes the
+    manifest in ASCII); the author may prefer to leave this mutant as a survivor.
