@@ -272,6 +272,38 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
       `Session(..., None)` and the dropped arguments (row 10). Options: (a) drop each pragma and
       list the equivalent as a survivor left on purpose (as done for row 11); (b) keep. Recommendation:
       (a), by the owners of those files (`app/`: package A). Not changed here.
+- [ ] **Rows 53-55 now hide mutants that WSL tests can kill** (triager, checkpoint 3 clean-up,
+      2026-12-11). The three rows rest on "runs only on Windows; mutmut runs in WSL, where the
+      block is never executed". That is no longer true. The H-U6 tests (`test_harness_checkpoint3.py`)
+      run the `robocopy` block in WSL, with the module's `os` replaced (row 53). The lock tests of
+      f746d44 run the `msvcrt` calls with a stand-in `msvcrt` (row 55). Clause S-U2 asks for the
+      same for `taskkill` (row 54). Options: (a) drop the three pragmas and rows, and let those
+      tests kill the mutants; (b) keep (the author's earlier decision). Recommendation: (a), once
+      the S-U2 tests exist. Not changed here: the brief says to leave rows 53-55.
+- [ ] **Redundant code in copied modules, shown by equivalent mutants** (triager, checkpoint 3
+      clean-up; proposals only, the code is copied). (1) `scriptengine._run_script`: `--noUI` is
+      always appended, so `headless` is always true. The `else cmd` of `command = ... if headless
+      else cmd` and the `headless and` of `if headless and profile_name` are dead (mutants 215,
+      217). (2) `_run_script`: `"_"` in `character in ("_", "-")` changes nothing, because any other
+      character becomes `_` anyway (mutant 12). (3) `results._baseline_failures`: `detail` is never
+      `None` there (the test case has a failure or an error), so `if detail is not None else ""` is
+      dead (mutants 56, 65). Options: simplify as changes beyond §9.0, or keep. Recommendation:
+      keep for release 1 (each costs one survivor, no behaviour).
+- [ ] **Three new-code equivalent survivors** (checkpoint 3 clean-up). (1) `runner._tool_backend`
+      2: decided 2026-12-10, "`_tool_backend` moves into `backend.py`". Not done by the gate
+      clean-up, because phase 4b changes `runner.py`; whoever owns `runner.py` next should do it.
+      (2) `runner.CodesysRunner._original` 42, `_Original(None, False, ...)` on a failed compile:
+      the folder is read only for a compiled original. One constructor call for both paths
+      (`_Original(folder, compiled.ok, messages, inventory, versions)`) would make the mutant
+      killable. Same owner as (1). (3) `outcomes.diagnostics` 7, `while index <= len(lines)`: at
+      `index == len(lines)` `_locations` finds nothing and the loop ends. A pragma would also hide
+      `len(None)`, so it stays a survivor. Recommendation: (1) and (2) in phase 4b or the next
+      `runner.py` change; (3) keep.
+- [ ] **Two contrived triage clauses** (checkpoint 3 clean-up): S-U6 item 6 (a marker holding
+      `٣`, U+0663) and the read half of M-U2 (a manifest holding `Łódź`). Each kills one
+      encoding mutant of a file that mt4plc itself writes in ASCII. Options: (a) the clean-room
+      tester writes them; (b) the author accepts the two as survivors left on purpose.
+      Recommendation: (a), they are cheap. The author may choose (b).
 - [ ] **The `MUT_RUNNER` state-12 fix is not compiled yet** (checkpoint 3 clean-up, 2026-12-10):
       state 12 now uses `RIGHT(<name>, <n>) = '<instance>'` instead of `FIND(...) > 0` (clause H-U1).
       The unit tests pin the text only. Whether CODESYS compiles it and the suite names end with the
