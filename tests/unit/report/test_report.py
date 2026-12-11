@@ -5,6 +5,8 @@ the JSON and console renderers. Expected values are worked out by hand from the 
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from mt4plc.model import Mutant, MutantStatus, SourceRef, Verdict
@@ -169,8 +171,9 @@ def test_line_scores_group_the_mutants_of_a_line() -> None:
         "ROR": Score(total=1, never_run=1),
     }
     assert (second.file, second.line, second.child, second.text) == ("b.st", 9, "M", None)
-    # current mode: OWN's stale verdict is counted but not scored
+    # current mode: OWN's stale verdict is counted but not scored, per operator too
     assert second.score == Score(total=1, stale=1)
+    assert dict(second.operators) == {"ROR": Score(total=1, stale=1)}
 
 
 def test_kill_matrix() -> None:
@@ -246,6 +249,8 @@ def test_describe_tests() -> None:
     assert describe_tests(plan) == "plan 807e84cf (llm)"
     bare = TestsEntry("FB_A", "sha256:807e84cf82", Score(), plan="sha256:807e84cf82")
     assert describe_tests(bare) == "plan 807e84cf"
+    two = dataclasses.replace(plan, origin={"source": "llm", "model": "gpt-5.5"})
+    assert describe_tests(two) == "plan 807e84cf (llm:gpt-5.5)"
 
 
 def test_run_label() -> None:
@@ -461,4 +466,54 @@ def test_report_text_lists_every_test_and_plan_case_of_a_kill() -> None:
     assert text.endswith(
         "  m_00000001 Fn_S:3:7 AOR * -> +: dead killed by TS_A.T1, TS_B.T2"
         " (plan cases sha256:ab#c1, sha256:ab#c2) [r0001]\n"
+    )
+
+
+# ====================================================================== mutation triage (phase 6)
+
+
+def test_build_report_scores_targets_in_the_reports_mode() -> None:
+    """As ``test_build_report_scores_each_target_on_its_own_verdicts``, in current mode: FB_B's
+    stale verdict on OWN is counted but not scored."""
+    report = build_report("fake", ScoreMode.CURRENT, _entries(), [("FB_B", "TS_B")])
+    (b,) = report.targets
+    assert b.score == Score(total=3, live=1, equivalent=1, stale=1)
+
+
+def test_build_report_without_a_time_has_an_empty_one() -> None:
+    assert build_report("fake", ScoreMode.CURRENT, [], []).generated_at == ""
+
+
+def test_kill_matrix_columns_are_the_mutants_with_a_run_verdict_or_an_evaluator() -> None:
+    """A column needs a run or an evaluating test FB; SHARED_2 has neither. OWN's verdict has a run
+    but no evaluator (a schema 1 result), SHARED's an evaluator but no run."""
+    entries = [
+        MutantEntry(SHARED_2, SHARED_2_VERDICT, ("FB_A",)),
+        MutantEntry(OWN, Verdict(S.DEAD, run_id="r0001", killing_tests=("TS_B.T",)), ("FB_B",)),
+        MutantEntry(SHARED, Verdict(S.LIVE, evaluated_by=("TS_A",)), ("FB_A",)),
+    ]
+    matrix = kill_matrix(entries)
+    assert matrix.mutants == ("m_00000002", "m_00000001")
+    assert dict(matrix.kills) == {"TS_B.T": ("m_00000002",)}
+    assert dict(matrix.evaluated) == {"TS_A": ("m_00000001",)}
+
+
+def test_kill_matrix_cell_takes_the_test_fb_before_the_first_dot() -> None:
+    """``qualified_by``: a killing test is ``<test FB>.<test>``; the test's own name may hold a
+    dot. A test whose FB evaluated nothing gives empty cells."""
+    matrix = KillMatrix(
+        tests=("TS_A.Group.Case", "TS_X.T"),
+        mutants=("m_1", "m_2"),
+        kills={"TS_A.Group.Case": ("m_1",), "TS_X.T": ("m_1",)},
+        evaluated={"TS_A": ("m_1", "m_2")},
+    )
+    assert matrix.cell("TS_A.Group.Case", "m_2") == "survived"
+    assert matrix.cell("TS_X.T", "m_1") == "killed"
+    assert matrix.cell("TS_X.T", "m_2") == ""
+
+
+def test_report_text_names_every_target_of_the_scope() -> None:
+    report = build_report("fake", ScoreMode.CURRENT, [], [], scope=("FB_A", "FB_B"))
+    assert report_to_text(report).startswith(
+        "mt4plc report (fake), scores: current, targets: FB_A, FB_B\n"
     )
