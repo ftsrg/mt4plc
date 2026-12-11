@@ -273,3 +273,105 @@ The pre-commit unit-test hook passed for every commit. It failed once, on the fi
 da66e3e, in `test_scriptengine.py::test_a_timeout_kills_only_the_started_process_tree` while a
 PLCverif job ran in parallel. The commit was retried with nothing changed, and from then on no
 PLCverif job ran during a commit.
+
+## Mutation gate (triager)
+
+`MT4PLC_MUTATE_JOBS=2 uv run nox -s mutate -- plcverif app`, logs in `build/mutate-run<N>.log`
+(not committed). The WSL clone `~/mt4plc-mutate/phase-5b-plcverif` was new (no stats from another
+branch). Before runs 2 and 3, `mutants/mutmut-stats.json` was moved aside and kept as
+`mutmut-stats.run1.json` / `.run2.json`, so that mutmut mapped the changed functions to every test
+afresh (the phase 5 tooling note: incremental stats can miss unchanged tests). No gate setting,
+threshold, pragma, exclusion row or snapshot was changed.
+
+| Run | Commit | Duration | `plcverif` | `app` |
+|---|---|---|---|---|
+| 1 | 33f2826 | 24 min (3 suspicious rerun) | **98.02 %**: killed 1665, survived 34, timeout 18 | **100.00 %**: killed 1953 |
+| 2 | 82eb23a | 20 min (5 suspicious rerun) | **99.76 %**: killed 1658, survived 4, timeout 19 | **100.00 %**: killed 1953 |
+| 3 | eb34b1b | 20 min (3 suspicious rerun) | **99.82 %**: killed 1659, survived 3, timeout 19 | **100.00 %**: killed 1953 |
+
+The gate (85 % per package) passed in every run. After run 3 the only survivors are the 3 equivalent ones in copied code below; none is left in new code.
+
+### Copied code: the 3 survivors left on purpose, confirmed
+
+Run 1 left exactly the 3 survivors the builder expected in the copied modules, and no other:
+`outcomes.classify` `"XX XX".join(dash)` (P8), and `harness.export_comparison_sources` `"input"`
+and `"output"` (P12). Their arguments are in "Survivors left on purpose" above. The remaining
+case mutants of P1, P13 and P14 (`(?I)`, `(?IM)`) are killed, as are all other mutants of
+`harness`, `results`, `outcomes` and `cli`. Rows 20 and 22 still hide only their `"XXXX"`.
+
+### New code: run 1's 31 survivors
+
+All 31 are in `plcverif/step7.py` (24) and `plcverif/sources.py` (7). None is left.
+
+| Where | Mutants | What was done |
+|---|---|---|
+| `step7._replace_names`, `_split_aliases`: `end = 0` | `end = None` (2) | Equivalent (`text[None:i]` is `text[0:i]`). **Simplified**: the texts are spliced from the last match back, with no running `end`. |
+| `step7._split_aliases`: `rstrip(";")`; `continue` on a STRUCT or enumeration | `rstrip("XX;XX")`, `break` (2) | **Test** `test_adapt_inlines_an_alias_after_a_struct_of_the_same_text`: a STRUCT, then the alias `B : BOX` in the same text (`BOX` would lose its `X`; a `break` would keep `B`). |
+| `step7._reserved_renames`: `number = 1`, `number += 1` | `2`, `+= 2` (2) | **Test** `test_adapt_numbers_a_taken_name_from_2` (only `S7_OK` taken: `S72_OK`). |
+| `step7._reserved_renames`: `taken.add(new.upper())` | `add(None)`, `.lower()` (2) | Redundant. Two new names can never meet: each is made from a different upper-case name that starts with a letter, so `S7_<a>`, `S7<n>_<b>` and `S7<m>_<c>` differ where the `_` or the number does. **Simplified**: no `taken` set; the loop checks the job's names. The argument is a comment in the code. |
+| `step7.function_inputs`: `continue` on an empty declaration | `break` (1) | **Test**: new `test_function_inputs` case `a : INT;;` / `b : INT;`. |
+| `step7._arguments`: `depth += 1` | `depth = 1` (1) | **Test**: `INC1(g(h(a, b)), N)` is rewritten (a `,` two brackets deep). |
+| `step7._arguments`: `if len(spans) == 1 and not ...: return []` | `or`, `!= 1`, `== 2`, `not` dropped (4) | Redundant: the `[]` for `F()` was only used through `len(spans) < 2`, which a one-span list meets too. **Simplified**: branch removed (`F()` has one empty span, as the docstring now says). |
+| `step7._is_named`: the 6 depth updates | `= 1`, `-= 1`, `+= 2` on `(`; `= 1`, `+= 1`, `-= 2` on `)` | **Tests**: `INC1(g(h(x), p := 1), N)` is rewritten (a nested call's named parameter does not name the argument), and `INC1((i) := 1, N)` is left (a `:=` after a bracketed part is still outside brackets, as the docstring says). |
+| `step7.named_calls`: `continue` when the callee is not the job's | `break` (1) | **Test**: `LIMIT(0, 1, 2) + INC1(i, N)` still names `INC1`'s arguments. |
+| `step7.named_calls` (3), `sources.comparison_set` (6): `zip(..., strict=True)` | `strict=None`, `strict=False`, argument dropped (9) | Equivalent: the lengths are equal by construction (as many spans as inputs; `adapt` returns one text per text given). **Simplified** as in phase 2 (`parse`): index loops, no `zip`. |
+| `sources.comparison_set`: `continue` on an alias-only declaration | `break` (1) | **Test** `test_declarations_after_an_alias_only_one_are_still_written`. |
+
+Run 2 left one new-code survivor: `step7.named_calls`' other `continue` (after a call of the job's
+function that is not rewritten) → `break`. **Test**: `INC1(i) + INC1(a, b)` names the second call's
+arguments. I applied the mutant by hand: the new case fails on it.
+
+The simplifications change no behaviour (same results on every input, argued per row); all expected
+values in the new tests were worked out by hand from the module docstrings.
+
+### Contract points settled for the clean-room tester (`plcverif.harness.md`)
+
+Checked against the code, written as found (commit a509d68):
+- **The interface reader does not follow HAR-B2.** It cuts a declaration at the first `;` after
+  its `:`, string or not. The type is still right, because it is the text before the first `:=`
+  (HAR-T2): `s : STRING := 'a;b';` in a `VAR_INPUT` declares `("s", "STRING")`, and a later line
+  is read as usual. New bullet under "Interface variables".
+- **HAR-B2: an unclosed quote anywhere in the value leaves the line unchanged**, also after other
+  characters or after a closed string: `x : INT := 5 'a;`, `x : INT := 5 "a;`,
+  `x : INT := 5 'a' 'b;`, `x : INT := 'a'b';`. A closed string after other characters is fine:
+  `x : INT := 5 'a';` becomes `x : INT;`.
+- **HAR-B1: the type holds no `;` anywhere**, not only at its start: `x : A;B := 5;` and
+  `x : INT; y := 5;` are unchanged.
+- Found while checking: **`END_VAR` inside a string or comment ends the interface block**
+  (`s : STRING := 'END_VAR';` hides that input and every later one). Copied behaviour, written into
+  the contract as a kept quirk; a new `TODO.md` item asks the author (recommendation: keep for
+  release 1).
+
+**No new clause ids.** No copied-code survivor needs a test. The settled points above refine the
+existing HAR-B1, HAR-B2 and the interface rules; the tester may add cases for the new examples.
+
+### Other changes
+
+- `TODO.md`: new item "`END_VAR` inside a string or comment ends the PLCverif interface block".
+  Two items closed:
+  - "mutmut and `plcverif/cli.py`": already decided by the author on 2026-12-10 (not added to
+    `do_not_mutate`).
+  - "Copied-code tests marked `xfail`": the tester rewrote them in 33f2826, and no `xfail` is
+    left in `tests/unit/plcverif/`.
+- The first attempt to commit 9a6b8ba made no commit. Its hook output was cut off; only the unit
+  test summary was kept, and it had passed. So the cause is not known. The retry, with nothing
+  changed, passed every hook.
+
+### `nox -s tests` after the triage
+
+`uv run nox -s tests` on eb34b1b (the code of the last mutation run) exited 0 in 5 minutes:
+`3561 passed, 4 skipped, 1 deselected`, 9 snapshots passed (none changed), no xfail. Branch
+coverage (gate 95 %): config 99.52 %, model 100.00 %, analysis 100.00 %, mutation 100.00 %, plans
+100.00 %, app 99.92 %, report 100.00 %, plcverif 100.00 %. `nox -s gates` (every package's
+mutation run) was not run here: this package mutates `plcverif` and `app` only.
+
+### Triager commits
+
+| Commit | Change |
+|---|---|
+| a509d68 | `plcverif.harness` contract: the tester's three points; `END_VAR` quirk; TODO items |
+| 1dcc1e6 | `step7` / `sources`: redundant logic removed (no behaviour change) |
+| 9a6b8ba | Tests that kill run 1's survivors in `step7` and `sources` |
+| 82eb23a | TODO: the xfail item is done |
+| eb34b1b | Test that kills run 2's last new-code survivor |
+| (last) | this section |
