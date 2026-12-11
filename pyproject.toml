@@ -188,6 +188,8 @@ pytest_add_cli_args_test_selection = ["tests/unit", "tests/contract", "tests/e2e
 # mutmut runs subsets and --collect-only, where syrupy would report every snapshot as unused and
 # fail; outside mutmut (nox -s tests) unused snapshots still fail the run.
 pytest_add_cli_args = ["--snapshot-warn-unused"]
+# tests/unit/report/test_report_schema.py validates `report --json` against the schema file (phase 6).
+also_copy = ["docs/schemas"]
 do_not_mutate = [
     # Not mutated (plan §6.3): the generated ANTLR parser and the CLI argument wiring.
     "src/mt4plc/analysis/generated/*",
