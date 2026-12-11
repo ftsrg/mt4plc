@@ -101,7 +101,7 @@ def _plan_cases(verdict: Verdict, manifests: Sequence[Manifest]) -> tuple[str, .
 def _analyses(session: Session, mutant: Mutant, scope: Sequence[str]) -> tuple[AnalysisInfo, ...]:
     """The latest analysis of ``mutant`` per target, for the targets in ``scope`` (all if empty).
 
-    A schema 1 analysis (no target) is shown as long as no later one is.
+    A schema 1 analysis (no target) is shown as long as no later one (in scope) is.
     """
     wanted = {name.upper() for name in scope}
     latest: dict[str | None, AnalysisInfo] = {}
@@ -113,6 +113,7 @@ def _analyses(session: Session, mutant: Mutant, scope: Sequence[str]) -> tuple[A
             continue
         key = None if result.target is None else result.target.upper()
         latest.pop(key, None)  # re-inserted last: the order is that of the latest analyses
+        latest.pop(None, None)  # a later analysis supersedes a schema 1 one (no target)
         latest[key] = AnalysisInfo(
             analysis_id(index), result.target, result.outcome, result.runtime_s
         )
@@ -197,7 +198,9 @@ def _sources(
             source = ws.project.read(ref)
         except ResolveError:  # the POU is gone from the project
             continue
-        all_lines = source.text.splitlines()
+        # Lines as mutant line numbers count them (model.source.line_at): split at LF only, so a
+        # form feed or U+2028 in a comment does not shift the numbering.
+        all_lines = [line.removesuffix("\r") for line in source.text.split("\n")]
         first, last = source.extent.start.line, source.extent.end.line
         lines = tuple(all_lines[first - 1 : last])
         views.append(SourceView(ref.file, ref.pou, ref.child, first, lines))

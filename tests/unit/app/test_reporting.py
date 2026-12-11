@@ -5,12 +5,16 @@ project (tests/support.py, tests/unit/app/conftest.py).
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
+
+import pytest
 
 from mt4plc import app
 from mt4plc.app.selection import Selection
-from mt4plc.model import MutantStatus
-from mt4plc.report import ScoreMode
+from mt4plc.app.workspace import open_workspace
+from mt4plc.model import AnalysisRecord, AnalysisResult, MutantStatus
+from mt4plc.report import AnalysisInfo, ScoreMode
 from tests.support import CONVEYOR_ST, PLAN_TOML, mark_live, write_project
 from tests.unit.app.conftest import LINE10, SCALE18, Env, ids, make_services
 from tests.unit.app.test_verify import Scripted
@@ -92,3 +96,50 @@ def test_a_pou_that_is_gone_has_no_source(env: Env) -> None:
     assert gone.verdict.status is MutantStatus.OBSOLETE
     (line,) = [x for x in report.lines if x.pou == "Fn_Scale"]
     assert line.text is None
+
+
+# ====================================================================== code review, round 2
+
+
+def test_a_schema_1_analysis_is_superseded_by_a_later_one_against_a_target(env: Env) -> None:
+    """The session is written as schema 1 with one analysis of m1 (equivalent, no target), as
+    phase 5 wrote it; it is migrated on read. A later analysis of m1 against FB_Conveyor
+    replaces it in the report, and the outcome counts count m1 once.
+    """
+    _ready(env)
+    m1 = ids(LINE10)[1]
+    path = env.root / ".mt4plc" / "session.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["schema"] = "mt4plc.session/1"
+    del data["plan_checks"]
+    v1_result = {"outcome": "equivalent", "runtime_s": 1.0, "plan": None, "pou_hash": "sha256:x"}
+    data["analyses"] = [{"tool": "plcverif", "nusmv_timeout_s": 60.0, "results": {m1: v1_result}}]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    before = {e.mutant.id: e for e in _report(env).mutants}
+    assert before[m1].analyses == (AnalysisInfo("v0001", None, "equivalent", 1.0),)
+    later = AnalysisResult("counterexample", 2.0, target="FB_Conveyor")
+    record = AnalysisRecord("plcverif", 60.0, {m1: later})
+    open_workspace(env.config, env.services).update_session(lambda s: s.with_analysis(record))
+    report = _report(env)
+    entries = {e.mutant.id: e for e in report.mutants}
+    assert entries[m1].analyses == (AnalysisInfo("v0002", "FB_Conveyor", "counterexample", 2.0),)
+    assert dict(report.plcverif) == {"counterexample": 1}
+
+
+@pytest.mark.parametrize("separator", ["\x0c", chr(0x2028), "\x85", "\r"])
+def test_source_lines_are_numbered_as_mutant_lines_are(env: Env, separator: str) -> None:
+    """Code review: only LF ends a line (``model.source.line_at``). A form feed, U+2028, NEL or a
+    lone CR in a comment above a mutated line must not shift the report's line numbers.
+    """
+    comment = f"    Level : INT; (* a{separator}b *)"
+    text = CONVEYOR_ST.replace("    Level : INT;", comment)
+    (env.root / "src" / "conveyor.st").write_bytes(text.encode("utf-8"))
+    _ready(env)
+    report = _report(env)
+    (line10,) = [x for x in report.lines if (x.file, x.line) == ("conveyor.st", 10)]
+    assert line10.text == "Running := Start AND Speed > 0;"
+    (conveyor,) = [s for s in report.sources if s.pou == "FB_Conveyor"]
+    assert conveyor.first_line == 1
+    assert conveyor.lines[7] == comment
+    assert conveyor.lines[9] == "Running := Start AND Speed > 0;"
+    assert len(conveyor.lines) == 12
