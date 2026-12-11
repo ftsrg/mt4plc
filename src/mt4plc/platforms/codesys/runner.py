@@ -255,13 +255,7 @@ class CodesysRunner:
             compiled = backend.compile(root, folder / "out", folder / "c4cli_compile.log")
         versions = backend.versions(compiled)
         if not compiled.ok:
-            original = _Original(
-                folder,  # pragma: no mutate - read only when ok (mutation-exclusions #14)
-                False,
-                _compile_messages(compiled),
-                (),
-                versions,
-            )
+            original = _Original(folder, False, _compile_messages(compiled), (), versions)
         else:
             with self._timed(stages, "build"):
                 inventory = backend.materialize(root, folder / PROJECT35, folder)

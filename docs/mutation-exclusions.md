@@ -23,13 +23,21 @@ starts on a pragma line, including "drop this argument" mutants.
 | 10 | `app/check.py` `init`, the `ws.config.config_hash` argument of the fresh `Session` | `None` | `init` hands the session to `save_session`, which replaces `config_hash` by `config.config_hash` (`with_config_hash`) before anything is written or returned. The constructor argument is overwritten before it can be seen. |
 | 11 | `platforms/base.py` `PlatformRegistry.__getitem__`, `location.partition(":")` | `rpartition(":")` | A registry location is `"<module>:<attribute>"`, which has exactly one colon; module names and attribute names cannot contain one. `partition` and `rpartition` split a string with one separator identically. The pragma also covers the `":"` literal on that line, which tests would kill (a wrong separator fails to import the CODESYS platform). |
 | 13 | `app/verify.py` `verify_plcverif`, `summary.json` `encoding=ENCODING` (phase 5, added by the builder; row added by the triager; **proposal: the author decides**) | `encoding=None`, argument dropped | The text written is `json.dumps(items, indent=2)` with its default `ensure_ascii=True` plus `"\n"`: pure ASCII, whatever the classifier details contain (non-ASCII is escaped as `\uXXXX`), as in 7. The `newline="\n"` argument next to it stays mutated and is tested under Windows defaults (`test_the_summary_file`). |
-| 14 | `platforms/codesys/runner.py` `CodesysRunner._original`, the `folder` argument of `_Original(...)` on the path where the original does not compile (phase 4b; proposed by the phase 4 triager, decided by the author 2026-12-10) | `None` | `_Original.folder` is read only by `_baseline`, and `check` calls `_baseline` only when the original compiled (`original.ok`). A record whose `ok` is `False` never reaches a read of its folder, so `None` and the work folder give the same results, files and messages. |
-| 15 | `platforms/codesys/outcomes.py` `diagnostics`, `while index < len(lines)` (phase 4b; proposed by the phase 4 triager, decided by the author 2026-12-10) | `<` -> `<=` | At `index == len(lines)` one more pass runs: `_locations(lines, len(lines))` finds no location (its own loop does not start), so the pass only increments `index` and the loop ends. Nothing is appended and nothing else changes, so every output is the same. |
 
 Row 12 (the default `baseline: bool = True` of the stub `CodesysRunner.check`) was removed in
 phase 4: the stub is replaced by `platforms/codesys/runner.py`, whose `check` reads `baseline`, and
 `tests/unit/platforms/codesys/test_runner.py` calls it without the argument and expects the baseline
 run, so the `False` mutant is killed. No pragma is left there. Row 13 keeps its number.
+
+Rows 14 (`runner.py` `_original`, the `folder` argument of `_Original(...)` when the original does
+not compile) and 15 (`outcomes.py` `diagnostics`, `while index < len(lines)`) were added in phase 4b
+and removed in its second round, under the author's rule of 2026-12-10: no pragma may hide a mutant
+that a test kills or could kill. The pragma on the `folder,` line also hid `original = None` (the
+assignment contains that line) and the dropped `folder` argument, and the one on the `while` line
+hid `len(None)` and `len()`; each of these four raises (`None.ok`, a missing argument, `len` of
+nothing or of `None`) where tests reach it. The two mutants the rows were about (`folder` ->
+`None`, `<` -> `<=`) are now survivors left on purpose, listed with their argument in
+`docs/phase-reports/phase-4b.md`. Later rows keep their numbers.
 
 ## Not a pragma: the `ENCODING` constant
 

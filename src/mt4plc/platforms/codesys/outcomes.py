@@ -203,7 +203,7 @@ def diagnostics(output: str) -> tuple[Diagnostic, ...]:
     found: list[Diagnostic] = []
     floor = 0  # the first line after the previous diagnostic's locations
     index = 0
-    while index < len(lines):  # pragma: no mutate - <= adds a pass with no output (exclusions #15)
+    while index < len(lines):
         locations, after = _locations(lines, index)
         if not locations:
             index += 1
