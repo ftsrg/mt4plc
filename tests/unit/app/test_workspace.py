@@ -67,14 +67,15 @@ def test_the_session_file_is_two_space_indented_json_with_lf_endings(env: Env) -
     config_hash = ws.config.config_hash
     assert (env.root / ".mt4plc" / "session.json").read_bytes() == (
         "{\n"
-        '  "schema": "mt4plc.session/1",\n'
+        '  "schema": "mt4plc.session/2",\n'
         '  "platform": "fake",\n'
         f'  "config_hash": "{config_hash}",\n'
         '  "checks": [],\n'
         '  "plans": [],\n'
         '  "mutants": [],\n'
         '  "runs": [],\n'
-        '  "analyses": []\n'
+        '  "analyses": [],\n'
+        '  "plan_checks": []\n'
         "}\n"
     ).encode("ascii")
 

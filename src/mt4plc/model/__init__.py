@@ -11,6 +11,8 @@ from mt4plc.model.session import (
     RunRecord,
     Session,
     SessionFormatError,
+    TargetResult,
+    split_by_target,
 )
 from mt4plc.model.source import (
     Position,
@@ -21,12 +23,13 @@ from mt4plc.model.source import (
     Span,
     Variable,
 )
-from mt4plc.model.status import Verdict, derive
+from mt4plc.model.status import Current, Verdict, combine, derive, target_verdict
 
 __all__ = [
     "AnalysisRecord",
     "AnalysisResult",
     "CheckRecord",
+    "Current",
     "Exclusion",
     "Mutant",
     "MutantResult",
@@ -42,7 +45,11 @@ __all__ = [
     "SessionFormatError",
     "SourceRef",
     "Span",
+    "TargetResult",
     "Variable",
     "Verdict",
+    "combine",
     "derive",
+    "split_by_target",
+    "target_verdict",
 ]

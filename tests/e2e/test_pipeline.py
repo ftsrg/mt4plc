@@ -7,15 +7,17 @@ JSON and text output; every snapshot change is listed in the phase report for re
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from syrupy.filters import props
 
 from mt4plc.plans import TestPlan, read_csv
-from tests.support import PLAN_CSV, PLAN_TOML, PUMP_ST, write_project
+from tests.support import PLAN_CSV, PLAN_TOML, PUMP_ST, HtmlSnapshot, write_project
 
 if TYPE_CHECKING:
     from syrupy.assertion import SnapshotAssertion
@@ -31,17 +33,31 @@ def _pipeline(cli: Cli, config: str) -> None:
         assert result.code == 0, result.err
 
 
+# The report holds the time it was made and the age of each run (the CLI uses the real clock).
+TIMES = props("generated_at", "started_at", "age_s")
+_AGE = re.compile(r"(?:<|&lt;)?\d+ (?:min|h|d) ago")  # "<1 min" is "&lt;1 min" in HTML
+_GENERATED = re.compile(r"generated \d{4}-\d\d-\d\dT[\d:]+[+-]\d\d:\d\d")
+
+
+def _untimed(text: str) -> str:
+    return _GENERATED.sub("generated <time>", _AGE.sub("<age> ago", text))
+
+
 def test_pipeline_without_a_plan(cli: Cli, tmp_path: Path, snapshot: SnapshotAssertion) -> None:
     config = str(write_project(tmp_path))
     _pipeline(cli, config)
     report = cli("report", "--json", "--config", config).json()
     assert report["project"]["score"] == 0.8
+    # Each target is scored on its own verdicts (phase 6): TS_Conveyor kills LINE10's 4 mutants
+    # but not Fn_Scale's 2 (TS_Pump does); FB_Pump: 4 dead (Fn_Scale's 2, line 8's 2), 2 live.
     assert [(t["fb"], t["score"]) for t in report["targets"]] == [
-        ("FB_Conveyor", 1.0),
+        ("FB_Conveyor", pytest.approx(4 / 6)),
         ("FB_Pump", pytest.approx(4 / 6)),
     ]
-    assert report == snapshot(name="json")
-    assert cli("report", "--config", config).out == snapshot(name="text")
+    assert report == snapshot(name="json", exclude=TIMES)
+    assert _untimed(cli("report", "--config", config).out) == snapshot(name="text")
+    html = cli("report", "--html", "--config", config).out
+    assert _untimed(html) == snapshot(name="html", extension_class=HtmlSnapshot)
 
 
 def test_pipeline_with_a_plan(cli: Cli, tmp_path: Path, snapshot: SnapshotAssertion) -> None:
@@ -57,8 +73,8 @@ def test_pipeline_with_a_plan(cli: Cli, tmp_path: Path, snapshot: SnapshotAssert
         assert mutant["killing_tests"] == [f"TS_FB_Conveyor_{plan.short_id}.Test_test1"]
         assert mutant["plan_cases"] == [f"{plan.id}#test1"]
     assert report["targets"][0]["tests"] == "plan:plans/conveyor.csv"
-    assert report == snapshot(name="json")
-    assert cli("report", "--config", config).out == snapshot(name="text")
+    assert report == snapshot(name="json", exclude=TIMES)
+    assert _untimed(cli("report", "--config", config).out) == snapshot(name="text")
 
 
 def test_stale_verdicts_and_rechecks(cli: Cli, tmp_path: Path) -> None:

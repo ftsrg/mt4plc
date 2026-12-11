@@ -1,10 +1,26 @@
-"""The session: ``.mt4plc/session.json``, schema ``mt4plc.session/1`` (plan §3.5).
+"""The session: ``.mt4plc/session.json``, schema ``mt4plc.session/2`` (plan §3.5).
 
 The session is the tool's memory between commands. Its history is kept by appending: checks, runs
 and analyses are only ever added. Mutants are added when generated (regeneration keeps existing ids
 and their exclusions); an exclusion is recorded on the mutant itself.
 
 Fields beyond the plan's example are marked *provisional* below and listed in the phase 1 report.
+
+**Schema 2** (phase 6, provisional; author's decision of 2026-12-10: verdicts scoped per target):
+
+* every run result also holds one :class:`TargetResult` per evaluating target (``by_target``):
+  the verdict of that target's tests alone;
+* a run records the plan each target's tests were rendered from (``plans``) and the ``run --plan``
+  override, if any (``override``);
+* an analysis result names the target it was analysed against (``target``) and holds one hash
+  over the sources of its job (``sources_hash``), replacing schema 1's ``pou_hash``;
+* ``plan_checks``: the checks of the plans used as ``run --plan`` overrides.
+
+A schema 1 session is migrated when it is read (:func:`session_from_json`) and written as schema 2
+at the next save. Run results are split by target with :func:`split_by_target`, from the test FBs
+that qualify their killing tests. A schema 1 analysis result has no target and no sources hash: it
+is read with ``target = None`` (it applies to every target) and is always stale, because the hash
+of its sources was never recorded.
 """
 
 from __future__ import annotations
@@ -16,7 +32,8 @@ from dataclasses import dataclass, field
 from mt4plc.model.mutant import RUN_STATUSES, Exclusion, Mutant, MutantStatus
 from mt4plc.model.source import SourceRef
 
-SCHEMA = "mt4plc.session/1"
+SCHEMA = "mt4plc.session/2"
+SCHEMA_1 = "mt4plc.session/1"  # read and migrated (see the module docstring)
 
 type JsonObject = dict[str, object]
 
@@ -69,10 +86,68 @@ class PlanRecord:
 
 
 @dataclass(frozen=True)
+class TargetResult:
+    """The verdict of one target's tests on one mutant in one run (schema 2).
+
+    ``target`` is the target FB; ``None`` only for a schema 1 result whose evaluating test FB had
+    no recorded target (it then counts for every target). ``test_fb`` is the test FB that
+    evaluated the mutant (``None``: not recorded). ``killing_tests`` are the kills of that test
+    FB's tests, qualified by it.
+    """
+
+    target: str | None
+    status: MutantStatus
+    test_fb: str | None = None
+    killing_tests: tuple[str, ...] = ()
+
+    def is_for(self, target: str) -> bool:
+        """Whether this result counts for ``target`` (case-insensitive; ``None`` counts for all)."""
+        return self.target is None or self.target.upper() == target.upper()
+
+
+@dataclass(frozen=True)
 class MutantResult:
+    """One mutant's result in a run: over all evaluating test FBs, and per target (``by_target``).
+
+    A runner returns it without ``by_target``; ``run`` adds it with :func:`split_by_target`.
+    """
+
     status: MutantStatus
     evaluated_by: tuple[str, ...] = ()
     killing_tests: tuple[str, ...] = ()
+    by_target: tuple[TargetResult, ...] = ()
+
+    def for_target(self, target: str) -> TargetResult | None:
+        """The result of ``target``'s tests, if they evaluated the mutant (see TargetResult)."""
+        return next((r for r in self.by_target if r.is_for(target)), None)
+
+
+def qualified_by(test: str, test_fb: str) -> bool:
+    """Whether the killing test ``test`` (``<test FB>.<test>``) belongs to ``test_fb``."""
+    return test.upper().startswith(test_fb.upper() + ".")
+
+
+def split_by_target(result: MutantResult, targets: Mapping[str, str]) -> MutantResult:
+    """``result`` with one :class:`TargetResult` per evaluating test FB, in their order.
+
+    ``targets`` maps each target FB of the run to its test FB. A kill counts for the target whose
+    test FB qualifies it (plan §3.3a: ``killing_tests`` are qualified by their test FB): that
+    target's verdict is ``dead``, the other evaluating targets' ``live``. A ``compile_error`` is
+    the verdict of every evaluating target. A test FB with no target in ``targets`` gives a result
+    with ``target = None``, and so does a result without evaluating test FBs (schema 1 only).
+    """
+    target_of = {test_fb.upper(): fb for fb, test_fb in targets.items()}
+    parts: list[TargetResult] = []
+    for test_fb in result.evaluated_by:
+        kills = tuple(t for t in result.killing_tests if qualified_by(t, test_fb))
+        if result.status is MutantStatus.COMPILE_ERROR:
+            status = MutantStatus.COMPILE_ERROR
+        else:
+            status = MutantStatus.DEAD if kills else MutantStatus.LIVE
+        parts.append(TargetResult(target_of.get(test_fb.upper()), status, test_fb, kills))
+    if not parts:
+        parts.append(TargetResult(None, result.status, None, result.killing_tests))
+    return dataclasses.replace(result, by_target=tuple(parts))
 
 
 @dataclass(frozen=True)
@@ -80,7 +155,9 @@ class RunRecord:
     """One run over a selection of mutants (plan §3.3a).
 
     Provisional fields: ``started_at``; ``targets`` (target FB -> test FB used); ``pou_hashes``
-    (hash of every mutated POU and every target FB, to tell when a verdict goes stale).
+    (hash of every mutated POU and every target FB, to tell when a verdict goes stale). Schema 2:
+    ``plans`` (target FB -> id of the plan its tests were rendered from in this run) and
+    ``override`` (the plan id given to ``run --plan``, or ``None``).
     """
 
     id: str
@@ -93,16 +170,44 @@ class RunRecord:
     timings_s: Mapping[str, float] = field(default_factory=dict)
     results: Mapping[str, MutantResult] = field(default_factory=dict)
     started_at: str = ""
+    plans: Mapping[str, str] = field(default_factory=dict)
+    override: str | None = None
+
+    def tests_of(self, target: str) -> str | None:
+        """What evaluated ``target`` in this run: its plan id, else its test FB (``None``: absent).
+
+        ``target`` is matched case-insensitively with the recorded target FBs.
+        """
+        for recorded in (self.plans, self.targets):
+            for fb, value in recorded.items():
+                if fb.upper() == target.upper():
+                    return value
+        return None
+
+    def overridden(self, target: str) -> bool:
+        """Whether ``target`` was evaluated by the ``run --plan`` override in this run."""
+        return self.override is not None and self.tests_of(target) == self.override
 
 
 @dataclass(frozen=True)
 class AnalysisResult:
-    """Provisional field: ``pou_hash`` (the analysed POU's hash, plan §3.5 last bullet)."""
+    """One mutant's analysis against one target.
+
+    Schema 2 fields (provisional): ``target``, the target FB the mutant was analysed against
+    (``None``: a schema 1 result, which counts for every target); ``sources_hash``, one hash over
+    every source of the job (the target, the POUs on the call path, helpers and declarations; see
+    :func:`mt4plc.plcverif.sources.source_set_hash`), ``None`` when no job was built.
+    """
 
     outcome: str
     runtime_s: float | None = None
     plan: str | None = None
-    pou_hash: str | None = None
+    target: str | None = None
+    sources_hash: str | None = None
+
+    def is_for(self, target: str) -> bool:
+        """Whether this result counts for ``target`` (case-insensitive; ``None`` counts for all)."""
+        return self.target is None or self.target.upper() == target.upper()
 
 
 @dataclass(frozen=True)
@@ -121,6 +226,7 @@ class Session:
     mutants: tuple[Mutant, ...] = ()
     runs: tuple[RunRecord, ...] = ()
     analyses: tuple[AnalysisRecord, ...] = ()
+    plan_checks: tuple[CheckRecord, ...] = ()  # schema 2: the checks of `run --plan` overrides
 
     # ------------------------------------------------------------------ queries
     def latest_check(self) -> CheckRecord | None:
@@ -176,6 +282,10 @@ class Session:
     def with_analysis(self, analysis: AnalysisRecord) -> Session:
         return dataclasses.replace(self, analyses=(*self.analyses, analysis))
 
+    def with_plan_check(self, check: CheckRecord) -> Session:
+        """Add the check of a ``run --plan`` override (``plan_ids`` holds the plan's id)."""
+        return dataclasses.replace(self, plan_checks=(*self.plan_checks, check))
+
 
 # ====================================================================== serialization
 
@@ -190,22 +300,29 @@ def session_to_json(session: Session) -> JsonObject:
         "mutants": [_mutant_to_json(m) for m in session.mutants],
         "runs": [_run_to_json(r) for r in session.runs],
         "analyses": [_analysis_to_json(a) for a in session.analyses],
+        "plan_checks": [_check_to_json(c) for c in session.plan_checks],
     }
 
 
 def session_from_json(data: object) -> Session:
+    """Read a session; a schema 1 session is migrated to schema 2 (see the module docstring)."""
     obj = _as_object(data, "session")
     schema = obj.get("schema")
-    if schema != SCHEMA:
-        raise SessionFormatError(f"unsupported session schema {schema!r} (expected {SCHEMA!r})")
+    if schema not in (SCHEMA, SCHEMA_1):
+        raise SessionFormatError(
+            f"unsupported session schema {schema!r} (expected {SCHEMA!r} or {SCHEMA_1!r})"
+        )
+    v1 = schema == SCHEMA_1
+    plan_checks = [] if v1 else _list(obj, "plan_checks", "session")
     return Session(
         platform=_str(obj, "platform", "session"),
         config_hash=_str(obj, "config_hash", "session"),
         checks=tuple(_check_from_json(x) for x in _list(obj, "checks", "session")),
         plans=tuple(_plan_from_json(x) for x in _list(obj, "plans", "session")),
         mutants=tuple(_mutant_from_json(x) for x in _list(obj, "mutants", "session")),
-        runs=tuple(_run_from_json(x) for x in _list(obj, "runs", "session")),
-        analyses=tuple(_analysis_from_json(x) for x in _list(obj, "analyses", "session")),
+        runs=tuple(_run_from_json(x, v1=v1) for x in _list(obj, "runs", "session")),
+        analyses=tuple(_analysis_from_json(x, v1=v1) for x in _list(obj, "analyses", "session")),
+        plan_checks=tuple(_check_from_json(x) for x in plan_checks),
     )
 
 
@@ -328,18 +445,29 @@ def _run_to_json(r: RunRecord) -> JsonObject:
         "test_fb_hashes": dict(r.test_fb_hashes),
         "baseline": dict(r.baseline),
         "timings_s": dict(r.timings_s),
+        "plans": dict(r.plans),
+        "override": r.override,
         "results": {
             mid: {
                 "status": res.status.value,
                 "evaluated_by": list(res.evaluated_by),
                 "killing_tests": list(res.killing_tests),
+                "by_target": [
+                    {
+                        "target": part.target,
+                        "status": part.status.value,
+                        "test_fb": part.test_fb,
+                        "killing_tests": list(part.killing_tests),
+                    }
+                    for part in res.by_target
+                ],
             }
             for mid, res in r.results.items()
         },
     }
 
 
-def _run_from_json(data: object) -> RunRecord:
+def _run_from_json(data: object, *, v1: bool) -> RunRecord:
     obj = _as_object(data, "run")
     selection = {
         key: _str_tuple_value(value, f"run.selection.{key}")
@@ -350,35 +478,56 @@ def _run_from_json(data: object) -> RunRecord:
         if not isinstance(value, bool):
             raise SessionFormatError(f"run.baseline.{key}: expected a boolean")
         baseline[key] = value
+    targets = _str_map(obj, "targets", "run")
     results = {
-        mid: _result_from_json(value)
+        mid: _result_from_json(value, targets if v1 else None)
         for mid, value in _as_object(obj.get("results"), "run.results").items()
     }
     return RunRecord(
         id=_str(obj, "id", "run"),
         started_at=_str(obj, "started_at", "run"),
         selection=selection,
-        targets=_str_map(obj, "targets", "run"),
+        targets=targets,
         source_hash=_str(obj, "source_hash", "run"),
         pou_hashes=_str_map(obj, "pou_hashes", "run"),
         test_fb_hashes=_str_map(obj, "test_fb_hashes", "run"),
         baseline=baseline,
         timings_s=_float_map(obj, "timings_s", "run"),
         results=results,
+        plans={} if v1 else _str_map(obj, "plans", "run"),
+        override=None if v1 else _opt_str(obj, "override", "run"),
     )
 
 
-def _result_from_json(data: object) -> MutantResult:
-    obj = _as_object(data, "run.result")
-    raw = _str(obj, "status", "run.result")
+def _run_status(obj: Mapping[str, object], where: str) -> MutantStatus:
+    raw = _str(obj, "status", where)
     if raw not in RUN_STATUSES:
-        raise SessionFormatError(f"run.result: {raw!r} is not a run status")
-    status = MutantStatus(raw)
-    return MutantResult(
-        status=status,
+        raise SessionFormatError(f"{where}: {raw!r} is not a run status")
+    return MutantStatus(raw)
+
+
+def _result_from_json(data: object, v1_targets: Mapping[str, str] | None) -> MutantResult:
+    """A run result; ``v1_targets``: the run's ``targets`` when it is migrated from schema 1."""
+    obj = _as_object(data, "run.result")
+    result = MutantResult(
+        status=_run_status(obj, "run.result"),
         evaluated_by=_str_tuple(obj, "evaluated_by", "run.result"),
         killing_tests=_str_tuple(obj, "killing_tests", "run.result"),
     )
+    if v1_targets is not None:
+        return split_by_target(result, v1_targets)
+    parts = []
+    for raw in _list(obj, "by_target", "run.result"):
+        part = _as_object(raw, "run.result.by_target")
+        parts.append(
+            TargetResult(
+                target=_opt_str(part, "target", "run.result.by_target"),
+                status=_run_status(part, "run.result.by_target"),
+                test_fb=_opt_str(part, "test_fb", "run.result.by_target"),
+                killing_tests=_str_tuple(part, "killing_tests", "run.result.by_target"),
+            )
+        )
+    return dataclasses.replace(result, by_target=tuple(parts))
 
 
 def _analysis_to_json(a: AnalysisRecord) -> JsonObject:
@@ -390,23 +539,28 @@ def _analysis_to_json(a: AnalysisRecord) -> JsonObject:
                 "outcome": res.outcome,
                 "runtime_s": res.runtime_s,
                 "plan": res.plan,
-                "pou_hash": res.pou_hash,
+                "target": res.target,
+                "sources_hash": res.sources_hash,
             }
             for mid, res in a.results.items()
         },
     }
 
 
-def _analysis_from_json(data: object) -> AnalysisRecord:
+def _analysis_from_json(data: object, *, v1: bool) -> AnalysisRecord:
+    """An analysis; schema 1's ``pou_hash`` is type-checked and dropped (see the module doc)."""
     obj = _as_object(data, "analysis")
     results: dict[str, AnalysisResult] = {}
     for mid, value in _as_object(obj.get("results"), "analysis.results").items():
         r = _as_object(value, "analysis.result")
+        if v1:
+            _opt_str(r, "pou_hash", "analysis.result")
         results[mid] = AnalysisResult(
             outcome=_str(r, "outcome", "analysis.result"),
             runtime_s=_opt_float(r, "runtime_s", "analysis.result"),
             plan=_opt_str(r, "plan", "analysis.result"),
-            pou_hash=_opt_str(r, "pou_hash", "analysis.result"),
+            target=None if v1 else _opt_str(r, "target", "analysis.result"),
+            sources_hash=None if v1 else _opt_str(r, "sources_hash", "analysis.result"),
         )
     return AnalysisRecord(
         tool=_str(obj, "tool", "analysis"),

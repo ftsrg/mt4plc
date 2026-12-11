@@ -7,14 +7,16 @@ from typing import TYPE_CHECKING
 
 from mt4plc.app.check import require_valid_check
 from mt4plc.app.events import stage
+from mt4plc.app.jobs import JobHashes
 from mt4plc.app.selection import Selection, owners_of
 from mt4plc.app.workspace import open_workspace
 from mt4plc.config import resolve_name
 from mt4plc.errors import ToolFailure, UsageError
-from mt4plc.model import Exclusion, Mutant, derive
+from mt4plc.model import Current, Exclusion, Mutant, derive
 from mt4plc.model.source import line_at, sha256_text
 from mt4plc.mutation import IdCollision, check_unique, generate, mutated_line
 from mt4plc.platforms.base import ResolveError
+from mt4plc.report import target_verdict_to_json
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -35,17 +37,40 @@ def select_targets(ws: Workspace, names: Sequence[str]) -> tuple[Target, ...]:
     return Selection(targets=tuple(names)).selected_targets(ws.config.targets)
 
 
-def verdicts(ws: Workspace, session: Session) -> dict[str, Verdict]:
-    """The derived verdict of every mutant in the session (plan §3.5)."""
+def current_state(ws: Workspace, session: Session) -> Current:
+    """What the session's recorded hashes are compared with (:class:`mt4plc.model.Current`)."""
     names = [m.pou for m in session.mutants]
     for run in session.runs:
         names.extend(run.pou_hashes)
         names.extend(run.test_fb_hashes)
-    current = ws.current_hashes(names)
-    test_fbs = ws.current_test_fbs()
+    return Current(ws.current_hashes(names), ws.current_test_fbs(), JobHashes(ws.project))
+
+
+def verdicts(
+    ws: Workspace,
+    session: Session,
+    targets: Sequence[str] = (),
+    current: Current | None = None,
+) -> dict[str, Verdict]:
+    """The derived verdict of every mutant in the session (plan §3.5), scoped per target.
+
+    Each mutant's verdict combines the verdicts of the configured targets that own its POU, or of
+    those named in ``targets`` (``--target``; unknown names are refused). See
+    :mod:`mt4plc.model.status` for the rules. ``current``: :func:`current_state`, if the caller
+    has it already.
+    """
+    scope = select_targets(ws, targets)
+    if current is None:
+        current = current_state(ws, session)
     produced = produced_ids(ws, session)
     return {
-        m.id: derive(session, m, current, test_fbs, obsolete=m.id not in produced)
+        m.id: derive(
+            session,
+            m,
+            current,
+            [t.fb for t in owners_of(m.pou, scope)],
+            obsolete=m.id not in produced,
+        )
         for m in session.mutants
     }
 
@@ -163,6 +188,7 @@ class MutantRow:
             "run": v.run_id,
             "killing_tests": list(v.killing_tests),
             "targets": list(self.owners),
+            "by_target": [target_verdict_to_json(t) for t in v.targets],
             "excluded": None
             if m.excluded is None
             else {"reason": m.excluded.reason, "by": m.excluded.by},
@@ -176,16 +202,16 @@ class MutantRow:
 def list_mutants(
     config_path: Path, services: Services, *, selection: Selection, with_source: bool = False
 ) -> tuple[MutantRow, ...]:
+    """The selected mutants with their verdicts; with ``--target`` in those targets' scope."""
     ws = open_workspace(config_path, services)
     session = ws.load_session()
-    select_targets(ws, selection.targets)
-    current = verdicts(ws, session)
+    current = verdicts(ws, session, selection.targets)
     rows: list[MutantRow] = []
     for mutant in session.mutants:
         owners = owners_of(mutant.pou, ws.config.targets)
         if not selection.matches(mutant, current[mutant.id], owners):
             continue
-        source, mutated = _source_lines(ws, mutant) if with_source else (None, None)
+        source, mutated = source_lines(ws, mutant) if with_source else (None, None)
         rows.append(
             MutantRow(
                 mutant,
@@ -199,7 +225,7 @@ def list_mutants(
     return tuple(rows)
 
 
-def _source_lines(ws: Workspace, mutant: Mutant) -> tuple[str | None, str | None]:
+def source_lines(ws: Workspace, mutant: Mutant) -> tuple[str | None, str | None]:
     """The original and the mutated line; ``None`` when the sources no longer have them."""
     try:
         text = ws.project.read(mutant.ref).text

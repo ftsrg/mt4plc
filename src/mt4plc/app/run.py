@@ -2,34 +2,55 @@
 
 * With no filter, every mutant that is not excluded is selected. Obsolete mutants (the current
   sources no longer produce them; provisional) are never selected.
-* A mutant in POU *P* is evaluated by the tests of every selected target that owns *P*; it is dead
-  if any of them kills it.
+* A mutant in POU *P* is evaluated by the tests of every selected target that owns *P*. The run
+  records each target's verdict on it (schema 2): verdicts are scoped per target, and a mutant is
+  dead overall if any target's tests kill it (:mod:`mt4plc.model.status`). ``--status`` selects
+  by the verdict in the scope of the ``--target`` targets (of all owners without it).
 * If a target's baseline fails, the run gives no verdict to the mutants that target evaluates
   (they keep their earlier verdict), the run is still recorded, and the command ends with exit
   code 3.
+* ``run --plan <id|path>`` (author 2026-12-11) evaluates the plan's target with the tests rendered
+  from that plan, for this run only; the config is not changed. Without ``--target`` the run
+  evaluates the plan's target only; with ``--target`` the plan's target must be one of them, and
+  the others keep their configured tests. The plan's tests are checked first (compiled, baseline
+  run) as ``check`` does, and that check is kept in the session (``plan_checks``) for the same
+  sources, config and plan. The run records the plan id per target (``plans``) and as
+  ``override``, so that plans can be compared (``report``); its verdicts do not count as the
+  target's own verdicts (provisional, TODO.md).
 """
 
 from __future__ import annotations
 
+import dataclasses
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from mt4plc.app.check import require_valid_check
+from mt4plc.app.check import covers, require_valid_check
 from mt4plc.app.events import MUTANT_RESULT, Event, log, stage
 from mt4plc.app.mutants import select_targets, verdicts
+from mt4plc.app.plans import find_plan
 from mt4plc.app.selection import owners_of
 from mt4plc.app.workspace import WORK_DIR, open_workspace, rendered_hash
-from mt4plc.errors import BaselineFailed, UsageError
-from mt4plc.model import CheckRecord, MutantResult, MutantStatus, PlanRecord, RunRecord
-from mt4plc.platforms.base import RunPlan, Suite
+from mt4plc.errors import BaselineFailed, ToolFailure, UsageError
+from mt4plc.model import (
+    CheckRecord,
+    MutantResult,
+    MutantStatus,
+    PlanRecord,
+    RunRecord,
+    split_by_target,
+)
+from mt4plc.platforms.base import RunPlan, Suite, TestRef
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from mt4plc.app.selection import Selection
     from mt4plc.app.workspace import Services, Workspace
+    from mt4plc.config import Target
     from mt4plc.model import Mutant, Session
+    from mt4plc.plans import TestPlan
 
 
 @dataclass(frozen=True)
@@ -39,6 +60,7 @@ class RunOutcome:
     mutants: tuple[str, ...]
     targets: dict[str, str]  # target FB -> test FB
     counts: dict[str, int] = field(default_factory=dict)  # status -> number of mutants
+    override: str | None = None  # run --plan: the plan id
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -48,7 +70,17 @@ class RunOutcome:
             "mutant_count": len(self.mutants),
             "targets": dict(self.targets),
             "counts": dict(self.counts),
+            "override": self.override,
         }
+
+
+@dataclass(frozen=True)
+class Override:
+    """``run --plan``: the plan, the path recorded for it, and its target."""
+
+    plan: TestPlan
+    path: str
+    target: Target
 
 
 def _test_fb_hash(ws: Workspace, suite: Suite) -> str:
@@ -68,16 +100,28 @@ class _Planned:
     chosen: tuple[Mutant, ...]
     suites: tuple[Suite, ...]
     plans: tuple[PlanRecord, ...]  # the plans the suites were rendered from
+    session: Session  # the session with the plans rendered for this run recorded
 
     @property
     def suite_targets(self) -> dict[str, str]:
         return {s.target.fb: s.tests.test_fb for s in self.suites}
 
+    @property
+    def suite_plans(self) -> dict[str, str]:
+        """Target FB -> the id of the plan its tests were rendered from."""
+        return {
+            s.target.fb: s.tests.rendered.manifest.plan_id
+            for s in self.suites
+            if s.tests.rendered is not None
+        }
 
-def _plan(ws: Workspace, session: Session, selection: Selection) -> _Planned:
+
+def _plan(
+    ws: Workspace, session: Session, selection: Selection, override: Override | None = None
+) -> _Planned:
     check = require_valid_check(ws, session)
     targets = select_targets(ws, selection.targets)
-    current = verdicts(ws, session)
+    current = verdicts(ws, session, selection.targets)
     chosen: list[Mutant] = []
     for mutant in session.mutants:
         owners = owners_of(mutant.pou, targets)
@@ -91,10 +135,63 @@ def _plan(ws: Workspace, session: Session, selection: Selection) -> _Planned:
     involved = tuple(t for t in targets if any(t.owns(m.pou) for m in chosen))
     suites: list[Suite] = []
     for target in involved:
-        tests, session = ws.test_ref(target, session)
+        if override is not None and target.fb.upper() == override.target.fb.upper():
+            rendered, session = ws.render(override.plan, target, session, path=override.path)
+            tests = TestRef(test_fb=rendered.manifest.test_fb, rendered=rendered)
+        else:
+            tests, session = ws.test_ref(target, session)
         suites.append(Suite(target, tests))
     plans = ws.plan_records(session, (s.tests for s in suites))
-    return _Planned(check, tuple(chosen), tuple(suites), plans)
+    return _Planned(check, tuple(chosen), tuple(suites), plans, session)
+
+
+def _override(ws: Workspace, selection: Selection, plan: str) -> tuple[Override, Selection]:
+    """The ``--plan`` override, and the selection it runs with (see the module docstring)."""
+    test_plan, path, target = find_plan(ws, ws.load_session(), plan)
+    if not selection.targets:
+        return Override(test_plan, path, target), dataclasses.replace(
+            selection, targets=(target.fb,)
+        )
+    if target.fb.upper() not in {name.upper() for name in selection.targets}:
+        raise UsageError(
+            f"--plan: the plan is for {target.fb}, which is not among the --target targets "
+            f"({', '.join(selection.targets)})"
+        )
+    return Override(test_plan, path, target), selection
+
+
+def check_override(ws: Workspace, session: Session, suite: Suite) -> tuple[CheckRecord, Session]:
+    """The check of the tests ``run --plan`` gives ``suite``'s target (compile, baseline).
+
+    It is the check ``check`` makes for one target, with the plan's tests instead of the
+    configured ones (``Runner.check``), kept in the session's ``plan_checks`` for these sources,
+    this config and this plan. A failed check raises :class:`ToolFailure`, a failed baseline
+    :class:`BaselineFailed`; neither is reused, so the next ``run --plan`` tries again.
+    """
+    assert suite.tests.rendered is not None  # the override always renders a plan
+    key = (
+        ws.project.source_hash(),
+        ws.config.config_hash,
+        (suite.tests.rendered.manifest.plan_id,),
+    )
+    known = next((c for c in reversed(session.plan_checks) if covers(c, *key)), None)
+    if known is not None and known.ok and known.baseline_ok is True:
+        log(ws.on_event, "the plan's tests are unchanged since their last check; reusing it")
+        return known, session
+    with stage(ws.on_event, f"check {suite.target.fb} (--plan)"):
+        result = ws.platform.runner.check(suite.target, suite.tests, ws.project, baseline=True)
+    record = dataclasses.replace(
+        result, started_at=ws.now_iso(), config_hash=key[1], plan_ids=key[2], source_hash=key[0]
+    )
+    return record, session.with_plan_check(record)
+
+
+def _require_override_ok(record: CheckRecord) -> None:
+    details = "; ".join(record.messages) or "no details"
+    if not record.ok:
+        raise ToolFailure(f"run --plan: the plan's tests do not compile: {details}")
+    if record.baseline_ok is False:
+        raise BaselineFailed(f"run --plan: the unmutated plan's tests failed: {details}")
 
 
 def run(
@@ -114,21 +211,34 @@ def run(
     (``mutants exclude``, ``plan import``); the run record is added to the session as it is at the
     end (``Workspace.update_session``), so their saves are kept.
     """
-    if plan is not None:
-        raise UsageError("run --plan is not available yet (test plans arrive in phase 3)")
     ws = open_workspace(config_path, services)
-    planned = _plan(ws, ws.load_session(), selection)
+    override = None
+    if plan is not None:
+        override, selection = _override(ws, selection, plan)
+    override_id = None if override is None else override.plan.id
+    planned = _plan(ws, ws.load_session(), selection, override)
     if dry_run or not planned.chosen:
-        return _nothing_run(ws, planned, dry_run=dry_run)
+        return _nothing_run(ws, planned, dry_run=dry_run, override=override_id)
     with ws.run_lock("run"):
         session = ws.load_session()
-        planned = _plan(ws, session, selection)
+        planned = _plan(ws, session, selection, override)
         if not planned.chosen:
-            return _nothing_run(ws, planned, dry_run=False)
+            return _nothing_run(ws, planned, dry_run=False, override=override_id)
+        plan_checks: list[CheckRecord] = []
+        if override is not None:
+            suite = next(s for s in planned.suites if s.target.fb == override.target.fb)
+            record_check, checked = check_override(ws, planned.session, suite)
+            if checked is not planned.session:
+                plan_checks.append(record_check)
+            if not record_check.ok or record_check.baseline_ok is False:
+                ws.update_session(lambda current: _with_checks(current, plan_checks))
+                _require_override_ok(record_check)
         run_id = f"r{len(session.runs) + 1:04d}"
-        record, failed = _execute(ws, planned, run_id, selection, timeout_s)
+        record, failed = _execute(ws, planned, run_id, selection, timeout_s, override_id)
         plans = planned.plans
-        ws.update_session(lambda current: _with_plans(current, plans).with_run(record))
+        ws.update_session(
+            lambda current: _with_checks(_with_plans(current, plans), plan_checks).with_run(record)
+        )
 
     if failed:
         raise BaselineFailed(
@@ -142,10 +252,13 @@ def run(
         mutants=tuple(m.id for m in planned.chosen),
         targets=planned.suite_targets,
         counts=dict(counts),
+        override=override_id,
     )
 
 
-def _nothing_run(ws: Workspace, planned: _Planned, *, dry_run: bool) -> RunOutcome:
+def _nothing_run(
+    ws: Workspace, planned: _Planned, *, dry_run: bool, override: str | None
+) -> RunOutcome:
     if not planned.chosen:
         log(ws.on_event, "no mutant matches the selection; nothing to run")
     return RunOutcome(
@@ -153,6 +266,7 @@ def _nothing_run(ws: Workspace, planned: _Planned, *, dry_run: bool) -> RunOutco
         dry_run=dry_run,
         mutants=tuple(m.id for m in planned.chosen),
         targets=planned.suite_targets,
+        override=override,
     )
 
 
@@ -162,12 +276,19 @@ def _with_plans(session: Session, plans: tuple[PlanRecord, ...]) -> Session:
     return session
 
 
+def _with_checks(session: Session, checks: list[CheckRecord]) -> Session:
+    for check in checks:
+        session = session.with_plan_check(check)
+    return session
+
+
 def _execute(
     ws: Workspace,
     planned: _Planned,
     run_id: str,
     selection: Selection,
     timeout_s: float | None,
+    override: str | None = None,
 ) -> tuple[RunRecord, set[str]]:
     """Prepare and execute the run; its record and the test FBs whose baseline failed."""
     chosen, suites = planned.chosen, planned.suites
@@ -202,7 +323,7 @@ def _execute(
         else:
             log(ws.on_event, f"the runner gave no verdict for {mutant.id}", level="warning")
             continue
-        results[mutant.id] = verdict
+        results[mutant.id] = split_by_target(verdict, planned.suite_targets)
         ws.on_event(
             Event(
                 MUTANT_RESULT,
@@ -226,5 +347,7 @@ def _execute(
         baseline=dict(result.baseline),
         timings_s=dict(result.timings_s),
         results=results,
+        plans=planned.suite_plans,
+        override=override,
     )
     return record, failed

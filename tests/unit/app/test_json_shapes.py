@@ -68,7 +68,22 @@ MUTANT = Mutant("m_1", SourceRef("FB_A", "a.st", "Open"), 12, 9, "ROR", ">", ">=
 
 
 def test_mutant_row_without_source() -> None:
-    verdict = Verdict(MutantStatus.DEAD, stale=True, run_id="r0002", killing_tests=("TS_A.T1",))
+    dead_a = Verdict(
+        MutantStatus.DEAD,
+        stale=True,
+        run_id="r0002",
+        killing_tests=("TS_A.T1",),
+        target="FB_A",
+        plan="sha256:p1",
+    )
+    live_b = Verdict(MutantStatus.EQUIVALENT, target="FB_B", analysis="v0001")
+    verdict = Verdict(
+        MutantStatus.DEAD,
+        stale=True,
+        run_id="r0002",
+        killing_tests=("TS_A.T1",),
+        targets=(dead_a, live_b),
+    )
     assert MutantRow(MUTANT, verdict, ("FB_A", "FB_B")).to_json() == {
         "id": "m_1",
         "pou": "FB_A",
@@ -83,6 +98,26 @@ def test_mutant_row_without_source() -> None:
         "run": "r0002",
         "killing_tests": ["TS_A.T1"],
         "targets": ["FB_A", "FB_B"],
+        "by_target": [
+            {
+                "target": "FB_A",
+                "status": "dead",
+                "stale": True,
+                "run": "r0002",
+                "plan": "sha256:p1",
+                "analysis": None,
+                "killing_tests": ["TS_A.T1"],
+            },
+            {
+                "target": "FB_B",
+                "status": "equivalent",
+                "stale": False,
+                "run": None,
+                "plan": None,
+                "analysis": "v0001",
+                "killing_tests": [],
+            },
+        ],
         "excluded": None,
     }
 
@@ -106,6 +141,7 @@ def test_mutant_row_with_source_and_exclusion() -> None:
         "run": None,
         "killing_tests": [],
         "targets": ["FB_A"],
+        "by_target": [],
         "excluded": {"reason": "hangs", "by": "me"},
         "source": "x := a + b;",
         "mutated": "x := a - b;",
@@ -127,6 +163,7 @@ def test_run_outcome() -> None:
         mutants=("m_1", "m_2"),
         targets={"FB_A": "TS_A"},
         counts={"dead": 1, "live": 1},
+        override="sha256:p1",
     )
     assert outcome.to_json() == {
         "run": "r0003",
@@ -135,6 +172,7 @@ def test_run_outcome() -> None:
         "mutant_count": 2,
         "targets": {"FB_A": "TS_A"},
         "counts": {"dead": 1, "live": 1},
+        "override": "sha256:p1",
     }
     dry = RunOutcome(run_id=None, dry_run=True, mutants=(), targets={})
     assert dry.to_json() == {
@@ -144,4 +182,5 @@ def test_run_outcome() -> None:
         "mutant_count": 0,
         "targets": {},
         "counts": {},
+        "override": None,
     }

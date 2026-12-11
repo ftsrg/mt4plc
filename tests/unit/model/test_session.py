@@ -1,4 +1,5 @@
-"""model/session.py: the mt4plc.session/1 schema (plan §3.5) and its append-only updates."""
+"""model/session.py: the mt4plc.session/2 schema (plan §3.5), its append-only updates, and the
+migration of schema 1 sessions (phase 6, verdicts scoped per target)."""
 
 from __future__ import annotations
 
@@ -25,12 +26,14 @@ from mt4plc.model import (
     Session,
     SessionFormatError,
     SourceRef,
+    TargetResult,
+    split_by_target,
 )
-from mt4plc.model.session import SCHEMA, session_from_json, session_to_json
+from mt4plc.model.session import SCHEMA, qualified_by, session_from_json, session_to_json
 
-# The example of plan §3.5, completed with the provisional fields this phase adds.
+# The example of plan §3.5, completed with the provisional fields of phases 1-6.
 PLAN_EXAMPLE: dict[str, Any] = {
-    "schema": "mt4plc.session/1",
+    "schema": "mt4plc.session/2",
     "platform": "codesys",
     "config_hash": "sha256:c0",
     "checks": [
@@ -84,11 +87,21 @@ PLAN_EXAMPLE: dict[str, Any] = {
             "test_fb_hashes": {"TS_Conveyor": "sha256:t1"},
             "baseline": {"TS_Conveyor": True},
             "timings_s": {},
+            "plans": {},
+            "override": None,
             "results": {
                 "m_3f9a1c2e": {
                     "status": "dead",
                     "evaluated_by": ["TS_Conveyor"],
                     "killing_tests": ["TS_Conveyor.Test_StartStop"],
+                    "by_target": [
+                        {
+                            "target": "FB_Conveyor",
+                            "status": "dead",
+                            "test_fb": "TS_Conveyor",
+                            "killing_tests": ["TS_Conveyor.Test_StartStop"],
+                        }
+                    ],
                 }
             },
         }
@@ -102,12 +115,18 @@ PLAN_EXAMPLE: dict[str, Any] = {
                     "outcome": "equivalent",
                     "runtime_s": 3.1,
                     "plan": None,
-                    "pou_hash": "sha256:f1",
+                    "target": "FB_Conveyor",
+                    "sources_hash": "sha256:j1",
                 }
             },
         }
     ],
+    "plan_checks": [],
 }
+
+KILLED = TargetResult(
+    "FB_Conveyor", MutantStatus.DEAD, "TS_Conveyor", ("TS_Conveyor.Test_StartStop",)
+)
 
 
 def test_reads_the_plan_example() -> None:
@@ -143,12 +162,16 @@ def test_reads_the_plan_example() -> None:
     run = session.runs[0]
     assert run.selection == {"target": ("FB_Conveyor",), "status": ("live",)}
     assert run.results["m_3f9a1c2e"] == MutantResult(
-        MutantStatus.DEAD, ("TS_Conveyor",), ("TS_Conveyor.Test_StartStop",)
+        MutantStatus.DEAD, ("TS_Conveyor",), ("TS_Conveyor.Test_StartStop",), (KILLED,)
     )
     assert run.baseline == {"TS_Conveyor": True}
+    assert (run.plans, run.override) == ({}, None)
     analysis = session.analyses[0]
     assert analysis.nusmv_timeout_s == 60.0
-    assert analysis.results["m_3f9a1c2e"] == AnalysisResult("equivalent", 3.1, None, "sha256:f1")
+    assert analysis.results["m_3f9a1c2e"] == AnalysisResult(
+        "equivalent", 3.1, None, target="FB_Conveyor", sources_hash="sha256:j1"
+    )
+    assert session.plan_checks == ()
 
 
 def test_writes_the_plan_example_back_unchanged() -> None:
@@ -166,8 +189,9 @@ def test_empty_session() -> None:
         "mutants": [],
         "runs": [],
         "analyses": [],
+        "plan_checks": [],
     }
-    assert SCHEMA == "mt4plc.session/1"
+    assert SCHEMA == "mt4plc.session/2"
 
 
 def _broken(path: list[str | int], value: object) -> dict[str, Any]:
@@ -188,7 +212,7 @@ _DELETE = object()
 @pytest.mark.parametrize(
     ("path", "value", "message"),
     [
-        (["schema"], "mt4plc.session/2", "unsupported session schema"),
+        (["schema"], "mt4plc.session/3", "unsupported session schema"),
         (["schema"], _DELETE, "unsupported session schema"),
         (["platform"], 1, r"session\.platform: expected a string"),
         (["checks"], {}, r"session\.checks: expected a list"),
@@ -242,6 +266,8 @@ _TYPE_ERRORS: list[tuple[list[str | int], object, str]] = [
     (["mutants"], 1, "session.mutants: expected a list"),
     (["runs"], 1, "session.runs: expected a list"),
     (["analyses"], 1, "session.analyses: expected a list"),
+    (["plan_checks"], 1, "session.plan_checks: expected a list"),
+    (["plan_checks"], [1], "check: expected an object"),
     (["checks", 0], 1, "check: expected an object"),
     (["plans", 0], 1, "plan: expected an object"),
     (["mutants", 0], 1, "mutant: expected an object"),
@@ -315,6 +341,40 @@ _TYPE_ERRORS: list[tuple[list[str | int], object, str]] = [
         1,
         "run.result.killing_tests: expected a list of strings",
     ),
+    (["runs", 0, "plans"], 1, "run.plans: expected an object"),
+    (["runs", 0, "plans"], {"FB_Conveyor": 1}, "run.plans.FB_Conveyor: expected a string"),
+    (["runs", 0, "override"], 1, "run.override: expected a string"),
+    (["runs", 0, "results", "m_3f9a1c2e", "by_target"], 1, "run.result.by_target: expected a list"),
+    (
+        ["runs", 0, "results", "m_3f9a1c2e", "by_target", 0],
+        1,
+        "run.result.by_target: expected an object",
+    ),
+    (
+        ["runs", 0, "results", "m_3f9a1c2e", "by_target", 0, "target"],
+        1,
+        "run.result.by_target.target: expected a string",
+    ),
+    (
+        ["runs", 0, "results", "m_3f9a1c2e", "by_target", 0, "status"],
+        1,
+        "run.result.by_target.status: expected a string",
+    ),
+    (
+        ["runs", 0, "results", "m_3f9a1c2e", "by_target", 0, "status"],
+        "equivalent",
+        "run.result.by_target: 'equivalent' is not a run status",
+    ),
+    (
+        ["runs", 0, "results", "m_3f9a1c2e", "by_target", 0, "test_fb"],
+        1,
+        "run.result.by_target.test_fb: expected a string",
+    ),
+    (
+        ["runs", 0, "results", "m_3f9a1c2e", "by_target", 0, "killing_tests"],
+        "x",
+        "run.result.by_target.killing_tests: expected a list of strings",
+    ),
     # analysis
     (["analyses", 0, "tool"], 1, "analysis.tool: expected a string"),
     (["analyses", 0, "nusmv_timeout_s"], "x", "analysis.nusmv_timeout_s: expected a number"),
@@ -336,9 +396,14 @@ _TYPE_ERRORS: list[tuple[list[str | int], object, str]] = [
         "analysis.result.plan: expected a string",
     ),
     (
-        ["analyses", 0, "results", "m_3f9a1c2e", "pou_hash"],
+        ["analyses", 0, "results", "m_3f9a1c2e", "target"],
         1,
-        "analysis.result.pou_hash: expected a string",
+        "analysis.result.target: expected a string",
+    ),
+    (
+        ["analyses", 0, "results", "m_3f9a1c2e", "sources_hash"],
+        1,
+        "analysis.result.sources_hash: expected a string",
     ),
 ]
 
@@ -352,12 +417,185 @@ def test_every_field_names_its_record_and_name_in_its_error(
     assert str(error.value) == message
 
 
-def test_unsupported_schema_names_both_schemas() -> None:
+def test_unsupported_schema_names_the_schemas_it_reads() -> None:
     with pytest.raises(SessionFormatError) as error:
-        session_from_json(_broken(["schema"], "mt4plc.session/2"))
+        session_from_json(_broken(["schema"], "mt4plc.session/3"))
     assert str(error.value) == (
-        "unsupported session schema 'mt4plc.session/2' (expected 'mt4plc.session/1')"
+        "unsupported session schema 'mt4plc.session/3' "
+        "(expected 'mt4plc.session/2' or 'mt4plc.session/1')"
     )
+
+
+def test_optional_schema_2_values_may_be_null() -> None:
+    data = _broken(["runs", 0, "override"], "sha256:p1")
+    data["runs"][0]["plans"] = {"FB_Conveyor": "sha256:p1"}
+    part = data["runs"][0]["results"]["m_3f9a1c2e"]["by_target"][0]
+    part["target"] = None
+    part["test_fb"] = None
+    result = data["analyses"][0]["results"]["m_3f9a1c2e"]
+    result["target"] = None
+    result["sources_hash"] = None
+    session = session_from_json(data)
+    run = session.runs[0]
+    assert (run.plans, run.override) == ({"FB_Conveyor": "sha256:p1"}, "sha256:p1")
+    assert run.results["m_3f9a1c2e"].by_target == (
+        TargetResult(None, MutantStatus.DEAD, None, ("TS_Conveyor.Test_StartStop",)),
+    )
+    assert session.analyses[0].results["m_3f9a1c2e"] == AnalysisResult("equivalent", 3.1)
+
+
+# ---------------------------------------------------------------------- schema 1 migration
+
+
+def _schema_1() -> dict[str, Any]:
+    """PLAN_EXAMPLE as phase 1-5 wrote it (schema 1)."""
+    data = copy.deepcopy(PLAN_EXAMPLE)
+    data["schema"] = "mt4plc.session/1"
+    del data["plan_checks"]
+    run = data["runs"][0]
+    del run["plans"], run["override"]
+    del run["results"]["m_3f9a1c2e"]["by_target"]
+    result = data["analyses"][0]["results"]["m_3f9a1c2e"]
+    del result["target"], result["sources_hash"]
+    result["pou_hash"] = "sha256:f1"
+    return data
+
+
+def test_a_schema_1_session_is_migrated() -> None:
+    session = session_from_json(_schema_1())
+    run = session.runs[0]
+    # The kill is qualified by TS_Conveyor, the test FB of target FB_Conveyor in the run.
+    assert run.results["m_3f9a1c2e"].by_target == (KILLED,)
+    assert (run.plans, run.override) == ({}, None)
+    # No target and no sources hash were recorded: the result counts for every target.
+    assert session.analyses[0].results["m_3f9a1c2e"] == AnalysisResult("equivalent", 3.1)
+    assert session.plan_checks == ()
+    assert session.checks == session_from_json(PLAN_EXAMPLE).checks
+    assert session.mutants == session_from_json(PLAN_EXAMPLE).mutants
+
+
+def test_a_migrated_session_is_written_as_schema_2() -> None:
+    written = session_to_json(session_from_json(_schema_1()))
+    expected = copy.deepcopy(PLAN_EXAMPLE)
+    expected["analyses"][0]["results"]["m_3f9a1c2e"]["target"] = None
+    expected["analyses"][0]["results"]["m_3f9a1c2e"]["sources_hash"] = None
+    assert json.loads(json.dumps(written)) == expected
+
+
+def test_schema_1_results_split_by_the_tests_that_killed() -> None:
+    data = _schema_1()
+    run = data["runs"][0]
+    run["targets"] = {"FB_A": "TS_A", "FB_B": "TS_B"}
+    run["results"] = {
+        "m_1": {"status": "dead", "evaluated_by": ["TS_A", "TS_B"], "killing_tests": ["TS_B.T"]},
+        "m_2": {"status": "compile_error", "evaluated_by": ["TS_A"], "killing_tests": []},
+        "m_3": {"status": "live", "evaluated_by": ["TS_X"], "killing_tests": []},
+        "m_4": {"status": "live", "evaluated_by": [], "killing_tests": []},
+    }
+    results = session_from_json(data).runs[0].results
+    assert results["m_1"].by_target == (
+        TargetResult("FB_A", MutantStatus.LIVE, "TS_A", ()),
+        TargetResult("FB_B", MutantStatus.DEAD, "TS_B", ("TS_B.T",)),
+    )
+    assert results["m_2"].by_target == (
+        TargetResult("FB_A", MutantStatus.COMPILE_ERROR, "TS_A", ()),
+    )
+    # A test FB of no recorded target, and no test FB at all: no target.
+    assert results["m_3"].by_target == (TargetResult(None, MutantStatus.LIVE, "TS_X", ()),)
+    assert results["m_4"].by_target == (TargetResult(None, MutantStatus.LIVE, None, ()),)
+
+
+def test_schema_1_pou_hash_is_still_type_checked() -> None:
+    data = _schema_1()
+    data["analyses"][0]["results"]["m_3f9a1c2e"]["pou_hash"] = 1
+    with pytest.raises(SessionFormatError) as error:
+        session_from_json(data)
+    assert str(error.value) == "analysis.result.pou_hash: expected a string"
+    data["analyses"][0]["results"]["m_3f9a1c2e"]["pou_hash"] = None
+    assert session_from_json(data).analyses[0].results["m_3f9a1c2e"].outcome == "equivalent"
+
+
+def test_schema_1_ignores_schema_2_fields() -> None:
+    data = _schema_1()
+    data["plan_checks"] = "not read"
+    data["runs"][0]["plans"] = "not read"
+    data["runs"][0]["override"] = 7
+    data["analyses"][0]["results"]["m_3f9a1c2e"]["target"] = 7
+    session = session_from_json(data)
+    assert (session.plan_checks, session.runs[0].plans, session.runs[0].override) == ((), {}, None)
+    assert session.analyses[0].results["m_3f9a1c2e"].target is None
+
+
+# ---------------------------------------------------------------------- results per target
+
+
+def test_qualified_by_needs_the_test_fb_and_a_dot() -> None:
+    assert qualified_by("TS_A.Test_1", "TS_A")
+    assert qualified_by("ts_a.Test_1", "TS_A")  # ST names are case-insensitive
+    assert not qualified_by("TS_AB.Test_1", "TS_A")
+    assert not qualified_by("TS_A", "TS_A")
+    assert not qualified_by("X.TS_A.Test_1", "TS_A")
+
+
+def test_split_by_target_gives_each_target_its_own_kills() -> None:
+    result = MutantResult(
+        MutantStatus.DEAD, ("TS_A", "TS_B", "TS_C"), ("TS_B.T2", "ts_c.T1", "TS_B.T3")
+    )
+    split = split_by_target(result, {"FB_A": "TS_A", "FB_B": "TS_B", "FB_C": "ts_C"})
+    assert split.by_target == (
+        TargetResult("FB_A", MutantStatus.LIVE, "TS_A", ()),
+        TargetResult("FB_B", MutantStatus.DEAD, "TS_B", ("TS_B.T2", "TS_B.T3")),
+        TargetResult("FB_C", MutantStatus.DEAD, "TS_C", ("ts_c.T1",)),
+    )
+    assert (split.status, split.evaluated_by, split.killing_tests) == (
+        result.status,
+        result.evaluated_by,
+        result.killing_tests,
+    )
+
+
+def test_split_by_target_only_names_the_evaluating_targets() -> None:
+    split = split_by_target(
+        MutantResult(MutantStatus.LIVE, ("TS_B",)), {"FB_A": "TS_A", "FB_B": "TS_B"}
+    )
+    assert split.by_target == (TargetResult("FB_B", MutantStatus.LIVE, "TS_B", ()),)
+
+
+def test_for_target_finds_the_target_case_insensitively() -> None:
+    a = TargetResult("FB_A", MutantStatus.LIVE, "TS_A")
+    b = TargetResult("FB_B", MutantStatus.DEAD, "TS_B", ("TS_B.T",))
+    result = MutantResult(MutantStatus.DEAD, ("TS_A", "TS_B"), ("TS_B.T",), (a, b))
+    assert result.for_target("fb_b") is b
+    assert result.for_target("FB_A") is a
+    assert result.for_target("FB_C") is None
+    anyone = TargetResult(None, MutantStatus.LIVE)
+    assert MutantResult(MutantStatus.LIVE, by_target=(anyone,)).for_target("FB_C") is anyone
+    assert MutantResult(MutantStatus.LIVE).for_target("FB_A") is None
+
+
+def test_analysis_result_is_for_its_target_or_every_target() -> None:
+    assert AnalysisResult("equivalent", target="FB_A").is_for("fb_a")
+    assert not AnalysisResult("equivalent", target="FB_A").is_for("FB_B")
+    assert AnalysisResult("equivalent").is_for("FB_B")
+
+
+def test_run_tests_of_and_overridden() -> None:
+    run = RunRecord(
+        id="r1",
+        source_hash="s",
+        targets={"FB_A": "TS_A", "FB_B": "TS_FB_B_p1", "FB_C": "TS_FB_C_q1"},
+        plans={"FB_B": "sha256:p1", "FB_C": "sha256:q1"},
+        override="sha256:p1",
+    )
+    assert run.tests_of("FB_A") == "TS_A"
+    assert run.tests_of("fb_b") == "sha256:p1"
+    assert run.tests_of("FB_X") is None
+    assert run.overridden("FB_B")
+    assert not run.overridden("FB_A")
+    assert not run.overridden("FB_C")  # rendered from its configured plan
+    plain = RunRecord(id="r2", source_hash="s", targets={"FB_A": "TS_A"})
+    assert not plain.overridden("FB_A")
+    assert not plain.overridden("FB_X")
 
 
 def test_rejects_a_non_object() -> None:
@@ -424,6 +662,16 @@ def test_with_analysis_appends() -> None:
     session = empty.with_analysis(first).with_analysis(second)
     assert empty.analyses == ()
     assert session.analyses == (first, second)
+
+
+def test_with_plan_check_appends() -> None:
+    empty = Session("fake", "sha256:c")
+    first = CheckRecord("h", True, True, plan_ids=("sha256:p",))
+    second = CheckRecord("h2", True, False, plan_ids=("sha256:p",))
+    session = empty.with_plan_check(first).with_plan_check(second)
+    assert empty.plan_checks == ()
+    assert session.plan_checks == (first, second)
+    assert session.checks == ()
 
 
 def test_latest_check_is_the_last_one() -> None:
@@ -533,11 +781,22 @@ _mutants = st.builds(
     replacement=_names,
     excluded=st.none() | st.builds(Exclusion, reason=_names, by=_names),
 )
+_run_statuses = st.sampled_from([MutantStatus.LIVE, MutantStatus.DEAD, MutantStatus.COMPILE_ERROR])
 _results = st.builds(
     MutantResult,
-    status=st.sampled_from([MutantStatus.LIVE, MutantStatus.DEAD, MutantStatus.COMPILE_ERROR]),
+    status=_run_statuses,
     evaluated_by=st.lists(_names, max_size=2).map(tuple),
     killing_tests=st.lists(_names, max_size=2).map(tuple),
+    by_target=st.lists(
+        st.builds(
+            TargetResult,
+            target=st.none() | _names,
+            status=_run_statuses,
+            test_fb=st.none() | _names,
+            killing_tests=st.lists(_names, max_size=2).map(tuple),
+        ),
+        max_size=2,
+    ).map(tuple),
 )
 _runs = st.builds(
     RunRecord,
@@ -551,6 +810,8 @@ _runs = st.builds(
     timings_s=st.dictionaries(_names, _seconds, max_size=2),
     results=st.dictionaries(_names, _results, max_size=3),
     started_at=_names,
+    plans=st.dictionaries(_names, _hashes, max_size=2),
+    override=st.none() | _hashes,
 )
 _analyses = st.builds(
     AnalysisRecord,
@@ -563,7 +824,8 @@ _analyses = st.builds(
             outcome=_names,
             runtime_s=st.none() | _seconds,
             plan=st.none() | _names,
-            pou_hash=st.none() | _hashes,
+            target=st.none() | _names,
+            sources_hash=st.none() | _hashes,
         ),
         max_size=2,
     ),
@@ -585,6 +847,7 @@ _sessions = st.builds(
     mutants=st.lists(_mutants, max_size=3).map(tuple),
     runs=st.lists(_runs, max_size=2).map(tuple),
     analyses=st.lists(_analyses, max_size=2).map(tuple),
+    plan_checks=st.lists(_checks, max_size=2).map(tuple),
 )
 
 

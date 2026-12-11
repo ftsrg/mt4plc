@@ -25,7 +25,7 @@ from mt4plc.app.selection import STATUS_VALUES, Selection, read_ids
 from mt4plc.app.verify import DEFAULT_NUSMV_TIMEOUT_S, MUTANT_CHOICES
 from mt4plc.errors import EXIT_OK, EXIT_TOOL, EXIT_USAGE, Mt4plcError, UsageError
 from mt4plc.plans import origin_text
-from mt4plc.report import ScoreMode, report_to_json, report_to_text
+from mt4plc.report import ScoreMode, report_to_html, report_to_json, report_to_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -229,6 +229,7 @@ def do_verify(args: argparse.Namespace, services: app.Services) -> tuple[object,
         mutants=args.mutants,
         nusmv_timeout_s=args.nusmv_timeout,
         emit_plan=args.emit_plan,
+        targets=tuple(args.target or ()),
     )
     if outcome.analysis_id is None:
         text = f"no mutant matches --mutants {args.mutants}; nothing analysed\n"
@@ -248,12 +249,11 @@ def do_verify(args: argparse.Namespace, services: app.Services) -> tuple[object,
 
 
 def do_report(args: argparse.Namespace, services: app.Services) -> tuple[object, str]:
-    if args.html:
-        raise UsageError("report --html is not available yet (HTML reports arrive in phase 6)")
     result = app.report(
         _config(args), services, selection=_selection(args), mode=ScoreMode(args.scores)
     )
-    return report_to_json(result), report_to_text(result)
+    text = report_to_html(result) if args.html else report_to_text(result)
+    return report_to_json(result), text
 
 
 # ====================================================================== parser
@@ -326,7 +326,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = commands.add_parser("run", parents=[common], help="evaluate a selection of mutants")
     _filters(p)
     p.add_argument("--dry-run", action="store_true", help="print the selection only")
-    p.add_argument("--plan", metavar="ID", help="(phase 3)")
+    p.add_argument(
+        "--plan",
+        metavar="PLAN",
+        help="evaluate the plan's target with this plan's tests (file, or id prefix of an "
+        "imported plan), for this run only",
+    )
     p.add_argument("--timeout", type=float, metavar="SECONDS")
     p.set_defaults(handler=do_run)
 
@@ -352,11 +357,21 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="write the counterexamples as a test plan per target and record it",
     )
+    p.add_argument(
+        "--target",
+        action="append",
+        metavar="FB",
+        help="analyse the mutants live in these targets' scope, against them (repeatable)",
+    )
     p.set_defaults(handler=do_verify)
 
     p = commands.add_parser("report", parents=[common], help="scores and mutant verdicts")
     _filters(p)
-    p.add_argument("--html", action="store_true", help="(phase 6)")
+    p.add_argument(
+        "--html",
+        action="store_true",
+        help="print the report as one HTML page (redirect it to a file); --json wins",
+    )
     p.add_argument(
         "--scores", choices=[m.value for m in ScoreMode], default=ScoreMode.CURRENT.value
     )
