@@ -10,14 +10,16 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import itertools
+import re
+import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 from mt4plc.config import load_config
-from mt4plc.errors import ToolFailure, UsageError
-from mt4plc.model import Mutant, MutantResult, MutantStatus, SourceRef
+from mt4plc.errors import PlatformNotSupported, ToolFailure, UsageError
+from mt4plc.model import CheckRecord, Mutant, MutantResult, MutantStatus, SourceRef
 from mt4plc.platforms.base import PLATFORMS, CheckRequired, PreparedRun, RunPlan, Suite, TestRef
 from mt4plc.platforms.codesys.runner import (
     MESSAGES,
@@ -1393,3 +1395,95 @@ def test_a_check_without_a_baseline_runs_no_plc_whatever_the_timeout(
     record = _runner(backend, tmp_path).check(_both(r6), project, baseline=False, timeout_s=5)
     assert record.baseline_ok is None
     assert backend.run_seconds == []
+
+
+ADDED = "(* an object added by the test; its text is not read here *)\n"
+
+
+def _with_objects(r6: Config, tmp_path: Path, *names: str) -> CodesysProject:
+    """A copy of R6 with the named files added to its application folder."""
+    root = Path(shutil.copytree(r6.project_path, tmp_path / "copy" / r6.project_path.name))
+    for name in names:
+        (root / APP / name).write_bytes(ADDED.encode())
+    return r6.platform.open_project(root, r6.settings)  # type: ignore[return-value]
+
+
+class _NoBackend:
+    """A backend factory that must not be called: a refused project reaches no tool."""
+
+    def __init__(self) -> None:
+        self.called = False
+
+    def __call__(self, project: CodesysProject) -> FakeBackend:
+        self.called = True
+        return FakeBackend()
+
+
+def _refusing_runner(tmp_path: Path, factory: _NoBackend) -> CodesysRunner:
+    return CodesysRunner(
+        factory, environ={"LOCALAPPDATA": str(tmp_path / "local")}, lock=_no_lock, clock=Steps()
+    )
+
+
+@pytest.mark.parametrize("name", ["G.gvl", "E.enum", "S.struct", "U.union", "LOUD.GVL"])
+def test_check_refuses_a_project_with_a_gvl_or_a_dut_other_than_an_alias(
+    r6: Config, tmp_path: Path, name: str
+) -> None:
+    # Author decision 2026-12-10: the CODESYS 3.5 build does not carry GVLs and non-alias DUTs
+    # yet, so check and run refuse such a project (exit 5) before any tool step.
+    copy = _with_objects(r6, tmp_path, name)
+    factory = _NoBackend()
+    with pytest.raises(PlatformNotSupported) as error:
+        _refusing_runner(tmp_path, factory).check(_both(r6), copy)
+    assert str(error.value) == (
+        f"{copy.root} holds objects that the CODESYS 3.5 build does not carry yet: "
+        f"Application.iecapp^/{name} (GVLs *.gvl and DUTs *.enum, *.struct, *.union); check and "
+        "run refuse such a project for now, reading it and `mutants generate` do not"
+    )
+    assert factory.called is False
+    assert not (tmp_path / "local").exists()
+
+
+def test_the_refusal_names_every_such_object_in_path_order(r6: Config, tmp_path: Path) -> None:
+    copy = _with_objects(r6, tmp_path, "Z.union", "A.gvl", "M.alias", "C.enum")
+    with pytest.raises(
+        PlatformNotSupported,
+        match=re.escape(
+            "carry yet: Application.iecapp^/A.gvl, Application.iecapp^/C.enum, "
+            "Application.iecapp^/Z.union (GVLs"
+        ),
+    ):
+        _refusing_runner(tmp_path, _NoBackend()).check(_both(r6), copy, baseline=False)
+
+
+def test_an_alias_is_carried_so_a_project_with_one_is_checked(r6: Config, tmp_path: Path) -> None:
+    copy = _with_objects(r6, tmp_path, "Speed.alias")
+    assert copy.declarations() == (ADDED,)  # read as a declaration, and not refused
+    backend = FakeBackend()
+    record = _runner(backend, tmp_path).check(_both(r6), copy, baseline=False)
+    assert record.ok is True
+    assert [step for step, _ in backend.calls] == ["restore", "compile", "materialize"]
+
+
+def test_prepare_refuses_a_project_with_a_gvl_even_with_a_valid_check(
+    r6: Config, tmp_path: Path
+) -> None:
+    copy = _with_objects(r6, tmp_path, "G.gvl")
+    check = CheckRecord(copy.source_hash(), ok=True, baseline_ok=True)
+    valve = r6.targets[0]
+    run = RunPlan(
+        copy, tmp_path / "w", check, (Suite(valve, TestRef("TS_Valve")),), (M_VALVE,),
+        {M_VALVE.id: ("TS_Valve",)},
+    )  # fmt: skip
+    factory = _NoBackend()
+    with pytest.raises(PlatformNotSupported, match=re.escape("Application.iecapp^/G.gvl (GVLs")):
+        _refusing_runner(tmp_path, factory).prepare(run)
+    assert factory.called is False
+    assert not (tmp_path / "local").exists()
+
+
+def test_prepare_asks_for_a_check_before_it_refuses_the_objects(r6: Config, tmp_path: Path) -> None:
+    copy = _with_objects(r6, tmp_path, "G.gvl")
+    run = RunPlan(copy, tmp_path / "w", None, (), (), {})
+    with pytest.raises(CheckRequired):
+        _refusing_runner(tmp_path, _NoBackend()).prepare(run)

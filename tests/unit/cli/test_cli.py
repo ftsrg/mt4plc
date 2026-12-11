@@ -144,6 +144,33 @@ def test_a_codesys_project_with_an_object_of_unknown_kind_exits_5(cli: Cli, tmp_
     assert result.out == ""
 
 
+def test_check_of_a_codesys_project_with_a_gvl_exits_5_before_any_tool_is_needed(
+    cli: Cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Author decision 2026-12-10: the CODESYS 3.5 build does not carry GVLs and non-alias DUTs
+    # yet; init reads such a project, check refuses it (exit 5).
+    for key in ("MT4PLC_C4CLI", "MT4PLC_CODESYS35", "MT4PLC_PLC_SERVICE"):
+        monkeypatch.delenv(key, raising=False)
+    r6 = Path(__file__).parents[2] / "fixtures" / "reference" / "R6_handmade"
+    root = Path(shutil.copytree(r6, tmp_path / "R6", ignore=shutil.ignore_patterns(".mt4plc")))
+    gvl = root / "R6_handmade.fbsdev" / "Application.iecapp^" / "Limits.gvl"
+    gvl.write_bytes(b"NAMESPACE Limits\nVAR_GLOBAL\n    top : INT := 9;\nEND_VAR\nEND_NAMESPACE\n")
+    config = str(root / "mt4plc.toml")
+    assert cli("init", "--config", config).code == 0
+    # mutants generate needs a passed check, so it is not reachable on such a project (TODO.md)
+    generate = cli("mutants", "generate", "--config", config)
+    assert generate.code == 2
+    assert "run `mt4plc check` first" in generate.err
+    result = cli("check", "--config", config)
+    assert result.code == 5
+    assert (
+        "holds objects that the CODESYS 3.5 build does not carry yet: "
+        "Application.iecapp^/Limits.gvl (GVLs *.gvl and DUTs *.enum, *.struct, *.union)"
+    ) in result.err
+    assert "MT4PLC_C4CLI" not in result.err
+    assert result.out == ""
+
+
 def test_a_codesys_project_folder_that_is_missing_exit_2(cli: Cli, tmp_path: Path) -> None:
     config = tmp_path / "mt4plc.toml"
     config.write_text(

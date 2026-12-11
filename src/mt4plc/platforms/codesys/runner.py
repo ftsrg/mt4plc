@@ -20,6 +20,9 @@ tested with a fake one; :class:`ToolBackend` is the real one (c4-cli, CODESYS 3.
    run, that the harness works for every target (phase 4b: one harness for all targets).
    A runtime fault of the PLC here is a failed baseline (``baseline_ok=False``), not a tool error.
 
+``check`` and ``prepare`` refuse a project with a GVL or a non-alias DUT
+(:func:`refuse_unbuilt`, exit 5): the CODESYS 3.5 build does not carry them yet.
+
 ``prepare(run)``: copy, add the harness of every suite with its mutants, run the c4-cli gate; the
 mutants it reports are ``compile_error`` and the harness is generated again without them, until it
 compiles. A harness that cannot be generated (``Codesys4MutationError``, e.g. a function block
@@ -51,7 +54,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from mt4plc.errors import ToolFailure, UsageError
+from mt4plc.errors import PlatformNotSupported, ToolFailure, UsageError
 from mt4plc.model import CheckRecord
 from mt4plc.platforms.base import PreparedRun, RunResult, require_check
 from mt4plc.platforms.codesys.harness import (
@@ -94,6 +97,9 @@ OPERATING_STATE = "OperatingState:"
 EXCEPTION_STATE = 32  # the bit of OperatingState that the run job reads as the exception state
 DEFAULT_RUN_S = 60  # how long the PLC runs the tests without --timeout (the run job's old loop)
 EXCLUDE_REASON = "PLC runtime fault"
+# Objects the CODESYS 3.5 build does not carry yet (author decision 2026-12-10): check and run
+# refuse a project that holds one (TODO.md, phase 4b). An alias (*.alias) is carried.
+NOT_BUILT = (".gvl", ".enum", ".struct", ".union")
 # What a message lists at most (the rest is in the log or report it names).
 MAX_COMPILE_MESSAGES = 20  # c4-cli diagnostics in a check record
 SHOWN_UNMAPPED = 5  # gate diagnostics that are in no mutant
@@ -181,6 +187,21 @@ def _codesys_project(project: Project) -> CodesysProject:
     if not isinstance(project, CodesysProject):
         raise TypeError(f"the codesys runner needs a CODESYS project, not {type(project).__name__}")
     return project
+
+
+def refuse_unbuilt(project: CodesysProject) -> None:
+    """Raise :class:`PlatformNotSupported` (exit 5) if the project holds a GVL or a non-alias DUT.
+
+    The CODESYS 3.5 build (materialize) does not carry these objects yet, so a check or run of
+    such a project cannot work; reading it, its source hash and ``mutants generate`` can.
+    """
+    found = [path for path in sorted(project.files) if path.lower().endswith(NOT_BUILT)]
+    if found:
+        raise PlatformNotSupported(
+            f"{project.root} holds objects that the CODESYS 3.5 build does not carry yet: "
+            f"{', '.join(found)} (GVLs *.gvl and DUTs *.enum, *.struct, *.union); check and run "
+            "refuse such a project for now, reading it and `mutants generate` do not"
+        )
 
 
 def _write_rendered(project_root: Path, rendered: RenderedTests | None) -> None:
@@ -275,6 +296,7 @@ class CodesysRunner:
         timeout_s: float | None = None,
     ) -> CheckRecord:
         codesys = _codesys_project(project)
+        refuse_unbuilt(codesys)
         backend = self._backend_for(codesys)
         timings: dict[str, float] = {}
         names = " ".join(suite.target.fb for suite in suites)
@@ -346,6 +368,7 @@ class CodesysRunner:
         require_check(run)
 
         codesys = _codesys_project(run.project)
+        refuse_unbuilt(codesys)
         backend = self._backend_for(codesys)
         timings: dict[str, float] = {}
         folder = _fresh(work_root(self._env) / f"r{_key(str(run.workdir.resolve()))}")
