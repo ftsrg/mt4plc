@@ -505,7 +505,11 @@ Later:
       Recommendation: (a); a plan that should count goes into the config (`plan = ...`).
 - [ ] **`run --plan`: which targets run** (provisional). Without `--target`, only the plan's
       target is evaluated; with `--target`, the plan's target must be among them (else exit 2) and
-      the others keep their configured tests. `--dry-run` shows the selection and checks nothing.
+      the others keep their configured tests. When the filters (`--pou`, `--status`, ...) leave no
+      mutant of the plan's target, nothing is run, not even the other targets' mutants: exit 0 with
+      `no selected mutant is owned by <FB>, the target of the plan; nothing to run` (the same exit
+      as an empty selection; code review, phase 6 round 2). `--dry-run` shows the selection and
+      checks nothing.
       The check of the plan's tests (`Runner.check` with the rendered suite, baseline on) is kept
       in `session.plan_checks` per (sources, config, plan); a failed one is not reused. On the
       codesys platform that check is one more CODESYS job per new plan (phase 4b's one-harness

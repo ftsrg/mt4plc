@@ -163,6 +163,47 @@ def test_run_plan_by_id_prefix(env: Env) -> None:
     assert outcome.override == PLAN_ID
 
 
+NOTHING_FOR_THE_PLAN = Event(
+    LOG,
+    {
+        "level": "info",
+        "message": "no selected mutant is owned by FB_Conveyor, the target of the plan; "
+        "nothing to run",
+    },
+)
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_run_plan_without_a_mutant_of_the_plans_target_runs_nothing(
+    env: Env, dry_run: bool
+) -> None:
+    """Code review (phase 6 round 2): this was a bare StopIteration. FB_Pump's own POU is not
+    FB_Conveyor's, so the filters leave no mutant for the plan: nothing is run, not even FB_Pump's.
+    """
+    _ready(env)
+    selection = Selection(targets=("FB_Conveyor", "FB_Pump"), pous=("FB_Pump",))
+    outcome = app.run(
+        env.config, env.services, selection=selection, plan=PLAN_FILE, dry_run=dry_run
+    )
+    assert (outcome.run_id, outcome.dry_run, outcome.mutants) == (None, dry_run, ())
+    assert (outcome.targets, outcome.override) == ({}, PLAN_ID)
+    assert NOTHING_FOR_THE_PLAN in env.events
+    session = _session(env)
+    assert (session.runs, session.plan_checks) == ((), ())
+
+
+def test_run_plan_when_the_status_filter_leaves_no_mutant_of_the_plans_target(env: Env) -> None:
+    _ready(env)
+    app.run(env.config, env.services, selection=Selection())
+    # Live in the scope of both targets after r0001: FB_Pump's line 9 only (Fn_Scale's mutants
+    # are dead overall, killed by TS_Pump).
+    selection = Selection(targets=("FB_Conveyor", "FB_Pump"), statuses=("live",))
+    outcome = app.run(env.config, env.services, selection=selection, plan=PLAN_FILE)
+    assert (outcome.run_id, outcome.mutants) == (None, ())
+    assert NOTHING_FOR_THE_PLAN in env.events
+    assert len(_session(env).runs) == 1
+
+
 def test_run_plan_unknown(env: Env) -> None:
     _ready(env)
     message = "nothing.csv is neither a plan file nor the id of exactly one known plan"

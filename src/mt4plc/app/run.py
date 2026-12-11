@@ -12,7 +12,9 @@
 * ``run --plan <id|path>`` (author 2026-12-11) evaluates the plan's target with the tests rendered
   from that plan, for this run only; the config is not changed. Without ``--target`` the run
   evaluates the plan's target only; with ``--target`` the plan's target must be one of them, and
-  the others keep their configured tests. The plan's tests are checked first (compiled, baseline
+  the others keep their configured tests. When the filters leave no mutant of the plan's target,
+  nothing is run (exit 0, with a message naming the target; provisional, TODO.md), not even the
+  other targets' mutants. The plan's tests are checked first (compiled, baseline
   run) as ``check`` does, and that check is kept in the session (``plan_checks``) for the same
   sources, config and plan. The run records the plan id per target (``plans``) and as
   ``override``, so that plans can be compared (``report``); its verdicts do not count as the
@@ -44,6 +46,7 @@ from mt4plc.model import (
 from mt4plc.platforms.base import RunPlan, Suite, TestRef
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from mt4plc.app.selection import Selection
@@ -101,6 +104,7 @@ class _Planned:
     suites: tuple[Suite, ...]
     plans: tuple[PlanRecord, ...]  # the plans the suites were rendered from
     session: Session  # the session with the plans rendered for this run recorded
+    note: str = "no mutant matches the selection; nothing to run"  # logged when nothing is chosen
 
     @property
     def suite_targets(self) -> dict[str, str]:
@@ -114,6 +118,10 @@ class _Planned:
             for s in self.suites
             if s.tests.rendered is not None
         }
+
+
+def _is_involved(target: Target, involved: Sequence[Target]) -> bool:
+    return target.fb.upper() in {t.fb.upper() for t in involved}
 
 
 def _plan(
@@ -133,6 +141,14 @@ def _plan(
         ):
             chosen.append(mutant)
     involved = tuple(t for t in targets if any(t.owns(m.pou) for m in chosen))
+    if override is not None and chosen and not _is_involved(override.target, involved):
+        # run --plan with no selected mutant of the plan's target: nothing to run with the plan,
+        # so nothing is run (the other targets' mutants are not run without it; provisional).
+        note = (
+            f"no selected mutant is owned by {override.target.fb}, the target of the plan; "
+            "nothing to run"
+        )
+        return _Planned(check, (), (), (), session, note)
     suites: list[Suite] = []
     for target in involved:
         if override is not None and target.fb.upper() == override.target.fb.upper():
@@ -226,7 +242,7 @@ def run(
             return _nothing_run(ws, planned, dry_run=False, override=override_id)
         plan_checks: list[CheckRecord] = []
         if override is not None:
-            suite = next(s for s in planned.suites if s.target.fb == override.target.fb)
+            (suite,) = [s for s in planned.suites if _is_involved(override.target, [s.target])]
             record_check, checked = check_override(ws, planned.session, suite)
             if checked is not planned.session:
                 plan_checks.append(record_check)
@@ -260,7 +276,7 @@ def _nothing_run(
     ws: Workspace, planned: _Planned, *, dry_run: bool, override: str | None
 ) -> RunOutcome:
     if not planned.chosen:
-        log(ws.on_event, "no mutant matches the selection; nothing to run")
+        log(ws.on_event, planned.note)
     return RunOutcome(
         run_id=None,
         dry_run=dry_run,
