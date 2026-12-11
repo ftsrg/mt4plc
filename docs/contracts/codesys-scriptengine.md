@@ -247,9 +247,11 @@ through to the run job. A change to copied code beyond plan §9.0 (phase 4b repo
   script with that `run_seconds`. When `run_seconds` is at most `DEFAULT_RUN_SECONDS`, it calls
   `_run_script` exactly as before (the arguments listed above, no others). When it is longer, it
   adds the keyword `timeout_seconds = SCRIPT_TIMEOUT_SECONDS + (run_seconds -
-  DEFAULT_RUN_SECONDS)` (the adapter's attribute at call time, so a test that sets
-  `SCRIPT_TIMEOUT_SECONDS` sees it): a longer run gets that much more time before the job is
-  killed. A `run_seconds` that S-4b1 refuses is that `ValueError`, raised before `_run_script`
+  DEFAULT_RUN_SECONDS)`: a longer run gets that much more time before the job is killed.
+  `SCRIPT_TIMEOUT_SECONDS` is looked up on the adapter instance when `run_campaign_in_project` is
+  called (`self.SCRIPT_TIMEOUT_SECONDS`): an attribute set on the instance wins; without one, the
+  class attribute as it is at that moment counts (so setting it on the class, e.g. with
+  `monkeypatch.setattr`, is seen too). The same lookup gives S-4b4's `None` limit. A `run_seconds` that S-4b1 refuses is that `ValueError`, raised before `_run_script`
   is called (an old report at `result_path` is already deleted then, as before).
 - **S-4b4 (`_run_script`'s limit).** `_run_script` takes a keyword `timeout_seconds` (default
   `None`). `None` means `SCRIPT_TIMEOUT_SECONDS`, as before; a number replaces it for this call:
@@ -258,7 +260,8 @@ through to the run job. A change to copied code beyond plan §9.0 (phase 4b repo
   given, e.g. `930` or `2.5`).
 
 Context for the tester (new code, tested by the builder): the runner gives the backend the run
-time (60 for a check's baseline, `ceil(--timeout)` for a run, 60 without `--timeout`); the backend
-passes it to `run_campaign_in_project(run_seconds=...)`.
+time (`ceil(--timeout)` of `check` for its baseline and of `run` for a run, 60 without
+`--timeout`; `check --timeout` is phase 4b round 2); the backend passes it to
+`run_campaign_in_project(run_seconds=...)`.
 
 Fixtures: none new; the recorded run job outputs above are unchanged (they ran with 60 s).

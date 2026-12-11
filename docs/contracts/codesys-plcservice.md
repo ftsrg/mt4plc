@@ -61,6 +61,9 @@ steps 1 and 4 above that they contradict, including the quirk "a stop that never
   `restart_codesys_control_service` raises `mt4plc.errors.ToolFailure` (exit code 4) right after
   the stop phase: no start command runs and nothing is returned. This also holds when the status
   query fails (`UNKNOWN` every time) and when the service stays `START_PENDING` or `RUNNING`.
+  Only the polls count: when no poll saw `STOPPED` but the one extra status query after the
+  polling (the "Status after stop attempt" value) returns `STOPPED`, the call still raises, and
+  the message then reads `(status STOPPED)`.
   The "Status after stop attempt" progress line is still logged before the raise. When the status
   at the start is already `STOPPED`, there is no stop phase and nothing changes (steps 2-4 as
   above, `True`/`False` from the final status).
@@ -72,8 +75,10 @@ steps 1 and 4 above that they contradict, including the quirk "a stop that never
   file does not exist), the text continues with
   `; sc.exe could not stop it, and a user without administrator rights needs MT4PLC_PLC_SYSTRAY
   (the path of CODESYSControlSysTray.exe) to restart it` (one line, one space where this
-  description breaks it). In every other case (sc succeeded but the service did not stop in
-  time, or the systray was usable and was run) there is no such suffix.
+  description breaks it). In every other case there is no such suffix: sc succeeded but the
+  service did not stop in time, or the systray binary was usable. "Usable" is only "set and the
+  file exists" (P-4b3): when the binary exists but running it fails (`OSError`, logged as the
+  warning `could not run <path>: <error>`), it still counts as usable and there is no suffix.
 - **P-4b3 (unchanged parts, stated for the mutation tests).** The systray binary counts as
   usable exactly when it is set and `exists()`; the same test decides the stop fallback, the
   start fallback and P-4b2. The result of a restart that passed the stop phase is still decided
@@ -83,8 +88,9 @@ steps 1 and 4 above that they contradict, including the quirk "a stop that never
 Mutation scope (phase 4b): `plcservice.py` is no longer in `[tool.mutmut] do_not_mutate`. The
 tests fake `subprocess.run` and `time` (as above), so they run in WSL; no real `sc.exe` is needed.
 
-Clean-room cases superseded by P-4b1 (marked strict `xfail` in
-`tests/unit/platforms/codesys/conftest.py` until the tester realigns them):
+Clean-room cases superseded by P-4b1 (realigned by the clean-room tester in phase 4b, commit
+75894a2; the strict `xfail` list in `tests/unit/platforms/codesys/conftest.py` is gone with that
+file):
 `TestRestart::test_a_service_in_another_state_gets_a_stop_first[START_PENDING]`,
 `TestFailedRestart::test_a_stop_that_never_completes_gives_false_after_the_timeouts`,
 `TestFailedRestart::test_the_final_status_alone_decides_even_if_the_stop_was_denied`,
