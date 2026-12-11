@@ -61,7 +61,8 @@ table.matrix th.mid { writing-mode: vertical-rl; transform: rotate(180deg); font
 
 
 def _e(text: object) -> str:
-    return escape(str(text), quote=True)
+    """``text`` escaped for HTML, quotes too (``html.escape`` escapes them by default)."""
+    return escape(str(text))
 
 
 def score_class(score: Score) -> str:
@@ -226,7 +227,7 @@ def _sources(report: Report) -> list[str]:
         lines = {
             line.line: line
             for line in report.lines
-            if line.file == source.file and (line.pou, line.child) == (source.pou, source.child)
+            if (line.file, line.pou, line.child) == (source.file, source.pou, source.child)
         }
         out.extend(_source(report, source, lines, operators, by_id))
     out.append("</section>")
@@ -336,4 +337,4 @@ def report_to_html(report: Report) -> str:
             "</html>",
         ]
     )
-    return page.encode("ascii", "xmlcharrefreplace").decode("ascii")
+    return page.encode("ascii", "xmlcharrefreplace").decode()  # ASCII bytes: UTF-8 decodes them

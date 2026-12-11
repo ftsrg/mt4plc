@@ -183,10 +183,10 @@ def format_age(seconds: float | None) -> str:
     if seconds < MINUTE:
         return "<1 min"
     if seconds < HOUR:
-        return f"{int(seconds // MINUTE)} min"
+        return f"{int(seconds) // MINUTE} min"
     if seconds < DAY:
-        return f"{int(seconds // HOUR)} h"
-    return f"{int(seconds // DAY)} d"
+        return f"{int(seconds) // HOUR} h"
+    return f"{int(seconds) // DAY} d"
 
 
 def short_plan(plan_id: str) -> str:
