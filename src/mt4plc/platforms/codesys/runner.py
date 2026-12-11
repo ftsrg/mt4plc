@@ -18,7 +18,9 @@ tested with a fake one; :class:`ToolBackend` is the real one (c4-cli, CODESYS 3.
    unmutated tests run once (*baseline*, for ``timeout_s`` rounded up to whole seconds;
    :data:`DEFAULT_RUN_S` without one: ``check --timeout``). This also shows, before any
    run, that the harness works for every target (phase 4b: one harness for all targets).
-   A runtime fault of the PLC here is a failed baseline (``baseline_ok=False``), not a tool error.
+   A runtime fault of the PLC here (the exception state) is a failed baseline
+   (``baseline_ok=False``), not a tool error; a PLC that did not answer in time is a
+   :class:`ToolFailure` (no baseline result).
 
 ``check`` and ``prepare`` refuse a project with a GVL or a non-alias DUT
 (:func:`refuse_unbuilt`, exit 5): the CODESYS 3.5 build does not carry them yet.
@@ -32,8 +34,9 @@ whole seconds; :data:`DEFAULT_RUN_S` without one), read the xUnit report. A run 
 or a baseline suite has no complete result in the report fails as a whole (:class:`ToolFailure`,
 plan: a run that cannot complete fails); the message names ``run --timeout``, as a check's
 baseline without a result names ``check --timeout`` (phase 4b code review). A runtime fault of
-the PLC is a :class:`ToolFailure` that names the state the PLC went into and says how to exclude
-the faulting mutant (release 1: no bisection).
+the PLC (the exception state) is a :class:`ToolFailure` that names the state and says how to
+exclude the faulting mutant (release 1: no bisection); a PLC that did not answer in time is a
+:class:`ToolFailure` that blames no mutant.
 
 Every CODESYS step holds the machine-wide CODESYS lock (:mod:`.lock`); while another process
 holds it, one "waiting for the CODESYS lock" line goes to stderr. Work folders are short
@@ -357,7 +360,7 @@ class CodesysRunner:
             backend.restart_plc()
         with self._timed(timings, "baseline"):
             backend.execute(folder / PROJECT35, folder / RESULT, folder / MESSAGES, run_s)
-        fault = _runtime_fault(folder / MESSAGES)
+        fault = _runtime_fault(folder / MESSAGES, folder / MESSAGES)
         if fault is not None:
             message = f"{fault}; see {folder / MESSAGES}"
             return dataclasses.replace(record, baseline_ok=False, messages=(message,))
@@ -466,7 +469,7 @@ class CodesysRunner:
                         state.folder / MESSAGES,
                         run_seconds(run.timeout_s),
                     )
-            fault = _runtime_fault(state.folder / MESSAGES)
+            fault = _runtime_fault(state.folder / MESSAGES, run.workdir / MESSAGES)
             if fault is not None:  # the run job then reports no tests
                 raise ToolFailure(_fault_advice(fault, prepared))
             evaluation = evaluate(state.folder / RESULT, state.targets)
@@ -521,12 +524,16 @@ def _operating_state(lines: Sequence[str]) -> int | None:
     return None
 
 
-def _runtime_fault(messages: Path) -> str | None:
-    """What the run job recorded about a runtime fault of the PLC, or ``None`` if there was none.
+def _runtime_fault(messages: Path, shown: Path) -> str | None:
+    """The runtime fault the run job recorded in ``messages``, or ``None`` if there was none.
 
-    The run job writes a ``RUNTIME ERROR`` line (and reports no tests) when the application stopped
-    on a runtime exception. The state is named "the exception state" when bit 32 of the recorded
-    ``OperatingState`` is set (author decision 2026-12-10).
+    The run job writes a ``RUNTIME ERROR`` line (and reports no tests) when the application went
+    into the exception state, and also when an online call timed out while the PLC was in any
+    other nonzero state. Only the first is a runtime fault, caused by the tests or a mutant: bit
+    32 of the recorded ``OperatingState`` is set (author decision 2026-12-10; phase 4b code
+    review). Otherwise the PLC did not answer in time, which blames neither: a
+    :class:`ToolFailure` that records nothing. Without a readable state mt4plc cannot tell the
+    two apart and fails the same way (provisional). ``shown`` is the log the messages name.
     """
     if not messages.is_file():
         return None
@@ -537,12 +544,17 @@ def _runtime_fault(messages: Path) -> str | None:
     detail = details[0].removeprefix(RUNTIME_FAULT).lstrip(":").strip()
     state = _operating_state(lines)
     if state is None:
-        where = "the PLC stopped on a runtime fault"
-    elif state & EXCEPTION_STATE:
-        where = f"the PLC application went into the exception state (OperatingState {state})"
-    else:
-        where = f"the PLC stopped on a runtime fault (OperatingState {state})"
-    return f"{where}: {detail}"
+        raise ToolFailure(
+            f"the PLC run job reported an error and recorded no readable operating state "
+            f"({detail}); mt4plc cannot tell a runtime fault of the tests or a mutant from a PLC "
+            f"that did not answer in time; run again; see {shown}"
+        )
+    if not state & EXCEPTION_STATE:
+        raise ToolFailure(
+            f"the PLC did not answer in time (OperatingState {state}): {detail}; this is not "
+            f"caused by the tests or a mutant; run again; see {shown}"
+        )
+    return f"the PLC application went into the exception state (OperatingState {state}): {detail}"
 
 
 def _fault_advice(fault: str, prepared: PreparedRun) -> str:

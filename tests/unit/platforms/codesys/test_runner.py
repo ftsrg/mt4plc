@@ -451,7 +451,7 @@ def test_execute_keeps_the_logs_when_the_plc_faults(
     runner = _runner(backend, tmp_path)
     run = _plan(r6, project, tmp_path, runner)
     prepared = runner.prepare(run)
-    with pytest.raises(ToolFailure, match="runtime fault"):
+    with pytest.raises(ToolFailure, match="no readable operating state"):
         runner.execute(prepared)
     assert (run.workdir / MESSAGES).is_file()
 
@@ -1094,7 +1094,9 @@ def test_a_runtime_fault_message_is_read_as_utf8_with_replacement(
 
     backend.execute = execute  # type: ignore[method-assign]
     with pytest.raises(
-        ToolFailure, match=r"^the PLC stopped on a runtime fault: Xml \u00e9 \ufffd; "
+        ToolFailure,
+        match=r"^the PLC run job reported an error and recorded no readable operating state "
+        r"\(Xml \u00e9 \ufffd\); ",
     ):
         runner.execute(prepared)
 
@@ -1280,15 +1282,8 @@ def _single(
          "the PLC application went into the exception state (OperatingState 32): boom"),
         ("OperatingState: 33\nRUNTIME ERROR: boom\n",
          "the PLC application went into the exception state (OperatingState 33): boom"),
-        ("RUNTIME ERROR: boom\nOperatingState: 1\n",
-         "the PLC stopped on a runtime fault (OperatingState 1): boom"),
-        ("RUNTIME ERROR: boom\nOperatingState:  64 \n",
-         "the PLC stopped on a runtime fault (OperatingState 64): boom"),
-        ("RUNTIME ERROR: boom\nOperatingState: unknown\n",
-         "the PLC stopped on a runtime fault: boom"),
-        ("RUNTIME ERROR: boom\nOperatingState: -32\n",
-         "the PLC stopped on a runtime fault: boom"),
-        ("RUNTIME ERROR: boom\n", "the PLC stopped on a runtime fault: boom"),
+        ("RUNTIME ERROR: boom\nOperatingState:  4129 \n",
+         "the PLC application went into the exception state (OperatingState 4129): boom"),
         ("RUNTIME ERROR: first\nRUNTIME ERROR: second\nOperatingState: 32\nOperatingState: 1\n",
          "the PLC application went into the exception state (OperatingState 32): first"),
     ],
@@ -1330,7 +1325,7 @@ def test_a_runtime_fault_counts_only_the_mutants_that_ran(
     r6: Config, project: CodesysProject, tmp_path: Path
 ) -> None:
     backend = FakeBackend('<testsuites tests="0" errors="0" />')
-    backend.messages = "RUNTIME ERROR: boom\n"
+    backend.messages = "RUNTIME ERROR: boom\nOperatingState: 4129\n"
     runner = _runner(backend, tmp_path)
     prepared = runner.prepare(_plan(r6, project, tmp_path, runner))
     prepared = dataclasses.replace(prepared, compile_errors={M_VALVE.id: "Type mismatch"})
@@ -1583,3 +1578,84 @@ def test_a_run_missing_both_mutant_and_baseline_suites_names_both(
         f"need longer, raise it with `mt4plc run --timeout SECONDS`; see "
         f"{prepared.run.workdir / RESULT}"
     )
+
+
+# ---------------------------------------------------------------------- phase 4b code review
+# Finding 5: the run job also writes RUNTIME ERROR when an online call timed out while the PLC
+# was in a normal (nonzero) state. Only bit 32 (0x20) of the recorded state is a runtime fault.
+NOT_ANSWERED = (
+    "the PLC did not answer in time (OperatingState {state}): Operation has timed out; this is "
+    "not caused by the tests or a mutant; run again; see {log}"
+)
+NO_STATE = (
+    "the PLC run job reported an error and recorded no readable operating state ({detail}); "
+    "mt4plc cannot tell a runtime fault of the tests or a mutant from a PLC that did not answer "
+    "in time; run again; see {log}"
+)
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        "4097",  # a normal run's state (bit 12 and bit 0; 0x1001): no bit 32
+        "1",
+        "64",  # bit 64 is not bit 32
+        "4063",  # 0xFDF: every bit up to 2048 except 32
+        "0",
+    ],
+)
+def test_a_timeout_in_a_normal_state_is_a_tool_failure_that_blames_no_mutant(
+    r6: Config, project: CodesysProject, tmp_path: Path, state: str
+) -> None:
+    backend = FakeBackend('<testsuites tests="0" errors="0" />')
+    backend.messages = f"RUNTIME ERROR: Operation has timed out\nOperatingState: {state}\n"
+    runner = _runner(backend, tmp_path)
+    prepared = runner.prepare(_single(r6, project, tmp_path, runner))
+    with pytest.raises(ToolFailure) as failure:
+        runner.execute(prepared)
+    log = prepared.run.workdir / MESSAGES
+    assert str(failure.value) == NOT_ANSWERED.format(state=state, log=log)
+    assert log.is_file()  # the logs are kept
+
+
+@pytest.mark.parametrize(
+    ("messages", "detail"),
+    [
+        ("RUNTIME ERROR: boom\n", "boom"),
+        ("RUNTIME ERROR: boom\nOperatingState: unknown\n", "boom"),
+        ("RUNTIME ERROR: boom\nOperatingState: -32\n", "boom"),
+    ],
+)
+def test_a_runtime_error_without_a_readable_state_blames_no_mutant_either(
+    r6: Config, project: CodesysProject, tmp_path: Path, messages: str, detail: str
+) -> None:
+    backend = FakeBackend('<testsuites tests="0" errors="0" />')
+    backend.messages = messages
+    runner = _runner(backend, tmp_path)
+    prepared = runner.prepare(_single(r6, project, tmp_path, runner))
+    with pytest.raises(ToolFailure) as failure:
+        runner.execute(prepared)
+    log = prepared.run.workdir / MESSAGES
+    assert str(failure.value) == NO_STATE.format(detail=detail, log=log)
+
+
+def test_a_timeout_in_a_normal_state_during_check_is_a_tool_failure_not_a_failed_baseline(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = RecordingBackend('<testsuites tests="0" errors="0" />')
+    backend.messages = "RUNTIME ERROR: Operation has timed out\nOperatingState: 4097\n"
+    with pytest.raises(ToolFailure) as failure:
+        _runner(backend, tmp_path).check(_both(r6), project)
+    log = backend.args[-1][1][2]  # the messages log the baseline run wrote
+    assert str(failure.value) == NOT_ANSWERED.format(state="4097", log=log)
+
+
+def test_check_without_a_readable_state_is_a_tool_failure_too(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = RecordingBackend('<testsuites tests="0" errors="0" />')
+    backend.messages = "RUNTIME ERROR: boom\n"
+    with pytest.raises(ToolFailure) as failure:
+        _runner(backend, tmp_path).check(_both(r6), project)
+    log = backend.args[-1][1][2]
+    assert str(failure.value) == NO_STATE.format(detail="boom", log=log)

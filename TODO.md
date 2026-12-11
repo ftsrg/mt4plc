@@ -456,6 +456,17 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       the GVL text: options (a) PLCverif rewrites GVLs (plain `VAR_GLOBAL`, unqualified names)
       and strips CODESYS 4 attributes; (b) PLCverif gets only the declarations the analysed POUs
       use. Recommendation: (a), with (b) if jobs get slow.
+- [ ] **A `RUNTIME ERROR` without a readable `OperatingState`** (provisional, phase 4b code review).
+      The run job writes `RUNTIME ERROR` for the exception state (bit 32) and also for an online
+      call that timed out in any other nonzero state; the runner now counts only bit 32 as a
+      runtime fault (failed baseline in `check`, exclude advice in `run`) and fails any other
+      state with a `ToolFailure` that blames neither the tests nor a mutant ("the PLC did not
+      answer in time (OperatingState <n>) ...; run again"). The state comes from the job's
+      separate `OperatingState: <n>` line (recorded as a number, e.g. 4129); the run template is
+      unchanged. When that line is missing or not a number, mt4plc cannot tell the two cases
+      apart and also fails with a `ToolFailure` that blames no one. Options: keep that; or treat
+      it as a runtime fault, as before. Recommendation: keep it (a rerun is cheap; a wrong
+      "exclude this mutant" is not), and revisit if a recorded log ever shows such a line.
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE
