@@ -61,9 +61,8 @@ steps 1 and 4 above that they contradict, including the quirk "a stop that never
   `restart_codesys_control_service` raises `mt4plc.errors.ToolFailure` (exit code 4) right after
   the stop phase: no start command runs and nothing is returned. This also holds when the status
   query fails (`UNKNOWN` every time) and when the service stays `START_PENDING` or `RUNNING`.
-  Only the polls count: when no poll saw `STOPPED` but the one extra status query after the
-  polling (the "Status after stop attempt" value) returns `STOPPED`, the call still raises, and
-  the message then reads `(status STOPPED)`.
+  (Superseded by P-4b4: a `STOPPED` from the one extra status query after the polling counts
+  too.)
   The "Status after stop attempt" progress line is still logged before the raise. When the status
   at the start is already `STOPPED`, there is no stop phase and nothing changes (steps 2-4 as
   above, `True`/`False` from the final status).
@@ -98,6 +97,20 @@ file):
 `TestFinalStatus::test_a_failing_status_query_gives_false_without_raising`,
 `TestFinalStatus::test_the_commands_still_run_when_the_status_is_unknown`,
 `TestFinalStatus::test_each_polling_phase_has_its_own_timeout`.
+
+## Code review fix (phase 4b, round 3)
+
+A bug fix beyond plan §9.0 (phase 4b report, change 22).
+
+- **P-4b4 (the status after the polling counts too).** The stop phase passes when one of its
+  polls saw `STOPPED` **or** the one extra status query after the polling (the value logged as
+  `Status after stop attempt: <S>`) returns `STOPPED`. In the second case no `ToolFailure` is
+  raised: the call goes on to the start, exactly as after a poll that saw `STOPPED` (steps 2-4,
+  `True`/`False` from the final status). This replaces the earlier wording of P-4b1, under which
+  that case raised with `(status STOPPED)`. The `ToolFailure` of P-4b1 and P-4b2 is raised only
+  when neither the polls nor that query saw `STOPPED`, so its `<S>` is never `STOPPED`. Example:
+  the service is `STOP_PENDING` at every poll within `timeout` and `STOPPED` at the next query:
+  the start command runs.
 
 ## Mutation triage clauses (phase 4b)
 

@@ -27,6 +27,10 @@ Change (phase 4b, author decision 2026-12-10 on review L3): the service must go 
 was never stopped). When ``sc.exe stop`` failed and no systray binary is usable, the message says
 that a user without administrator rights needs ``MT4PLC_PLC_SYSTRAY``. The two systray checks use
 one helper (``_systray_usable``).
+
+Fix (phase 4b code review): the status read once more after the polling ("Status after stop
+attempt") counts too. A service that reached ``STOPPED`` just after the last poll was refused with
+"did not stop (status STOPPED)".
 """
 
 from __future__ import annotations
@@ -127,6 +131,8 @@ class PlcService:
 
             st = self.get_codesys_service_status()
             self.on_log(f"   [Virtual PLC] Status after stop attempt: {st}")
+            # mt4plc (phase 4b code review): STOPPED in this last query counts as a stop too.
+            stopped = stopped or st == "STOPPED"
             # mt4plc (phase 4b, review L3): a service that never went through STOPPED was not
             # restarted; going on would run against the old runtime as if it had been.
             if not stopped:
