@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import pytest
 
+from mt4plc.plcverif import step7
 from mt4plc.plcverif.step7 import (
     RESERVED_WORDS,
     Adapted,
@@ -126,6 +127,16 @@ def test_mask_blanks_comments_pragmas_and_strings_keeping_positions() -> None:
         + " " * 15
         + " g"
     )
+
+
+def test_replace_names_within_spans_counts_the_start_and_not_the_end() -> None:
+    # _replace_names' "within" spans are half-open: a name that starts at a span's begin is in it,
+    # one that starts at its end is not. The two "A"s start at 4 and 11.
+    text = "a : A; b : A;"
+    aliases = {"A": "INT"}
+    replaced = step7._replace_names(text, step7._TYPE_USE, aliases, [(4, 5)])
+    assert replaced == "a : INT; b : A;"
+    assert step7._replace_names(text, step7._TYPE_USE, aliases, [(0, 4), (5, 11)]) == text
 
 
 # ====================================================================== function inputs
