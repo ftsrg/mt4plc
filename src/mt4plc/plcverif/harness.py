@@ -3,7 +3,15 @@
 Copied (plan §9.0) from the old tool, ``src/plcmutation/adapters/verif_exporter.py`` at the pin in
 ``docs/reference-pins.md``. Changes: ``export_scl_batch`` and ``export_comparison`` are gone (they
 worked on the old XML ``FunctionBlock`` model, a dead branch per §9.0); files are written as UTF-8
-with LF line endings (mt4plc writes no CR). The contract is ``docs/contracts/plcverif.harness.md``.
+with LF line endings (mt4plc writes no CR). Phase 5b (author, 2026-12-10; changes beyond §9.0):
+rule 3 of the normalization refuses a whitespace-only type or value, and no longer cuts a value at
+a ``;`` inside a string literal (HAR-B1, HAR-B2) or a comment (HAR-B3, code review). Phase 5b
+simplifications (no behaviour change; equivalent mutants P12 to P14 of the phase 5 triage):
+rules 1 and 2 and the interface pattern are written in lower case with an inline ``(?i)``, and the
+type is cut with ``partition(":=")``. P12's lower-case
+``"input"`` / ``"output"`` mutants are left as survivors (author, 2026-12-10: no pragma may hide a
+killable mutant, and the ``XX`` mutants on the same literals are killable). The contract is
+``docs/contracts/plcverif.harness.md``.
 """
 
 from __future__ import annotations
@@ -84,20 +92,23 @@ class VerifExporter:
     @staticmethod
     def normalize_plcverif_source(source: str) -> str:
         """Rewrite CODESYS calls unsupported by PLCverif's ST parser."""
+        # Rules 1 and 2 (phase 5b): lower case with an inline (?i), as re.IGNORECASE before
         source = re.sub(
-            r"\bBIT_OF_DWORD\(\s*([A-Za-z_]\w*)\s*,\s*0\s*\)",
+            r"(?i)\bbit_of_dword\(\s*([a-z_]\w*)\s*,\s*0\s*\)",
             r"((\1 AND DWORD#1) <> DWORD#0)",
             source,
-            flags=re.IGNORECASE,
         )
-        source = re.sub(
-            r"\bSHR\(\s*([A-Za-z_]\w*)\s*,\s*1\s*\)",
-            r"(\1 / DWORD#2)",
-            source,
-            flags=re.IGNORECASE,
-        )
+        source = re.sub(r"(?i)\bshr\(\s*([a-z_]\w*)\s*,\s*1\s*\)", r"(\1 / DWORD#2)", source)
+        # Rule 3 (phase 5b, a change beyond §9.0; contract HAR-B1, HAR-B2, HAR-B3): the type and
+        # the value each start with a character that is not whitespace; the type holds no quote;
+        # the value ends at the first ";" outside a string literal ('...' or "...", $ escapes, one
+        # line) and outside a comment ((* ... *) on one line, or // to the end of the line).
+        string = r"'(?:\$[^\r\n]|[^'$\r\n])*'|\"(?:\$[^\r\n]|[^\"$\r\n])*\""
+        comment = r"\(\*(?:[^*\r\n]|\*(?!\)))*\*\)|//[^\r\n]*+"  # "//": to the line end
+        skipped = rf"{string}|{comment}|\((?!\*)|/(?!/)"  # a "(" or "/" that opens no comment
         return re.sub(
-            r"(?m)^(\s*[A-Za-z_]\w*\s*:\s*[^;\r\n]+?)\s*:=\s*[^;\r\n]+(;.*)$",
+            r"(?m)^(\s*[A-Za-z_]\w*\s*:\s*[^\s;'\"][^;'\"\r\n]*?)\s*:=\s*"
+            rf"(?:[^\s;'\"(/]|{skipped})(?:[^;'\"(/\r\n]|{skipped})*(;.*)$",
             r"\1\2",
             source,
         )
@@ -111,9 +122,9 @@ class VerifExporter:
         if match is None:
             return []
         return [
-            (name, data_type.split(":=", 1)[0].strip())
+            (name, data_type.partition(":=")[0].strip())
             for name, data_type in re.findall(
-                r"(?im)^\s*([A-Za-z_]\w*)\s*:\s*([^;]+);",
+                r"(?im)^\s*([a-z_]\w*)\s*:\s*([^;]+);",
                 match.group(1),
             )
         ]

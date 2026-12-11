@@ -12,6 +12,9 @@ The verdict is read from PLCverif's HTML report and classified by the copied cam
   ``nusmv_timeout``, ``empty_nusmv_output``, ``number_format``, ``source_generation_error`` or
   ``other_error``.
 
+Names that :mod:`mt4plc.plcverif.step7` renamed for PLCverif are mapped back to the project's
+spelling: the analysis' target and the counterexample variables (phase 5b).
+
 Counterexample rows use ``<target fb>.<variable>`` names, so that the rows of one target form a
 :class:`mt4plc.plans.TestPlan` for that FB (:func:`counterexample_plan`). Each mutant's trace is one
 plan case named after the mutant id; identical traces are merged into one case by the copied
@@ -20,6 +23,7 @@ plan case named after the mutant id; identical traces are merged into one case b
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -144,7 +148,7 @@ def analyse(
     a result (``nusmv_timeout``); any other :class:`PlcverifCliError` (PLCverif missing or not
     starting) is raised, since no mutant can be analysed then.
     """
-    target = source_set.target
+    target = source_set.project_name(source_set.target)
     try:
         files = write_source_set(source_set, job_dir)
     except ValueError as error:  # the target FB has no inputs and no outputs
@@ -171,7 +175,11 @@ def analyse(
             if verdict == "satisfied":
                 item["status"] = "equivalent"
             elif verdict == "violated":
-                rows_found = parse_counterexample_file(report, test_name=mutant_id, sut_name=target)
+                rows_found = _project_rows(
+                    parse_counterexample_file(report, test_name=mutant_id, sut_name=target),
+                    source_set,
+                    target,
+                )
     except PlcverifCliError as error:
         if TIMED_OUT not in str(error):
             raise  # PLCverif is missing or cannot start: no mutant can be analysed
@@ -183,6 +191,20 @@ def analyse(
     item["rows"] = len(rows_found)
     outcome, detail, construct = classify(item, log_text, scl)
     return MutantAnalysis(mutant_id, target, outcome, runtime_s, detail, construct, rows_found)
+
+
+def _project_rows(
+    rows: Sequence[CounterexampleRow], source_set: SourceSet, target: str
+) -> tuple[CounterexampleRow, ...]:
+    """``rows`` (variables ``<target>.<PLCverif name>``) with the project's variable names."""
+    prefix = f"{target}."
+    return tuple(
+        dataclasses.replace(
+            row,
+            variable=prefix + source_set.project_name(row.variable.removeprefix(prefix)),
+        )
+        for row in rows
+    )
 
 
 def counterexample_plan(

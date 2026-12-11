@@ -3,6 +3,8 @@
 Copied (plan §9.0) from the old tool, ``src/plcmutation/adapters/plcverif_cli.py`` at the pin in
 ``docs/reference-pins.md``. Changes: the log file is written as UTF-8 with LF line endings
 (mt4plc writes no CR, phase 1 follow-up). The contract is ``docs/contracts/plcverif.cli.md``.
+Phase 5b: ``_text`` decodes with ``bytes.decode``'s default codec (UTF-8) instead of naming it
+(no behaviour change; removes the equivalent mutants P5 of the phase 5 triage).
 """
 
 from __future__ import annotations
@@ -200,5 +202,5 @@ def _text(value: str | bytes | None) -> str:
     if value is None:
         return ""
     if isinstance(value, bytes):
-        return value.decode("utf-8", errors="replace")
+        return value.decode(errors="replace")  # UTF-8, the default codec
     return value
