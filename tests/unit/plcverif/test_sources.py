@@ -160,6 +160,29 @@ def test_a_mutant_in_the_target() -> None:
     )
 
 
+def test_declarations_after_an_alias_only_one_are_still_written() -> None:
+    # SPEED is an alias: inlined, and its declaration left out; the ones after it still count,
+    # and the numbering of unnamed declarations still counts it (GLOBALS is the fourth included)
+    speed = "TYPE SPEED : INT; END_TYPE"
+    t = T.replace("  i : INT;", "  i : SPEED;")
+    result = comparison_set(
+        target="T",
+        mutated_pou="T",
+        mutated_text=t.replace("h.y + 1", "h.y - 1"),
+        mutant_id="m_1",
+        resolve=lambda name: ("T", t) if name.upper() == "T" else resolve(name),
+        declarations=(speed, *DECLARATIONS),
+    )
+    assert result.original_text == T
+    assert result.dependencies == (
+        ("dependencies/H1.scl", H1),
+        ("dependencies/F2.scl", F2),
+        ("dependencies/TYPE_A.scl", TYPE_A),
+        ("dependencies/TYPE_B.scl", TYPE_B),
+        ("dependencies/declaration_4.scl", GLOBALS),
+    )
+
+
 def test_a_mutant_in_a_helper_renames_the_call_path() -> None:
     mutated = F2.replace("v - 1", "v + 1")
     result = comparison_set(

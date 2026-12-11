@@ -145,6 +145,10 @@ def test_function_inputs_of_r3_inc1() -> None:
             ("F", ("a", "b")),
         ),
         ("FUNCTION F : INT\nVAR\n t : INT;\nEND_VAR\nF := 1;\n", ("F", ())),
+        (  # an empty declaration is skipped, the ones after it are still read
+            "FUNCTION F : INT\nVAR_INPUT\n a : INT;;\n b : INT;\nEND_VAR\n",
+            ("F", ("a", "b")),
+        ),
     ],
 )
 def test_function_inputs(text: str, expected: tuple[str, tuple[str, ...]]) -> None:
@@ -182,6 +186,12 @@ FUNCTIONS = {"INC1": ("X", "N"), "F": ("P", "Q")}
         ("y := F('a,b', c);", "y := F(P := 'a,b', Q := c);"),
         ("y := INC1(i (* a, b *), N);", "y := INC1(X := i (* a, b *), N := N);"),
         ("y := INC1(i,\n\tN);", "y := INC1(X := i,\n\tN := N);"),
+        # a "," two brackets deep does not split the arguments
+        ("y := INC1(g(h(a, b)), N);", "y := INC1(X := g(h(a, b)), N := N);"),
+        # a ":=" inside brackets (a nested call's named parameter) does not name the argument
+        ("y := INC1(g(h(x), p := 1), N);", "y := INC1(X := g(h(x), p := 1), N := N);"),
+        # a call of a function that is not the job's, before it, is passed over
+        ("y := LIMIT(0, 1, 2) + INC1(i, N);", "y := LIMIT(0, 1, 2) + INC1(X := i, N := N);"),
     ],
 )
 def test_positional_calls_get_parameter_names(text: str, expected: str) -> None:
@@ -196,6 +206,7 @@ def test_positional_calls_get_parameter_names(text: str, expected: str) -> None:
         "y := INC1(X := i, N := N);",  # already named
         "y := INC1(i, N := N);",  # mixed
         "y := INC1(i, Q => N);",
+        "y := INC1((i) := 1, N);",  # a ":=" after a bracketed part is still outside brackets
         "y := INC1(a, b, c);",  # not as many arguments as inputs
         "y := LIMIT(0, N, 32);",  # not a function of the job
         "y := inst.INC1(i, N);",  # a method
@@ -234,6 +245,17 @@ def test_adapt_keeps_structs_enums_and_other_text_of_a_declaration() -> None:
     assert adapted.pous == ("FUNCTION_BLOCK F\nVAR\n s : S; e : E; a : INT;\nEND_VAR\n",)
 
 
+def test_adapt_inlines_an_alias_after_a_struct_of_the_same_text() -> None:
+    # only the ";" is cut from an alias' type: "BOX" keeps its X
+    struct = "TYPE S : STRUCT a : INT; END_STRUCT END_TYPE\n"
+    adapted = adapt(
+        ["FUNCTION_BLOCK F\nVAR\n b : B; s : S;\nEND_VAR\n"],
+        [struct + "TYPE B : BOX; END_TYPE\n"],
+    )
+    assert adapted.pous == ("FUNCTION_BLOCK F\nVAR\n b : BOX; s : S;\nEND_VAR\n",)
+    assert adapted.declarations == (struct + "\n",)
+
+
 def test_adapt_resolves_aliases_of_aliases_and_skips_members_and_comments() -> None:
     declarations = ["TYPE B : ARRAY [1..2] OF A; END_TYPE\n", "TYPE A : INT; END_TYPE\n"]
     pou = "FUNCTION_BLOCK F\nVAR\n x : B; (* B *)\nEND_VAR\nx[1] := s.B + A#1;\n"
@@ -269,6 +291,12 @@ def test_adapt_avoids_names_that_are_taken() -> None:
     adapted = adapt(["FUNCTION_BLOCK F\nVAR\n OK, s7_ok, S72_OK : BOOL;\nEND_VAR\n"])
     assert adapted.pous == ("FUNCTION_BLOCK F\nVAR\n S73_OK, s7_ok, S72_OK : BOOL;\nEND_VAR\n",)
     assert dict(adapted.original) == {"S73_OK": "OK"}
+
+
+def test_adapt_numbers_a_taken_name_from_2() -> None:
+    adapted = adapt(["FUNCTION_BLOCK F\nVAR\n OK, s7_ok : BOOL;\nEND_VAR\n"])
+    assert adapted.pous == ("FUNCTION_BLOCK F\nVAR\n S72_OK, s7_ok : BOOL;\nEND_VAR\n",)
+    assert dict(adapted.original) == {"S72_OK": "OK"}
 
 
 def test_adapt_names_calls_of_renamed_and_mutant_functions() -> None:
