@@ -276,3 +276,149 @@ ok    core       100.00 %
 gate passed
 nox > Session tests was successful in 5 minutes.
 ```
+
+## Mutation gate (triager)
+
+`nox -s mutate -- model app report plcverif` in WSL, one job (`MT4PLC_MUTATE_JOBS=1`), after the
+phase 4b triager's run had ended (no mutmut or pytest process was alive in WSL when each run
+started). The phase 6 diff touches `model`, `app`, `report` and `plcverif` (`sources.py`); `cli`
+is not mutated (plan §6.3). Fresh clone `~/mt4plc-mutate/phase-6-reports` (no stale
+`mutmut-stats.json`; run 3 reused run 2's cache, which mutmut 3.10 resets for the edited
+functions and for the functions the changed test files cover). Logs: `build/mutate-phase6-run<n>.log`;
+survivors and their diffs: `build/survivors-run<n>.txt`, `build/survivors-run<n>-diffs.txt`
+(git-ignored). No CODESYS run.
+
+### Runs
+
+1. **a5ac8e6**: mutmut's stats run failed: `tests/unit/report/test_report_schema.py` reads
+   `docs/schemas/report-1.schema.json`, which mutmut did not copy into `mutants/`. Fix
+   **259d87f**: `also_copy = ["docs/schemas"]` in `[tool.mutmut]` (no test, threshold or
+   selection changed).
+2. **259d87f**: passed, 2 hours; 84 survivors.
+
+   ```text
+   ok    model       99.28 % (killed 1643, survived 12, timeout 1)
+   ok    app         98.75 % (killed 2452, survived 31)
+   ok    report      96.49 % (killed 1044, survived 38)
+   ok    plcverif    99.83 % (killed 1695, survived 3, timeout 18)
+   gate passed
+   ```
+
+3. **7fd435c**: passed, 1 hour.
+
+   ```text
+   mutation score per package (gate 85 %)
+   ok    model       99.88 % (killed 1654, survived 2)
+         survivor mt4plc.model.status.x_target_verdict__mutmut_54: survived
+         survivor mt4plc.model.status.x_combine__mutmut_57: survived
+   ok    app        100.00 % (killed 2488)
+   ok    report      99.91 % (killed 1072, survived 1)
+         survivor mt4plc.report.html.x_report_to_html__mutmut_35: survived
+   ok    plcverif    99.83 % (killed 1695, survived 3, timeout 18)
+         survivor mt4plc.plcverif.outcomes.x_classify__mutmut_75: survived
+         survivor mt4plc.plcverif.harness.xǁVerifExporterǁexport_comparison_sources__mutmut_7: survived
+         survivor mt4plc.plcverif.harness.xǁVerifExporterǁexport_comparison_sources__mutmut_14: survived
+   gate passed
+   ```
+
+### Run 2's 84 survivors
+
+The 3 `plcverif` survivors are phase 5b's survivors left on purpose (P8, P12; `phase-5b.md`), not
+phase 6 code. Of the other 81, every expected value below is worked out by hand. Mutant numbers are
+those of run 2.
+
+| Where | Mutants | What was done |
+|---|---|---|
+| `session.split_by_target`: the part of a result without evaluating test FBs | its `killing_tests` dropped | **Test** `test_split_by_target_without_evaluating_test_fbs_keeps_the_kills` |
+| `session._analysis_from_json`: `sources_hash=None if v1 else ...` | always read | **Test**: `test_schema_1_ignores_schema_2_fields` now gives the schema 1 result a `sources_hash` and expects `None` (a schema 1 analysis is always stale) |
+| `status.target_verdict`: `evaluated_by=() if part.test_fb is None else ...` | always `(part.test_fb,)` | **Test**: `test_results_without_a_target_are_read_when_nothing_else_names_one` expects `evaluated_by == ()` |
+| `status.target_verdict`: `plan=None if part.target is None else ...` (54) | always `run.plans.get(part.target)` | **Equivalent, left** (below) |
+| `status.combine`: `order.get(r, -1)` (57) | `-2` | **Equivalent, left** (below) |
+| `status.history_targets` | `setdefault(None, ...)` (2), `and` -> `or`, `.lower()` (2) | **Tests** `test_history_targets_lists_each_target_once_in_first_seen_order` (two run targets, two analysis targets, an analysis of other mutants, a schema 1 analysis) and `test_history_targets_fold_names_with_upper_as_target_lookups_do` (`FB_Maß` / `FB_MASS`, see TODO.md) |
+| `status.derive`: `run_order` dropped | `combine(verdicts, )` | **Test** `test_derive_names_the_latest_run_of_the_deciding_verdicts` (FB_A's kill in r1, FB_B's in r2: r2) |
+| `status.recorded_tests` | `.lower()` | **Test** `test_recorded_tests_fold_target_names_with_upper` |
+| `run._plan`: the early `_Planned(check, (), (), (), session, note)` | `check`, `plans`, `session` -> `None` (3) | Equivalent: never read when nothing is chosen. **Simplified**: the run --plan case empties `chosen` and `involved` and sets the note; one `return` |
+| `run.check_override`: `session.with_plan_check(record)` | `with_plan_check(None)` | Equivalent: `run` only compared the returned session by identity. **Simplified**: it returns `(record, new)` |
+| `run.check_override`: stage name, `baseline=True`, `started_at`, `source_hash` | `None`, dropped (3) | **Test** `test_the_check_of_a_plan_is_a_stage_with_the_baseline_and_is_recorded` (a runner whose default is no baseline, and whose record has another source hash) |
+| `run._require_override_ok` | `"XX; XX"`, `"XXno detailsXX"`, `"NO DETAILS"` | **Test** `test_a_failed_plan_check_gives_its_messages[two messages, none]` |
+| `run._override`: `', '.join(selection.targets)` | `'XX, XX'` | **Test** `test_run_plan_names_every_target_it_was_not_among` |
+| `run.run`: `_nothing_run(..., override=override_id)` under the lock | `override=None` | **Test** `test_run_plan_when_the_selection_is_gone_under_the_run_lock` (every mutant excluded between the two selections) |
+| `run._plan`, `verify._select`, `reporting.report`: `verdicts(...)` | `targets` dropped (2); `current` `None` / dropped (2) | The two `current` mutants were equivalent (`verdicts` computed the same `current_state` again). **Simplified**: `verdicts(ws, session, targets, current)` takes both explicitly; each caller computes `current_state` once. **Tests** for the scope: `test_status_selects_by_the_verdict_in_the_scope_of_the_targets` (`run --target FB_Conveyor --status live` selects Fn_Scale's mutants, dead overall) and `test_verify_target_takes_a_mutant_live_in_its_scope_though_dead_overall` |
+| `jobs.JobHashes.__init__`: `self._declarations = ()` | `None` | Equivalent: overwritten before it is read. **Simplified**: one lazy `(resolver, declarations)` pair |
+| `jobs.JobHashes.__call__` | `.lower()` in the cache key | **Test** `test_hashes_are_kept_per_target_name_folded_with_upper` |
+| `reporting.report`, `reporting._tests`: the score mode | `None` (2) | **Test** `test_tests_scores_leave_stale_verdicts_out_in_current_mode` (FB_Pump changed after a run: TS_Pump's 6 verdicts are stale) |
+| `reporting._tests`: `verdict_of_tests(..., tests, ...)` | `None` | **Test** `test_the_report_scores_a_plan_on_the_runs_of_the_plan` |
+| `reporting._tests`: `plan is not None or tests.startswith("sha256:")` | `and`, `"XXsha256:XX"`, `"SHA256:"` | **Test** `test_a_plan_without_a_session_record_is_still_a_plan` |
+| `reporting._analyses` | `break` (2), `key = None` (2), `.lower()`, `pop(None)` | **Tests** `test_the_latest_analysis_per_target_in_the_order_of_the_latest_analyses`, `test_analysis_targets_are_folded_with_upper` |
+| `model.KillMatrix.cell` | `rpartition`, `.get(test_fb, None)`, `.get(test_fb)` | **Test** `test_kill_matrix_cell_takes_the_test_fb_before_the_first_dot` |
+| `model.kill_matrix` | `and` -> `or`, `break` | **Test** `test_kill_matrix_columns_are_the_mutants_with_a_run_verdict_or_an_evaluator` |
+| `model.line_scores`, `model.build_report`: the score mode per operator / per target | `None` (2) | **Tests**: `test_line_scores_group_the_mutants_of_a_line` checks the operators in current mode; `test_build_report_scores_targets_in_the_reports_mode` |
+| `model.build_report`: `generated_at: str = ""` | `"XXXX"` | **Test** `test_build_report_without_a_time_has_an_empty_one` |
+| `render.format_age`: `int(seconds // MINUTE)` (and `HOUR`, `DAY`) | `/` (3) | Equivalent: for an integer divisor `d` with `2**k <= d < 2**(k+1)`, a positive `s/d` is never rounded up across an integer (the gap below the next integer is at least `2**k / d > 1/2` of its spacing), so the truncated quotients agree. **Simplified**: `int(seconds) // MINUTE`; the `/` mutant now prints `12.0 min` and is killed by the existing cases |
+| `render.describe_tests`, `render.report_to_text`: the `":"` and `", "` joins | `"XX:XX"`, `"XX, XX"` | **Tests**: `test_describe_tests` (two origin values), `test_report_text_names_every_target_of_the_scope` |
+| `html._e`: `quote=True` | `None`, dropped, `False` | Dropped is equivalent (`html.escape` quotes by default). **Simplified**: `escape(str(text))`; the other two are gone with the argument |
+| `html._sources`: `line.file == ... and (line.pou, line.child) == ...` | `or` | **Simplified**: one comparison of `(file, pou, child)`; its `!=` is killed by the snapshots |
+| `html.report_to_html`: `.decode("ascii")` | `"ASCII"` | Equivalent (codec names are case-insensitive). **Simplified**: `.decode()`: the bytes are ASCII, UTF-8 decodes them alike |
+| `html.report_to_html`: `encode("ascii", "xmlcharrefreplace")` | errors dropped, `"XX...XX"`, upper-case | **Test** `test_the_page_is_ascii_with_other_characters_as_references` (`'Größe'`) |
+| `html._status`, `html._scores`, `html._analyses`, `html._header` | the stale class (3), the last-known note (3), the analyses' `", "` and `"*"`, the header's scope and runs (8) | **Tests** in the new `tests/unit/report/test_report_html.py` |
+
+### Survivors left on purpose (equivalent, no pragma)
+
+| Where | Mutant | Why no input can tell it apart | Why no pragma |
+|---|---|---|---|
+| `model/status.py` `target_verdict`, `plan=None if part.target is None else run.plans.get(part.target)` | `... if (part.target is None) and False else ...` | With `part.target is None`, `run.plans.get(None)` is `None`: a run's `plans` maps target FB names (strings, `_str_map` on read, `suite_plans` on write) to plan ids, so `None` is never a key. | The line also holds the killable `is not None` and `plan=None` mutants. |
+| `model/status.py` `combine`, `order.get(r, -1)` | `-2` | The default ranks a run id that is not in `run_order`. Any negative value ranks it below every recorded run (indexes from 0) and equal to every other unknown one, so `max` picks the same run. (`derive` passes every run of the session, so it never happens there.) | The line also holds the `max`, `if runs` and `run_id` mutants, which tests kill. |
+| `report/html.py` `report_to_html`, `page.encode("ascii", ...)` | `"ASCII"` | Codec names are case-insensitive (`codecs.lookup`), as exclusion rows 3-5. | The same call's error-handler mutants are killed by `test_the_page_is_ascii_with_other_characters_as_references`. |
+
+Plus phase 5b's three in `plcverif` (P8, P12).
+
+### Exclusions, pragmas, snapshots
+
+No pragma and no `docs/mutation-exclusions.md` row was added or changed; no threshold changed. No
+snapshot changed (the four simplifications of `report/` leave every HTML and text snapshot as it
+was). `pyproject.toml` `[tool.mutmut]` gains `also_copy = ["docs/schemas"]` (run 1).
+
+### For the author
+
+- Five tests use the non-ASCII names `FB_Maß` / `FB_MASS` to kill `.upper()` -> `.lower()`
+  mutants (TODO.md "Phase 6", "Case-folding tests with non-ASCII target names").
+- `app.run.check_override` now returns `(record, new)`; `app.mutants.verdicts` takes `targets`
+  and `current` explicitly. Phase 4b's merge touches `app/run.py` (TODO.md: `check_override` is
+  where the codesys check of a plan is adapted).
+
+### Commits (triager)
+
+| Commit | What |
+|---|---|
+| 259d87f | mutmut copies `docs/schemas` |
+| fbdc3d0 | tests for `model` |
+| bcee8b3 | `app` simplifications |
+| a01d6b9 | tests for `app` |
+| e8f221d | `report` simplifications |
+| 7fd435c | tests for `report` |
+| (this) | TODO.md item and this section |
+
+### `nox -s tests` after the triage
+
+Run on 7fd435c, Windows, 2026-12-11:
+
+```
+Required test coverage of 90% reached. Total coverage: 99.31%
+20 snapshots passed.
+========== 3757 passed, 4 skipped, 1 deselected in 278.04s (0:04:38) ==========
+branch coverage per package (gate 95 %)
+ok    config      99.52 %
+ok    model      100.00 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.86 %
+ok    report     100.00 %
+ok    plcverif   100.00 %
+ok    core       100.00 %
+gate passed
+nox > Session tests was successful in 5 minutes.
+```
+
+`nox -s gates` (every package, `platforms` included) was not run: the brief asked for the phase 6
+packages, and a full `platforms` run takes about 3 hours on one job.

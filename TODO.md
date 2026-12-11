@@ -539,6 +539,14 @@ Later:
       has a kill qualified by its test FB. A runner that reports `dead` without test names (none
       does today) would be recorded as `live` per target. Recommendation: keep; every runner
       reports the failing tests.
+- [ ] **Case-folding tests with non-ASCII target names** (phase 6 triager). Five `.upper()` ->
+      `.lower()` mutants (`status.history_targets` 2, `status.recorded_tests`,
+      `reporting._analyses`, `JobHashes.__call__`) differ only for names whose upper and lower
+      case fold differently, such as `FB_Maß` / `FB_MASS`. IEC identifiers are ASCII, but the
+      session does not check that, so the mutants are killable; the triager killed them with
+      tests that pin "names are folded with `str.upper()`, as `is_for` does". Options: (a) keep
+      the tests; (b) drop them and accept the five as survivors left on purpose (no pragma: each
+      line has killable mutants too). Recommendation: (a).
 
 ### Plan errata found in phase 0 (the plan itself stays unchanged)
 - §5.0 says R5's 8 exclusions are in `manual_exclusions.jsonl`; for `HUMAN_DEC_TO_HEX_simple` they are only
