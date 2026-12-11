@@ -6,8 +6,13 @@ and §9.0. New code has its own tests (§6.0); the copied modules changed here (
 `scriptengine.py` and its run template) have new contract clauses for the clean-room tester and no
 tests of mine.
 
-Only single CODESYS runs were made (two c4-cli builds of the new fixture). The approved acceptance
-batch is handed to the codesys-runner (commands under "Acceptance batch").
+Only single CODESYS runs were made (c4-cli builds: two of the new fixture in round 1; in round 2
+one of the author's unchanged project and three of fixture variants). The approved acceptance batch
+is handed to the codesys-runner (commands under "Acceptance batch"); it runs after work package B
+is merged.
+
+Round 2 (the author's answers of 2026-12-10/11) is in its own section below; the sections after it
+are updated to the state after round 2.
 
 ## What was built
 
@@ -53,7 +58,8 @@ batch is handed to the codesys-runner (commands under "Acceptance batch").
    it) to the backend, which passes them to the copied run job (`run_seconds`, below). `app.run`
    refuses a value that is not a positive finite number (`UsageError`, exit 2). The CLI help says
    what it bounds. Every CODESYS path passes it through, so there is no "not passed through"
-   warning; the fake platform has no PLC run and ignores it. `check` keeps 60 s (TODO).
+   warning; the fake platform has no PLC run and ignores it. Round 2 adds `check --timeout`
+   (below).
 6. **Runtime faults during `run`**: the `ToolFailure` (exit 4) now names the state
    (`the PLC application went into the exception state (OperatingState N)` when bit 32 of the
    recorded state is set, `the PLC stopped on a runtime fault (OperatingState N)` otherwise, and
@@ -70,11 +76,72 @@ batch is handed to the codesys-runner (commands under "Acceptance batch").
    `ToolFailure` right after the stop phase, before any start, with the "needs
    MT4PLC_PLC_SYSTRAY" text when `sc.exe stop` failed and no systray binary is usable.
    `plcservice.py` left `[tool.mutmut] do_not_mutate`.
-8. **New-code equivalents**: `# pragma: no mutate` with a reason on the runner's `_original`
-   folder argument (failed-compile path) and on the outcomes `diagnostics` while condition, with
-   rows 14 and 15 in `docs/mutation-exclusions.md`. `runner._tool_backend` moved to
-   `backend.tool_backend` (no cover, with `ToolBackend`); `CodesysRunner`'s backend factory is
-   now a required argument.
+8. **New-code equivalents**: round 1 put `# pragma: no mutate` with a reason on the runner's
+   `_original` folder argument (failed-compile path) and on the outcomes `diagnostics` while
+   condition, with rows 14 and 15 in `docs/mutation-exclusions.md`; round 2 removed both (the
+   author's pragma rule; below). `runner._tool_backend` moved to `backend.tool_backend` (no
+   cover, with `ToolBackend`); `CodesysRunner`'s backend factory is now a required argument.
+
+## Round 2: the author's answers (2026-12-10/11)
+
+On top of the clean-room tester's commits 04417b3 (S-4b1 to S-4b4) and 75894a2 (P-4b1 to P-4b3;
+the 7 superseded cases realigned, the xfail `conftest.py` deleted).
+
+1. **GVLs and non-alias DUTs: refused at `check` and `run`.** `runner.refuse_unbuilt(project)`
+   raises `PlatformNotSupported` (exit 5) when the project holds a `*.gvl`, `*.enum`, `*.struct`
+   or `*.union` object (case-insensitive; `NOT_BUILT`). `CodesysRunner.check` calls it first,
+   before the lock and before any tool (the backend factory is not even called, so the refusal
+   needs no `MT4PLC_*` tool settings); `prepare` calls it after `require_check`. The message:
+   `<root> holds objects that the CODESYS 3.5 build does not carry yet: <paths, in path order>
+   (GVLs *.gvl and DUTs *.enum, *.struct, *.union); check and run refuse such a project for now,
+   reading it and `mutants generate` do not`. An alias is carried and not refused. Reading, the
+   source hash, `declarations()` and `init` are unchanged. Found while testing it: `mutants
+   generate` needs a passed check, so it cannot run on such a project either (TODO, provisional:
+   as is). The later fix (layout, conversion, materialize template) is a TODO item.
+2. **`check --timeout SECONDS`**, same meaning and default (60 s) as `run --timeout`: it bounds
+   the baseline PLC run. `Runner.check(..., timeout_s=None)`; the CODESYS runner gives
+   `run_seconds(timeout_s)` (`ceil`, 60 without) to the baseline's `Backend.execute`; the fake
+   ignores it. `app.check` and `app.run` share `app.check.require_timeout` (a value that is not a
+   positive finite number is a `UsageError`, exit 2), checked before the project is opened. A
+   reused (cached) check is not run again, whatever the timeout.
+3. **Pragma audit (rows 14-15) under the author's rule.** mutmut 3.10's visitor (read in the WSL
+   mutation venv, `mutmut/mutation/file_mutation.py`) skips every node that starts on a pragma
+   line and also drops a mutant of an enclosing node that removes a child starting there
+   (`_removes_ignored_code`). So:
+   - row 14's pragma (the `folder,` line inside `original = _Original(...)`) also hid
+     `original = None` (the whole call is removed) and the dropped `folder` argument. Both are
+     killed (`None.ok`, a missing argument) by `test_check_reports_c4cli_errors_without_building`
+     and the other failed-compile cases. The pragma and the row are gone.
+   - row 15's pragma (`while index < len(lines):`) also hid `len(lines)` -> `len(None)` and
+     `len()`, both `TypeError`s in every `diagnostics` call. The pragma and the row are gone.
+
+   **Survivors left on purpose** (expected to survive the next `nox -s mutate`; not excluded):
+   - `platforms/codesys/runner.py` `CodesysRunner._original`, `_Original(folder, False, ...)` ->
+     `_Original(None, False, ...)` on the path where the original does not compile:
+     `_Original.folder` is read only by `_baseline`, and `check` calls `_baseline` only when
+     `original.ok`; a cached failed original is never read either. No input tells them apart.
+   - `platforms/codesys/outcomes.py` `diagnostics`, `while index < len(lines)` -> `<=`: at
+     `index == len(lines)` the extra pass finds no location (`_locations` does not start its
+     loop), appends nothing and only increments `index`. Every output is the same.
+4. **The c4-cli enum finding** (CODESYS runs 3-6). The author's unchanged project (sources only)
+   builds with 0 errors. It does so only because nothing there refers to the enumeration or the
+   structure: with them used, c4-cli rejects the IDE's forms, both the filled ones and the
+   author's own one-member enum file (`TYPE sampleEnumeration : INT ( enum_member := 0 );` is read
+   as a subrange of `INT`: "Border 'enum_member := 0' of array is no constant value"; `TYPE
+   sampleStructure : INT STRUCT ...`: "':= or ;' expected instead of 'STRUCT'"). So c4-cli and the
+   IDE disagree; the fixture keeps the usual forms (round 1), which c4-cli builds. The 10 errors of
+   round 1's first build were: 5 in the enum file (its form), 3 follow-on errors where `PLC_PRG`
+   uses the enum, and 2 from the GVL variable `limit`. `SOURCE.md` and `TODO.md` say so.
+5. **Contract wording** (from the tester): P-4b1 now says that only the polls count (a `STOPPED`
+   seen only by the extra query after the polling still raises, with `(status STOPPED)`); P-4b2
+   says that a systray binary that exists but cannot be run (`OSError`) still counts as usable,
+   so there is no suffix; S-4b3 says that `SCRIPT_TIMEOUT_SECONDS` is looked up on the instance
+   at call time (an instance attribute wins, else the class attribute as it is then). The
+   superseded-cases note points to the tester's commit 75894a2.
+6. **`TODO.md`**: the four decisions under "Decided" (2026-12-10/11, with rows 53-55 kept under
+   the earlier decision on Windows-only branches); the phase 4b items rewritten (refusal done,
+   the later 3.5 fix, `generate` on a refused project, `check --timeout` done, the source forms
+   answered).
 
 ## Copied files (§9.0)
 
@@ -90,8 +157,8 @@ Numbered after phase 4's 19.
     running, and the restart returned `True`: the run went on against a PLC that was never
     restarted. Now the stop phase must see `STOPPED`, else `ToolFailure` with the status and, for
     a failed `sc.exe stop` without a usable systray, the `MT4PLC_PLC_SYSTRAY` hint. Contract
-    P-4b1 to P-4b3. The 7 clean-room cases that encode the old behaviour are strict `xfail` in
-    `tests/unit/platforms/codesys/conftest.py` (provisional, until the tester realigns them).
+    P-4b1 to P-4b3. The 7 clean-room cases that encoded the old behaviour were strict `xfail`
+    in a `conftest.py` until the tester realigned them (75894a2; the conftest is deleted).
 21. **`scriptengine.py` and the run template: the run time** (author decision 2026-12-10,
     `run --timeout`). The template's test loop was a fixed `range(60)`; it is
     `range(__RUN_SECONDS__)`, from `build_run_campaign_script(run_seconds=60)` (a positive `int`,
@@ -103,9 +170,9 @@ Numbered after phase 4's 19.
 
 ## Interfaces changed
 
-- **`Runner.check(suites: Sequence[Suite], project: Project, *, baseline: bool = True) ->
-  CheckRecord`** (was `check(target, tests, project, *, baseline=True)`): one call for every
-  target. `baseline_ok` is `True` when every suite passed, `False` when one failed, `None` when no
+- **`Runner.check(suites: Sequence[Suite], project: Project, *, baseline: bool = True,
+  timeout_s: float | None = None) -> CheckRecord`** (was `check(target, tests, project, *,
+  baseline=True)`; `timeout_s` added in round 2): one call for every target. `baseline_ok` is `True` when every suite passed, `False` when one failed, `None` when no
   baseline ran. Implemented by the CODESYS runner and the fake platform; the contract test
   `test_one_check_covers_every_target` covers both (the CODESYS case is `pytest -m codesys`).
 - `app.check`: one stage `check` (was one stage `check <FB>` per target); `merge_checks` removed;
@@ -122,21 +189,30 @@ Numbered after phase 4's 19.
   `SUPPORTED` (the old `SOURCE_SUFFIXES` is gone); `open_project` raises `PlatformNotSupported`
   for an object of unknown kind.
 - CLI: `run --timeout` has a help text; `run --timeout 0` (or negative, `nan`, `inf`) exits 2.
+  Round 2: `check --timeout SECONDS` (same rule); `app.check(..., timeout_s=None)`;
+  `app.check.require_timeout(timeout_s)` (used by `app.run` too).
+- Round 2: `runner.refuse_unbuilt(project)` and `runner.NOT_BUILT`; `check` and `prepare` of the
+  CODESYS runner raise `PlatformNotSupported` for GVLs and non-alias DUTs.
 - `pyproject.toml`: `[tool.mutmut] do_not_mutate` no longer lists `plcservice.py`.
-- `docs/mutation-exclusions.md`: rows 14 and 15.
+- `docs/mutation-exclusions.md`: rows 14 and 15 added in round 1, removed in round 2 (a note
+  says why).
 - New smoke scripts (run only under the lock): `tools/smoke/build_sample_objects.py`,
-  `tools/smoke/plc_restart.py`.
+  `tools/smoke/plc_restart.py`; round 2: `tools/smoke/sample_objects_config.py` (no tool; makes
+  the scratch SampleObjects config for the acceptance batch).
 
 ## Contract clauses for the clean-room tester
 
 - `docs/contracts/codesys-plcservice.md`, "Phase 4b changes": **P-4b1** (a restart must go
   through STOPPED), **P-4b2** (the exact message and when its suffix appears), **P-4b3** (the
   unchanged parts: systray usable = set and exists; final status decides; a failed start is
-  `False`), the mutation scope, and the 7 superseded cases (xfail in the conftest).
+  `False`), the mutation scope, and the 7 superseded cases (realigned by the tester). Round 2:
+  wording of P-4b1 (only the polls count) and P-4b2 (an existing systray that cannot run counts
+  as usable).
 - `docs/contracts/codesys-scriptengine.md`, "Phase 4b changes": **S-4b1** (`run_seconds` in the
   script, its validation), **S-4b2** (`DEFAULT_RUN_SECONDS`), **S-4b3** (`run_campaign_in_project`
   passes it on; `_run_script` call unchanged at the default, `timeout_seconds` added above it),
-  **S-4b4** (`_run_script`'s `timeout_seconds` and its message).
+  **S-4b4** (`_run_script`'s `timeout_seconds` and its message). Round 2: wording of S-4b3 (the
+  instance lookup of `SCRIPT_TIMEOUT_SECONDS`) and of the runner context (`check --timeout`).
 
 ## CODESYS runs
 
@@ -147,6 +223,10 @@ in `C:\p4b_*` and removed by the script; the fixture was never built in place.
 |---|---|---|---|---|
 | 1 | SampleObjects copy (`C:\p4b_xmtmez3m`) | `tools/smoke/build_sample_objects.py`: c4-cli library restore + compile | 65.2 s | exit 1: 10 errors (the enum written `TYPE x : INT (...)`; the GVL variable `limit`, read as `LIMIT`) |
 | 2 | SampleObjects copy (`C:\p4b_bne4xbdu`) | same, after the two source fixes | 32.0 s | exit 0: `Build complete -- 0 errors, 0 warnings` |
+| 3 | The author's `SampleProject.fbsdev`, unchanged, sources only (`C:\p4b_orig_na3qi78e`; no `.library-cache`, build output, `.devDesc-cache` or `Communication.settings.json`) | round 2, scratch script: c4-cli library restore + bootapp compile | 42.5 s | exit 0: `Build complete -- 0 errors, 0 warnings` (nothing uses the enum or the structure) |
+| 4 | SampleObjects copy, enum and structure in the IDE's forms with the fixture's members (variant A) | round 2, scratch script: same steps | 26.2 s | exit 1: 28 errors (enum read as a subrange, `':= or ;' expected instead of 'STRUCT'`, follow-on errors) |
+| 5 | Same variant A again, to keep the full log | same | 26.3 s | exit 1: the same 28 errors |
+| 6 | SampleObjects copy with the author's own enum and structure files unchanged, used by `PLC_PRG` (variant B) | same | 25.8 s | exit 1: 21 errors (the one-member enum is read as a subrange too) |
 
 ## Acceptance batch (for the codesys-runner)
 
@@ -249,6 +329,22 @@ leftovers.
 
    Expected: exit 0, `Build complete -- 0 errors, 0 warnings`, `RESULT: OK`.
 
+   Round 2, with it: **`check` on SampleObjects is refused.** The fixture has no test FB and no
+   `mt4plc.toml`; the script makes a scratch copy with both in `build/p4b_objects/`:
+
+   ```
+   uv run python tools/smoke/sample_objects_config.py
+   uv run mt4plc init --config build/p4b_objects/mt4plc.toml
+   python tools/codesys_lock.py run --label 'phase4b acceptance check SampleObjects (refused)' -- uv run mt4plc check --config build/p4b_objects/mt4plc.toml
+   ```
+
+   Expected: `init` exit 0 (checked by the builder); `check` exit 5 with `... holds objects that
+   the CODESYS 3.5 build does not carry yet: Application.iecapp^/sampleEnumeration.enum,
+   Application.iecapp^/sampleGVL.gvl, Application.iecapp^/sampleStructure.struct,
+   Application.iecapp^/sampleUnion.union (GVLs *.gvl and DUTs *.enum, *.struct, *.union); ...`.
+   The refusal comes before any tool, so no CODESYS step runs (the lock is taken only because
+   every `check` goes through it).
+
 Optional (a second R6 check; only if wanted): the contract case `pytest -m codesys
 tests/contract/test_platform_contract.py -k one_check_covers_every_target`, under the lock.
 
@@ -277,21 +373,27 @@ hand counts.
 - `tests/unit/app/test_usecases.py`: one runner call with both suites, the record stamped by the
   app, both baselines failing, `--timeout` validation (4 cases); `merge_checks` tests removed.
 - `tests/unit/cli/test_cli.py`: exit 5 for an object of unknown kind, `run --timeout 0` exits 2.
+- Round 2, `test_runner.py`: the check's baseline run time from `timeout_s` (4 cases), no PLC run
+  without a baseline; the refusal per kind (`.gvl`, `.enum`, `.struct`, `.union`, `.GVL`) with
+  its exact message and no backend made, several objects in path order (an alias among them not
+  named), a project with an alias checked, `prepare` refusing with a valid check, and
+  `CheckRequired` before the refusal. `test_usecases.py`: `check --timeout` validation (4 cases,
+  before validation), the timeout given to the runner and ignored by a reused check.
+  `test_cli.py`: `check` on R6 plus a GVL exits 5 without the tool settings (and `mutants
+  generate` there asks for a check), `check --timeout -5` exits 2, `check --timeout 90.5` works.
 - `tests/contract/test_platform_contract.py`: `test_one_check_covers_every_target`.
 - `tests/platforms/fake.py`: the fake runner's check takes the suites.
 
-No test of a copied module was written. The clean-room tests of `plcservice.py` that encode the
-old restart are strict `xfail` (above). Not covered until the tester writes S-4b1 and S-4b3:
-`scriptengine.py` line 138 (the `run_seconds` refusal) and line 650 (the longer limit); the
-`plcservice.py` change is covered by the existing clean-room cases (no line missing).
+No test of a copied module was written (round 1 or 2). The tester's commits 04417b3 and
+75894a2 cover S-4b1 to S-4b4 and P-4b1 to P-4b3.
 
 ## Open questions (added to `TODO.md`, Phase 4b)
 
 - GVLs and DUTs other than aliases are not materialized in the CODESYS 3.5 project (copied
-  layout), so `check` on a project whose POUs use them will fail at the 3.5 build (provisional:
-  as copied; recommendation: extend the materializer).
-- `check` has no `--timeout` (its baseline runs 60 s).
-- SampleObjects source forms: the enum and struct headers the author saved vs. what c4-cli takes.
+  layout). Round 2: refused at `check`/`run` (decided); the fix for later is an open item.
+- Round 2: `mutants generate` cannot run on a refused project (it needs a check; provisional).
+- `check` has no `--timeout`: done in round 2 (decided).
+- SampleObjects source forms: answered in round 2 (c4-cli and the IDE disagree).
 - The GVL text in `declarations()` keeps `NAMESPACE` and attributes (for work package C).
 - Flaky clean-room process tests under load (`TestKillingTheTree`,
   `test_a_timeout_kills_only_the_started_process_tree`).
@@ -322,6 +424,20 @@ unit tests included):
   fixtures (item 9)
 - this report, with `tools/smoke/plc_restart.py` for the acceptance batch
 
+Round 2, after the tester's 04417b3 and 75894a2:
+
+- 20ef9d8 mutation exclusions: drop rows 14 and 15 and their pragmas (author's pragma rule)
+- 0a6dc72 check --timeout bounds the baseline PLC run (author decision 2026-12-11)
+- 6da288f platforms/codesys/runner: check and run refuse GVLs and non-alias DUTs for now (exit 5)
+- 541496f docs/contracts: P-4b1, P-4b2 and S-4b3 worded as the code behaves (tester's points)
+- dcb116c TODO: the author's phase 4b answers under Decided; SampleObjects forms answered by
+  c4-cli builds
+- this report's round 2, with `tools/smoke/sample_objects_config.py`
+
+Round 2 hook runs: every commit passed on the first attempt; no hook was skipped. The three code
+commits were staged file by file from prepared versions (`git update-index`), so that each one
+holds one change; each passed the unit tests in the hook on its own.
+
 Hook runs: three commit attempts failed on one flaky clean-room process test each
 (`TestKillingTheTree::test_a_taskkill_that_cannot_start_leaves_run_script_as_an_os_error`,
 `test_a_timeout_kills_only_the_started_process_tree`, and one `test_scriptengine.py` case not
@@ -331,8 +447,10 @@ consistent staging. No hook was skipped.
 
 ## `nox -s tests`
 
-At 7d41049 (everything but this report and `tools/smoke/plc_restart.py`, which no test
-imports), 2026-12-10. The 2 deselected cases are the `codesys`-marked contract cases (real tools).
+Round 2, at dcb116c plus this report and `tools/smoke/sample_objects_config.py` (which no test
+imports), 2026-12-11. The 2 deselected cases are the `codesys`-marked contract cases (real
+tools). No xfail is left (the tester realigned the 7 cases). Round 1's run (at 7d41049: 3470
+passed, 4 skipped, 2 deselected, 7 xfailed) is replaced by this one.
 
 ```
 nox > Running session tests
@@ -366,19 +484,19 @@ Name                                           Stmts   Miss Branch BrPart  Cover
 ------------------------------------------------------------------------------------------
 src\mt4plc\__main__.py                             2      2      0      0     0%   3-5
 src\mt4plc\app\reporting.py                       27      0     10      1    97%   37->35
-src\mt4plc\cli\main.py                           235      3     36      1    99%   391->393, 400-401, 413
+src\mt4plc\cli\main.py                           236      3     36      1    99%   399->401, 408-409, 421
 src\mt4plc\config\env.py                          98      2     30      0    98%   77-78
 src\mt4plc\platforms\codesys\harness.py          345      7    124      5    97%   150, 590, 697, 701, 704-707
 src\mt4plc\platforms\codesys\layout.py           216      1     82      1    99%   253
 src\mt4plc\platforms\codesys\outcomes.py         157      1     54      1    99%   168
-src\mt4plc\platforms\codesys\scriptengine.py     250      4     92      7    97%   138, 305->311, 416->418, 453->456, 516, 520, 650
+src\mt4plc\platforms\codesys\scriptengine.py     250      2     92      5    98%   305->311, 416->418, 453->456, 516, 520
 src\mt4plc\sysinfo.py                             61     14     18      5    76%   18, 51, 55-61, 83-86, 106
 ------------------------------------------------------------------------------------------
-TOTAL                                           5551     34   1596     21    99%
+TOTAL                                           5563     32   1598     19    99%
 
 61 files skipped due to complete coverage.
 Coverage JSON written to file <worktree>\build\coverage.json
-Required test coverage of 90% reached. Total coverage: 99.20%
+Required test coverage of 90% reached. Total coverage: 99.26%
 --------------------------- snapshot report summary ---------------------------
 9 snapshots passed.
 =========================== short test summary info ===========================
@@ -386,14 +504,7 @@ SKIPPED [1] tests\unit\app\test_runlock.py:289: an open file cannot be removed o
 SKIPPED [1] tests\unit\platforms\codesys\test_layout.py:879: elsewhere the path is returned as it is
 SKIPPED [1] tests\unit\platforms\codesys\test_scriptengine_triage.py:549: the POSIX stand-in
 SKIPPED [1] tests\unit\platforms\codesys\test_scriptengine_triage.py:554: the POSIX stand-in
-XFAIL tests/unit/platforms/codesys/test_plcservice.py::TestRestart::test_a_service_in_another_state_gets_a_stop_first[START_PENDING] - superseded by contract clause P-4b1 (phase 4b); the tester realigns it
-XFAIL tests/unit/platforms/codesys/test_plcservice.py::TestFailedRestart::test_a_stop_that_never_completes_gives_false_after_the_timeouts - superseded by contract clause P-4b1 (phase 4b); the tester realigns it
-XFAIL tests/unit/platforms/codesys/test_plcservice.py::TestFailedRestart::test_the_final_status_alone_decides_even_if_the_stop_was_denied - superseded by contract clause P-4b1 (phase 4b); the tester realigns it
-XFAIL tests/unit/platforms/codesys/test_plcservice.py::TestCommandsThatCannotRun::test_quirk_the_result_is_true_when_the_service_is_still_running - superseded by contract clause P-4b1 (phase 4b); the tester realigns it
-XFAIL tests/unit/platforms/codesys/test_plcservice.py::TestFinalStatus::test_a_failing_status_query_gives_false_without_raising - superseded by contract clause P-4b1 (phase 4b); the tester realigns it
-XFAIL tests/unit/platforms/codesys/test_plcservice.py::TestFinalStatus::test_the_commands_still_run_when_the_status_is_unknown - superseded by contract clause P-4b1 (phase 4b); the tester realigns it
-XFAIL tests/unit/platforms/codesys/test_plcservice.py::TestFinalStatus::test_each_polling_phase_has_its_own_timeout - superseded by contract clause P-4b1 (phase 4b); the tester realigns it
-==== 3470 passed, 4 skipped, 2 deselected, 7 xfailed in 345.89s (0:05:45) =====
+========== 3611 passed, 4 skipped, 2 deselected in 328.58s (0:05:28) ==========
 nox > python tools/gates.py coverage '<worktree>\build\coverage.json' --min 95 config model analysis mutation plans app report plcverif
 branch coverage per package (gate 95 %)
 ok    config      99.52 %
