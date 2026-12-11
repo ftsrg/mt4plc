@@ -300,3 +300,64 @@ def test_a_record_without_a_pid_names_no_pid(tmp_path: Path) -> None:
     assert _holder_pid(info) == ""
     info.write_text('{"pid": 7}', encoding="utf-8")
     assert _holder_pid(info) == "7"
+
+
+# -------------------------------------------------------- mutation triage (checkpoint 3 clean-up)
+
+
+class _FakeMsvcrt:
+    """``msvcrt`` as far as the lock uses it: records each ``locking`` call and the file offset."""
+
+    LK_NBLCK = 2  # the values of Windows' msvcrt
+    LK_UNLCK = 0
+
+    def __init__(self, refuse: bool = False) -> None:
+        self.refuse = refuse
+        self.calls: list[tuple[int, int, int, int]] = []
+
+    def locking(self, fd: int, mode: int, nbytes: int) -> None:
+        self.calls.append((fd, mode, nbytes, os.lseek(fd, 0, os.SEEK_CUR)))
+        if self.refuse:
+            raise OSError("locked by another process")
+
+
+def _as_windows(monkeypatch: pytest.MonkeyPatch) -> _FakeMsvcrt:
+    import types
+
+    from mt4plc.platforms.codesys import lock
+
+    fake = _FakeMsvcrt()
+    monkeypatch.setattr(lock, "sys", types.SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(lock, "msvcrt", fake, raising=False)
+    return fake
+
+
+@pytest.mark.parametrize("name", ["_try_lock", "_unlock"])
+def test_on_windows_the_lock_is_the_first_byte_like_the_developer_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    # tools/codesys_lock.py locks and unlocks 1 byte at offset 0 with msvcrt.locking; mt4plc must
+    # use the same byte range, or the two would not exclude each other (module docstring).
+    from mt4plc.platforms.codesys import lock
+
+    fake = _as_windows(monkeypatch)
+    mode = {"_try_lock": fake.LK_NBLCK, "_unlock": fake.LK_UNLCK}[name]
+    with (tmp_path / "codesys.lock").open("a+b") as handle:
+        handle.write(b"x")  # the handle is not at offset 0 before the call
+        handle.flush()
+        result = getattr(lock, name)(handle)
+        assert fake.calls == [(handle.fileno(), mode, 1, 0)]
+    assert result is (True if name == "_try_lock" else None)
+
+
+def test_on_windows_a_refused_lock_is_not_taken(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mt4plc.platforms.codesys import lock
+
+    fake = _as_windows(monkeypatch)
+    fake.refuse = True
+    with (tmp_path / "codesys.lock").open("a+b") as handle:
+        assert lock._try_lock(handle) is False
+        lock._unlock(handle)  # an unlock the OS refuses is ignored
+    assert [call[1] for call in fake.calls] == [fake.LK_NBLCK, fake.LK_UNLCK]
