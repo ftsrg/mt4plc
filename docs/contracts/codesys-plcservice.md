@@ -98,3 +98,71 @@ file):
 `TestFinalStatus::test_a_failing_status_query_gives_false_without_raising`,
 `TestFinalStatus::test_the_commands_still_run_when_the_status_is_unknown`,
 `TestFinalStatus::test_each_polling_phase_has_its_own_timeout`.
+
+## Mutation triage clauses (phase 4b)
+
+Written by the triager from the phase 4b mutation run (the first run with `plcservice.py`
+mutated); each was checked against the copied code. The tests fake `subprocess.run` and `time`
+as above; no real `sc.exe` is needed.
+
+- **P-V1 (how the commands are run).** Every command (the status query `sc.exe query <name>`,
+  `sc.exe stop|start <name>`, `<systray> stop|start:`) is run with `subprocess.run` as an
+  argument list, with stdout and stderr **captured** (`capture_output=True`) and read **as text**
+  (`text=True`) with **undecodable bytes replaced** (`errors="replace"`); the stop/start commands
+  also pass `check=False` (the status query passes no `check`). Observable with a fake
+  `subprocess.run` that behaves as the real one: it returns `stdout=None` and `stderr=None`
+  unless the output is captured, and decodes the output bytes with the `errors` handler it is
+  given (an unknown handler name raises `LookupError` once a byte cannot be decoded; no handler
+  means `strict`, which raises `UnicodeDecodeError`). Then:
+  - a status query whose output holds a byte that cannot be decoded (for example `b"\xff"` in
+    the `SERVICE_NAME` line, decoded as UTF-8 by the fake) still gives the state on its `STATE`
+    line (`RUNNING`, ...), not `UNKNOWN`;
+  - a stop or start command whose output holds such a byte does not raise: the restart goes
+    on as for any other output of that command (for example `sc.exe stop` exiting 0 with such a
+    byte in its output, and the service stopping, gives `True`);
+  - with output that is not captured, the status would be `UNKNOWN`, and a stop/start command
+    that exits 0 would raise `TypeError` (its output is searched for `FAILED 5`); neither
+    happens.
+- **P-V2 (the progress lines).** `on_log` receives exactly these lines (three leading spaces
+  where shown), in this order, with `<name>` the service name, `<S>` a status as returned by
+  `get_codesys_service_status`:
+  1. `[Virtual PLC] Restarting service '<name>' before execution...`
+  2. `   [Virtual PLC] Initial service status: <S>`
+  3. only when that status is not `STOPPED`: `   [Virtual PLC] Stopping service...`, then,
+     after the stop phase's polling, `   [Virtual PLC] Status after stop attempt: <S>`
+  4. `   [Virtual PLC] Starting service...`
+  5. `   [Virtual PLC] Status after start attempt: <S>`
+  6. on `RUNNING`: `   [Virtual PLC] Service '<name>' is running. Settling for <d>s...`
+     (`<d>` is `settle_delay` as Python prints it, `3.0` by default); otherwise
+     `   [!] [Virtual PLC] Warning: Service '<name>' status is <S> (expected RUNNING).`
+
+  A command that cannot be started (`OSError`) adds, where it runs,
+  `   [Virtual PLC] Warning: could not run <program>: <error>`, where `<program>` is the
+  command's first argument: `sc.exe` for the service commands, the systray path as given
+  (`str(plc_systray_bin)`) for the systray, never the verb (`stop`, `start:`); `<error>` is
+  `str()` of the exception. A status query that raises adds
+  `   [Virtual PLC] Warning querying service state: <error>`.
+- **P-V3 (the polling boundary).** Each polling phase polls only while **less than** `timeout`
+  seconds have passed since the phase began (`time.time() - start < timeout`; the stop phase
+  begins after the stop command and its systray fallback, the start phase after the start
+  command and its fallback). With a clock that advances only when the code sleeps:
+  - a service whose stop completes exactly `timeout` seconds after the stop command (e.g.
+    `timeout=5.0`, stop after 5.0 s) is **not** seen by a poll: the call raises the P-4b2
+    `ToolFailure`, with `(status STOPPED)` from the extra query; a stop that completes 0.5 s
+    earlier passes the stop phase;
+  - a start that never reaches `RUNNING`, with `timeout` a multiple of 0.5, sleeps exactly
+    `2 * timeout` times 0.5 s in the start phase (10 times for `timeout=5.0`), and the final
+    status query comes exactly `timeout` seconds after the start phase began: a service that
+    reaches `RUNNING` 0.25 s after that gives `False`. (For a service that is `STOPPED` at the
+    start there is no stop phase, so every sleep before the result is the start phase's.)
+- **P-V4 (the default timeout).** Without arguments, `timeout` is `20.0` seconds per phase
+  (and `settle_delay` 3.0 s, already pinned): a service that never stops raises the P-4b2
+  `ToolFailure` after exactly 20.0 s of (fake) time, 40 sleeps of 0.5 s; one that stops after
+  19.5 s passes the stop phase, one that stops after exactly 20.0 s does not (P-V3).
+
+Equivalent mutants of the phase 4b run (no pragma: the module is copied; survivors left on
+purpose, listed in the phase 4b report): `stopped = None` for `stopped = False` (only tested
+with `not`, set to `True` before it is read otherwise); `check=None` and the dropped `check=False`
+of `_command` (`subprocess.run`'s default is `check=False`, and it tests `check` only for truth);
+`"SC.EXE"` for `"sc.exe"` in the three service commands (Windows looks up a program name without
+regard to case, and `sc.exe` exists only on Windows).
