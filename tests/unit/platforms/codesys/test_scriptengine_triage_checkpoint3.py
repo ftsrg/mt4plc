@@ -581,10 +581,13 @@ class TestSU6Traceback:
         assert message.startswith("CODESYS script did not signal completion within")
         assert "CODESYS output:\nOUT\nERR\nCODESYS script traceback:\n" + E_PLAIN in message
 
-    @pytest.mark.usefixtures("windows_text_defaults")
     @pytest.mark.parametrize("mode", ["exit", "marker", "timeout"])
     def test_the_error_file_is_read_as_utf8_with_replacement(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        request: pytest.FixtureRequest,
+        mode: str,
     ) -> None:
         env = {"OUT": "OUT", "ERR": "ERR", "ERR_HEX": E_BYTES.hex()}
         if mode == "exit":
@@ -594,7 +597,13 @@ class TestSU6Traceback:
         else:
             monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 2)
             env["HANG"] = "1"
-        message = failure_message(tmp_path, **env)
+        # The stand-in is written first: under the Windows defaults its text file would get CRLF
+        # line ends, and on POSIX `#!/bin/sh\r` is not an interpreter. The defaults apply from here.
+        adapter = adapter_for(tmp_path, **env)
+        request.getfixturevalue("windows_text_defaults")
+        with pytest.raises(RuntimeError) as caught:
+            adapter._run_script(str(tmp_path / "p.project"), JOB)
+        message = str(caught.value)
         assert "\nCODESYS script traceback:\n" + E_DECODED in message
         assert message.endswith(E_DECODED)
 
