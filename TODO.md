@@ -383,6 +383,14 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       with a missing `rec.json`; once `test_a_timeout_kills_only_the_started_process_tree`, a
       missing `pids` file after the 3 s timeout), and pass when run alone. Environmental (load on the
       machine); for the clean-room tester: longer stand-in timeouts. Not loosened here.
+      Phase 4b triage: one more, `test_scriptengine_phase4b.py::TestRunScriptTimeoutSeconds::
+      test_the_same_slow_job_times_out_with_the_short_class_limit` (S-4b4: a stand-in that ends
+      after 2 s against a 1 s limit) failed once in mutmut's stats run in WSL with "DID NOT RAISE"
+      and passed in the two runs before and after, alone and with all codesys tests.
+      `_run_script` asks whether the process has ended before it compares the time with the
+      deadline, so a stall of the test process of about 1 s past the deadline makes it return the
+      finished job normally. Same recommendation: a wider margin (e.g. a stand-in that ends after
+      10 s), by the clean-room tester.
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE

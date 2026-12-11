@@ -518,3 +518,156 @@ ok    plcverif   100.00 %
 gate passed
 nox > Session tests was successful in 6 minutes.
 ```
+
+## Mutation gate (triager)
+
+Run by the triager in WSL with one job (`MT4PLC_MUTATE_JOBS=1`), after the gate clean-up's run and
+the phase 5b rerun (WSL order of 2026-12-11), on the branch's own clone
+`~/mt4plc-mutate/phase-4b-codesys` (new; no older stats existed). No gate was loosened: no
+threshold, no pragma, no exclusion row, no snapshot, no `do_not_mutate` entry changed.
+
+### Runs
+
+1. **56e5f94**, `nox -s mutate -- platforms app`: mutmut's clean test run failed on Hypothesis'
+   `differing_executors` health check: `@given` tests written as class methods (mutmut runs a
+   test from a second instance). Two such tests (`test_scriptengine_phase4b.py`
+   `test_any_positive_integer_is_the_loop_count`, `test_plcservice.py`
+   `test_a_stop_slower_than_the_timeout_is_always_a_tool_failure`) moved to module level,
+   bodies unchanged (7fba16a; as phase 4's 758041d). The stats file of the failed run was moved
+   aside (kept in `~/mt4plc-mutate/stale-stats/`).
+2. **7fba16a**: the same failure for a third one, `test_the_extra_time_is_run_seconds_minus_the_default`
+   (S-4b3; my first search missed it), moved the same way (a3d4be6). An AST search over `tests/`
+   finds no other `@given` method. Stats file moved aside again.
+3. **a3d4be6**: mutmut's stats run failed once on the S-4b4 case
+   `test_the_same_slow_job_times_out_with_the_short_class_limit` ("DID NOT RAISE"). It passed in
+   the stats runs of attempts 1, 2 and 4, alone and with all of `tests/unit/platforms/codesys`
+   in the WSL `mutants/` folder: a timing flake (`TODO.md`, the flaky process tests item, where
+   the cause is described). Rerun unchanged.
+4. **a3d4be6**, rerun (2026-12-11 11:30-16:02, 4.5 h): **passed**.
+
+   ```text
+   mutation score per package (gate 85 %)
+   ok    platforms   93.77 % (killed 5944, survived 397, timeout 31)
+   ok    app         99.95 % (killed 1925, survived 1)
+   gate passed
+   nox > Session mutate was successful in 5 hours.
+   ```
+
+   No mutant was reported as suspicious. Timeouts (counted as detected): `source` 20,
+   `outcomes` 6, `scriptengine` 5, as in phase 4 run 7 (31).
+
+Undetected `platforms` mutants by module: harness 131, scriptengine 128, plcservice 32, lock 22,
+results 22, c4cli 16, layout 15, counit 12, materializer 10, conversion 5, project 2, runner 1,
+outcomes 1.
+
+**Which survivors are new.** The survivors were matched with those of phase 4's last run
+(run 7, f1acbfd, `~/mt4plc-mutate/phase-4-runner`) by function and diff text (mutant numbers
+shift when lines are added). 35 are new, all triaged below: `app.check.require_timeout` 1,
+`plcservice` 32, `project._source_files` 2. Every other survivor is the same mutant as in
+phase 4 run 7 (harness, lock, results, c4cli, layout, counit, materializer and conversion have
+the same counts; scriptengine has 7 fewer, runner and outcomes are down to the two survivors left
+on purpose). Those pre-date this phase and are triaged on main by phase 4's triage and checkpoint
+3's clean-up (`-T` and `-U` clauses, rows 50-55, the clean-up's survivors left on purpose); this
+branch forks from bdec3aa, before them, and gets them with the merge. The code that phase 4b
+added to copied modules (`run_seconds`, `timeout_seconds`, `DEFAULT_RUN_SECONDS`, the run
+template's loop) has **no survivor**; nor do `runner.refuse_unbuilt`, the one-harness `check`,
+the baseline fault, `run_seconds` or `check --timeout`'s pass-through.
+
+### New code: what was done
+
+| Mutant | Done | Commit |
+| --- | --- | --- |
+| `app/check.py` `require_timeout` 4: `0 < timeout_s` -> `1 < timeout_s` | killed: `check` and `run` take a `--timeout` of 0.001, 0.5 and 1.0 (expected values from "a positive finite number", decisions 2026-12-10/11); checked by applying the mutant locally | 7ef8e0a |
+| `platforms/codesys/project.py` `_source_files` 37, 39: `sorted(present, key=None)`, `key` dropped | simplified: the sort was redundant (every reader of `CodesysProject.files` sorts its keys: `source_hash`, `declarations`, `runner.refuse_unbuilt`); the files now go in in walk order, no behaviour change | 203ba1c |
+
+**Survivors left on purpose (confirmed; no pragma, no row).** Both survived as expected, and
+their arguments hold at this HEAD:
+
+- `runner.py` `CodesysRunner._original` 42, `_Original(None, False, ...)` on the failed-compile
+  path: `_Original.folder` is read only in `_baseline` (lines 330, 333), which `check` calls only
+  when `original.ok`; a cached failed original is never read either.
+- `outcomes.py` `diagnostics` 7, `while index <= len(lines)`: the extra pass at
+  `index == len(lines)` finds no location (`_locations` does not enter its loop), appends
+  nothing and only increments `index`.
+
+### `plcservice.py` (copied, mutated for the first time): clauses
+
+All 32 survivors are in `plcservice.py`, the module that left `do_not_mutate` in this phase.
+Clauses for the clean-room tester in `docs/contracts/codesys-plcservice.md`, section "Mutation
+triage clauses (phase 4b)" (a96be6f); each was checked against the code (the error-handler facts
+in Python 3.12: an unknown `errors` name is a `LookupError` only once a byte cannot be decoded):
+
+| Clause | Mutants |
+| --- | --- |
+| **P-V1** how the commands are run: captured, as text, `errors="replace"` | `_command` 2, 4, 7, 9, 11, 13, 14; `get_codesys_service_status` 3, 5, 7, 9, 14, 16, 17 (14) |
+| **P-V2** the exact progress lines, and the "could not run" warning naming the program | `_command` 16, 17; `restart_codesys_control_service` 10, 11, 12, 55, 56, 57, 94 (9) |
+| **P-V3** the polling boundary (`<`, no poll at exactly `timeout`) | `restart_codesys_control_service` 37, 79 (2) |
+| **P-V4** the default `timeout=20.0` | `restart_codesys_control_service` 1 (1) |
+
+Equivalent (6; copied code, so no pragma; survivors left on purpose, named in the contract too):
+
+- `restart_codesys_control_service` 33, `stopped = None` for `stopped = False`: read only as
+  `not stopped`, and set to `True` before the loop breaks otherwise.
+- `_command` 5 and 10, `check=None` and the dropped `check=False`: `subprocess.run`'s default is
+  `check=False`, and it tests `check` only for truth.
+- `get_codesys_service_status` 11, `restart_codesys_control_service` 16 and 61, `"SC.EXE"` for
+  `"sc.exe"`: Windows looks up a program name without regard to case, and `sc.exe` exists only on
+  Windows. (A test could pin the spelling of the argument; it would pin text, not behaviour.)
+
+So `plcservice` adds 26 mutants for the clean-room tester and 6 equivalents. With the 26 killed,
+`platforms` would be at about 94.2 %.
+
+### Changes to tests of copied modules (mechanical)
+
+The three Hypothesis tests above are the clean-room tester's; they were moved out of their
+classes with their bodies unchanged, only `self` dropped and a docstring naming the class they
+belonged to. No expected value changed.
+
+### `nox -s tests` at the end of the triage (a96be6f)
+
+```text
+Contracts: 3 kept, 0 broken.
+Required test coverage of 90% reached. Total coverage: 99.26%
+9 snapshots passed.
+========== 3614 passed, 4 skipped, 2 deselected in 292.27s (0:04:52) ==========
+branch coverage per package (gate 95 %)
+ok    config      99.52 %
+ok    model      100.00 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.92 %
+ok    report     100.00 %
+ok    plcverif   100.00 %
+gate passed
+```
+
+The mutation run was not repeated after 7ef8e0a and 203ba1c (it would rerun most of `app`, about
+two hours with one job): the kill of `require_timeout` 4 was checked by applying the mutant
+locally (the new test fails), and the two `project` mutants are gone with the sorted call.
+`nox -s gates` (every package) was not run here; it belongs with the merge.
+
+### Snapshots, exclusions, pragmas, CODESYS
+
+None added or changed. No CODESYS run.
+
+### `TODO.md`
+
+The flaky process tests item (Phase 4b) gets the S-4b4 case and its cause.
+
+### Commits of the triage
+
+- 7fba16a tests/platforms/codesys: two Hypothesis tests at module level, not class methods
+- a3d4be6 tests/platforms/codesys: the S-4b3 Hypothesis test at module level too
+- 7ef8e0a tests/app: check and run take any positive --timeout, also up to one second
+- 203ba1c platforms/codesys/project: no sort of the files dict (every reader sorts)
+- a96be6f docs/contracts/plcservice: mutation triage clauses P-V1 to P-V4 (phase 4b)
+- (this commit) this section and the `TODO.md` note
+
+### For the author
+
+- 26 `plcservice` mutants wait for the clean-room tester's tests of P-V1 to P-V4.
+- The 6 `plcservice` equivalents and the two new-code survivors stay as survivors left on
+  purpose, under the pragma rule; the `"SC.EXE"` argument rests on Windows' case-insensitive
+  program lookup (say if you want the spelling pinned instead).
+- The S-4b4 timing flake (TODO): the clean-room tester could widen the stand-in's margin.
