@@ -336,29 +336,42 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
         `// _mut_a comment`).
 
 Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
-- [ ] **GVLs and DUTs in the CODESYS 3.5 build** (provisional: as copied). The reader, the source
-      hash, `declarations()` and the c4-cli copies take `*.gvl`, `*.struct`, `*.enum`, `*.union`,
-      but the copied layout reads only `.st`, `.itf`, `.meth`, `.prop` and `.alias`
-      (`layout._SOURCE_SUFFIXES`), so the materialized 3.5 project has no GVL and no DUT other than
-      aliases. `check` on a project whose POUs use one (SampleObjects) will then fail at the 3.5
-      build (`ToolFailure`, exit 4; not run: SampleObjects has no test FB and no `mt4plc.toml`).
-      Options: (a) extend layout, conversion and the materialize template (`create_dut` /
-      `create_gvl` in the Script Engine), an approved change to copied code that needs CODESYS
-      runs and a SampleObjects test FB; (b) refuse such a project at `init` (exit 5) until (a).
-      Recommendation: (a), with a CoUnit test FB added to SampleObjects; (b) only if (a) waits
-      past release 1.
-- [ ] **`check` has no `--timeout`**: the baseline run of `check` uses the default 60 s. A project
-      whose unmutated tests need longer cannot be checked. Options: add `check --timeout` (plan
-      §5 lists it only for `run`); take the longest `run --timeout` of the session; keep 60 s.
-      Recommendation: add `check --timeout`, same meaning as `run --timeout`.
-- [ ] **SampleObjects source forms** (author): the saved `sampleEnumeration.enum` had the base
-      type before the members (`TYPE sampleEnumeration : INT ( ... );`); with three members, c4-cli
-      rejected that form, so the fixture uses `TYPE sampleEnumeration : ( ... ) INT;`. The saved
-      `sampleStructure.struct` had `TYPE sampleStructure : INT` before `STRUCT`; the fixture drops
-      the `INT`. Question: are these the forms the CODESYS 4 IDE writes once members are added
-      (then the fixture should keep them, and c4-cli's rejection is worth a note)?
-      Recommendation: the author saves the filled objects once in the IDE and the fixture takes
-      that text.
+- [x] **GVLs and DUTs in the CODESYS 3.5 build: refused for now** (author, 2026-12-10; done in
+      phase 4b round 2). `check` and `run` on a codesys project that holds a `*.gvl`, `*.enum`,
+      `*.struct` or `*.union` object exit 5 (`PlatformNotSupported`, raised by the runner's
+      `check` and `prepare` before any tool step), naming the objects and saying that the 3.5 build
+      does not carry them yet. An alias is carried and not refused. Reading, the source hash,
+      `declarations()` and `init` are unchanged.
+- [ ] **Carry GVLs and DUTs in the CODESYS 3.5 build** (for later; the refusal above holds until
+      then). The copied layout reads only `.st`, `.itf`, `.meth`, `.prop` and `.alias`
+      (`layout._SOURCE_SUFFIXES`), so the materialized 3.5 project has no GVL and no DUT other
+      than aliases. Recommended fix: extend the layout (read the four suffixes), the conversion
+      (a GVL's `NAMESPACE <name> ... END_NAMESPACE` becomes a 3.5 GVL named `<name>`; a DUT's
+      `TYPE ... END_TYPE` text as is) and the materialize template (`create_dut` / `create_gvl` in
+      the Script Engine). This is a change to copied code (contract clauses, clean-room tests) and
+      needs CODESYS runs; add a CoUnit test FB and an `mt4plc.toml` to SampleObjects so that
+      `check` and `run` can be tried on it. Then drop the refusal.
+- [ ] **`mutants generate` on a refused project** (consequence of the refusal; provisional: as
+      is). The author's answer keeps `mutants generate` as it is, but `generate` needs a passed
+      check of the current sources (`CheckRequired`, exit 2: "run `mt4plc check` first"), and
+      `check` now refuses such a project, so `generate` cannot run on it either
+      (`tests/unit/cli/test_cli.py` shows this). Options: (a) accept it until the 3.5 build
+      carries GVLs and DUTs; (b) let `generate` run without a check when the check is refused for
+      this reason. Recommendation: (a); generated mutants could not be run anyway.
+- [x] **`check --timeout`** (author, 2026-12-11; done in phase 4b round 2): same meaning and
+      default (60 s) as `run --timeout`; it bounds the baseline PLC run. `Runner.check` takes
+      `timeout_s`; a reused (cached) check is not run again, whatever the timeout.
+- [x] **SampleObjects source forms** (checked in phase 4b round 2 with c4-cli, under the lock):
+      the author's unchanged project (sources only) builds with 0 errors, but only because nothing
+      refers to the enumeration or the structure. Once they are used, c4-cli rejects the forms the
+      IDE saved: the enum `TYPE sampleEnumeration : INT ( enum_member := 0 );` (even the author's
+      own one-member file: c4-cli reads `INT ( ... )` as a subrange, "Border 'enum_member := 0' of
+      array is no constant value") and `TYPE sampleStructure : INT STRUCT ... END_STRUCT`
+      ("':= or ;' expected instead of 'STRUCT'"). So c4-cli and the IDE disagree; the fixture keeps
+      the usual forms (`TYPE e : ( ... ) INT;`, `TYPE s : STRUCT ... END_STRUCT`), which c4-cli
+      builds. The 10 errors of the first fixture build: 5 from the enum form, 3 follow-on errors
+      where `PLC_PRG` uses the enum, 2 from the GVL variable `limit` (read as the standard function
+      `LIMIT`). Possibly worth a report to CODESYS (author).
 - [ ] **GVL text in `declarations()` keeps `NAMESPACE` and `{attribute ...}` lines** (for work
       package C): the CODESYS 4 GVL is `NAMESPACE <name> VAR_GLOBAL ... END_VAR END_NAMESPACE`,
       and its variables are used qualified (`sampleGVL.step`). PLCverif needs plain
@@ -475,6 +488,22 @@ Later:
       at init); conversion time on large projects (SEQUENCE_8 > 3600 s).
 
 ## Decided
+- 2026-12-10/11 (author, answers to the phase 4b round 1 report):
+  - **GVLs and non-alias DUTs in the CODESYS 3.5 build: refused for now.** `check` and `run` on a
+    project holding a `.gvl`, `.enum`, `.struct` or `.union` object exit 5 with a message naming
+    them; reading, hashing, `declarations()`, `init` and `mutants generate` stay as they are. The
+    fix (layout, conversion, materialize template) is an open item for later.
+  - **`check --timeout`** is added, with the same meaning and default (60 s) as for `run`: it
+    bounds the baseline PLC run.
+  - **Pragma rule (2026-12-10):** no `# pragma: no mutate` may hide a mutant that a test kills or
+    could kill. mutmut hides every mutant of a node that starts on the pragma line, including
+    `x = None`, `f(None, ...)` and dropped arguments of a call or assignment that contains it. A
+    pragma stays only if everything it hides is equivalent; otherwise the pragma and its row go,
+    and the mutant is listed as a survivor left on purpose in the phase report. (Applied in phase
+    4b round 2: rows 14 and 15 removed.)
+  - **Rows 53-55 of `docs/mutation-exclusions.md`** (Windows-only branches, written by work
+    package B) stay, under the earlier decision on Windows-only branches (checkpoint 3-5: patch
+    `os.name` where safe, exclusion rows for the rest).
 - 2026-12-10 (checkpoint 3-5, author). Open items above that these answer are checked off by the work
   package that carries them out (phase 4b, phase 5b, gate clean-up, phase 6).
   - **Phase 3.** counit P1-P6: exclusions for P1, P3, P4, simplifications for P2, P5, P6. The 8

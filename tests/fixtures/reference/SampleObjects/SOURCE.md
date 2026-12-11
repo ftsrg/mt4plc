@@ -25,13 +25,17 @@ reader, the source hash and `Project.declarations()` tests, and a c4-cli build c
     standard function `LIMIT` and reports "'limit' is no component of 'sampleGVL'");
   - `sampleEnumeration.enum`: the attributes `qualified_only` and `strict` as saved, with the
     members `idle`, `running`, `stopped`, written `TYPE sampleEnumeration : ( ... ) INT;
-    END_TYPE`. The saved file had the base type first, `TYPE sampleEnumeration : INT ( ... );`;
-    with three members in that form, c4-cli failed (`':= or ;' expected` on the `TYPE` line: it
-    reads `: INT` as an alias), so the usual CODESYS form with the base type after the list is
-    used (TODO.md, phase 4b);
+    END_TYPE`. The saved file had the base type first, `TYPE sampleEnumeration : INT
+    ( enum_member := 0 );`, as the CODESYS 4 IDE writes it. c4-cli rejects that form as soon as
+    the enumeration is used: it reads `INT ( ... )` as a subrange ("Border 'idle := 0' of array is
+    no constant value", and `':= or ;' expected` on the `TYPE` line). The author's unchanged
+    project builds only because nothing there uses the enumeration (checked in phase 4b round 2,
+    with the author's own one-member file too). So the usual CODESYS form with the base type after
+    the list is used (TODO.md, phase 4b: c4-cli and the IDE disagree);
   - `sampleStructure.struct`: `TYPE sampleStructure : STRUCT count : INT; total : DINT;
-    active : BOOL; END_STRUCT END_TYPE` (the saved file had `TYPE sampleStructure : INT` before
-    `STRUCT`; the base type was dropped, the usual form of a structure);
+    active : BOOL; END_STRUCT END_TYPE`. The saved file had `TYPE sampleStructure : INT` before
+    `STRUCT`; with members, c4-cli rejects that (`':= or ;' expected instead of 'STRUCT'`), so the
+    base type is dropped, the usual form of a structure;
   - `sampleUnion.union`: `asInt : INT; asWord : WORD;`;
   - `sampleFB.fb.st`: reads the GVL, the enumeration and the alias, writes the structure and the
     union; its body has ROR, LCR and AOR candidates;
@@ -50,5 +54,7 @@ reader, the source hash and `Project.declarations()` tests, and a c4-cli build c
 
 - c4-cli build of a copy outside `tests/fixtures` (`tools/smoke/build_sample_objects.py`, under the
   machine lock): see the phase 4b report, "CODESYS runs".
+- mt4plc `check` and `run` refuse this project (exit 5) until the CODESYS 3.5 build carries GVLs
+  and non-alias DUTs (author decision 2026-12-10, TODO.md phase 4b).
 - The secret scan (detect-secrets) passes; `Libraries.lock.json` holds library hashes and is
   excluded from the scan as for the other fixtures.
