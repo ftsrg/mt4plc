@@ -174,12 +174,19 @@ class RunResult:
 
 class Runner(Protocol):
     def check(
-        self, suites: Sequence[Suite], project: Project, *, baseline: bool = True
+        self,
+        suites: Sequence[Suite],
+        project: Project,
+        *,
+        baseline: bool = True,
+        timeout_s: float | None = None,
     ) -> CheckRecord:
         """Compile the unmodified project and run every suite's unmutated tests (plan §3.3).
 
         ``baseline_ok`` is ``True`` when every suite passed, ``False`` when one failed (its
-        messages name the failing test FBs), ``None`` when no baseline ran.
+        messages name the failing test FBs), ``None`` when no baseline ran. ``timeout_s`` bounds
+        the baseline run as :attr:`RunPlan.timeout_s` bounds a run (``None``: the platform's
+        default; ``check --timeout``, phase 4b).
         """
         ...
 

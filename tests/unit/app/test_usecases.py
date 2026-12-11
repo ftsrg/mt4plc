@@ -194,9 +194,14 @@ def test_a_failing_baseline_ends_with_exit_3_and_blocks_mutation_work(env: Env) 
 
 class _BrokenCheck(FakeRunner):
     def check(
-        self, suites: Sequence[Suite], project: Project, *, baseline: bool = True
+        self,
+        suites: Sequence[Suite],
+        project: Project,
+        *,
+        baseline: bool = True,
+        timeout_s: float | None = None,
     ) -> CheckRecord:
-        record = super().check(suites, project, baseline=baseline)
+        record = super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
         return dataclasses.replace(record, ok=False, baseline_ok=None, messages=("no compiler",))
 
 
@@ -713,9 +718,14 @@ class _SilentCheck(FakeRunner):
         self.baseline_ok = baseline_ok
 
     def check(
-        self, suites: Sequence[Suite], project: Project, *, baseline: bool = True
+        self,
+        suites: Sequence[Suite],
+        project: Project,
+        *,
+        baseline: bool = True,
+        timeout_s: float | None = None,
     ) -> CheckRecord:
-        record = super().check(suites, project, baseline=baseline)
+        record = super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
         return dataclasses.replace(record, ok=self.ok, baseline_ok=self.baseline_ok, messages=())
 
 
@@ -742,10 +752,15 @@ def test_check_and_run_name_themselves_in_the_lock_file(env: Env) -> None:
             held.append(json.loads(lock.read_text(encoding="utf-8")))
 
         def check(
-            self, suites: Sequence[Suite], project: Project, *, baseline: bool = True
+            self,
+            suites: Sequence[Suite],
+            project: Project,
+            *,
+            baseline: bool = True,
+            timeout_s: float | None = None,
         ) -> CheckRecord:
             self._peek()
-            return super().check(suites, project, baseline=baseline)
+            return super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
 
         def prepare(self, run: RunPlan) -> PreparedRun:
             self._peek()
@@ -769,10 +784,15 @@ def test_check_gives_the_runner_every_target_at_once(env: Env) -> None:
 
     class Spy(FakeRunner):
         def check(
-            self, suites: Sequence[Suite], project: Project, *, baseline: bool = True
+            self,
+            suites: Sequence[Suite],
+            project: Project,
+            *,
+            baseline: bool = True,
+            timeout_s: float | None = None,
         ) -> CheckRecord:
             calls.append(tuple((s.target.fb, s.tests.test_fb) for s in suites))
-            return super().check(suites, project, baseline=baseline)
+            return super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
 
     spy = _with_runner(env, Spy())
     app.init(spy.config, spy.services)
@@ -785,9 +805,14 @@ def test_the_check_record_is_the_runners_stamped_with_sources_config_plans_and_t
 ) -> None:
     class Stamped(FakeRunner):
         def check(
-            self, suites: Sequence[Suite], project: Project, *, baseline: bool = True
+            self,
+            suites: Sequence[Suite],
+            project: Project,
+            *,
+            baseline: bool = True,
+            timeout_s: float | None = None,
         ) -> CheckRecord:
-            record = super().check(suites, project, baseline=baseline)
+            record = super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
             return dataclasses.replace(
                 record,
                 source_hash="sha256:runner",
@@ -836,6 +861,43 @@ def test_run_refuses_a_timeout_that_is_not_a_positive_number(env: Env, timeout_s
     with pytest.raises(UsageError, match=exact(message)) as info:
         app.run(env.config, env.services, selection=Selection(), timeout_s=timeout_s)
     assert info.value.exit_code == 2
+
+
+@pytest.mark.parametrize("timeout_s", [0.0, -1.0, float("nan"), float("inf")])
+def test_check_refuses_a_timeout_that_is_not_a_positive_number(env: Env, timeout_s: float) -> None:
+    # check --timeout (author decision 2026-12-11): the same rule as run --timeout.
+    app.init(env.config, env.services)
+    env.events.clear()
+    message = f"--timeout must be a positive number of seconds, not {timeout_s}"
+    with pytest.raises(UsageError, match=exact(message)) as info:
+        app.check(env.config, env.services, timeout_s=timeout_s)
+    assert info.value.exit_code == 2
+    assert env.events == []  # refused before the project is validated
+
+
+def test_check_gives_its_timeout_to_the_runner_and_a_reused_check_ignores_it(env: Env) -> None:
+    seen: list[tuple[bool, float | None]] = []
+
+    class Spy(FakeRunner):
+        def check(
+            self,
+            suites: Sequence[Suite],
+            project: Project,
+            *,
+            baseline: bool = True,
+            timeout_s: float | None = None,
+        ) -> CheckRecord:
+            seen.append((baseline, timeout_s))
+            return super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
+
+    spy = _with_runner(env, Spy())
+    app.init(spy.config, spy.services)
+    app.check(spy.config, spy.services, baseline=False, timeout_s=90.5)
+    app.check(spy.config, spy.services, timeout_s=30)  # a baseline is asked for: checked again
+    reused = app.check(spy.config, spy.services, timeout_s=5)
+    app.check(spy.config, spy.services)
+    assert seen == [(False, 90.5), (True, 30)]
+    assert reused.cached is True
 
 
 def test_generate_and_run_report_their_stages(env: Env) -> None:
@@ -1028,12 +1090,17 @@ def test_an_exclusion_saved_during_a_check_is_kept(env: Env) -> None:
 
     class ExcludesWhileChecking(FakeRunner):
         def check(
-            self, suites: Sequence[Suite], project: Project, *, baseline: bool = True
+            self,
+            suites: Sequence[Suite],
+            project: Project,
+            *,
+            baseline: bool = True,
+            timeout_s: float | None = None,
         ) -> CheckRecord:
             if baseline and not calls:
                 calls.append(suites[0].target.fb)
                 _exclude_meanwhile(env, target)
-            return super().check(suites, project, baseline=baseline)
+            return super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
 
     checking = _with_runner(env, ExcludesWhileChecking())
     app.init(checking.config, checking.services)

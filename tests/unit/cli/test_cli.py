@@ -338,7 +338,12 @@ def test_list_with_source_json_after_a_pou_is_gone(cli: Cli, config: str, tmp_pa
 
 class _Crash(FakeRunner):
     def check(
-        self, suites: Sequence[Suite], project: Project, *, baseline: bool = True
+        self,
+        suites: Sequence[Suite],
+        project: Project,
+        *,
+        baseline: bool = True,
+        timeout_s: float | None = None,
     ) -> CheckRecord:
         raise RuntimeError("boom")
 
@@ -408,6 +413,21 @@ def test_run_refuses_a_timeout_that_is_not_positive(cli: Cli, config: str) -> No
     assert refused.code == 2
     assert "mt4plc: error: --timeout must be a positive number of seconds, not 0.0" in refused.err
     assert refused.out == ""
+
+
+def test_check_refuses_a_timeout_that_is_not_positive(cli: Cli, config: str) -> None:
+    assert cli("init", "--config", config).code == 0
+    refused = cli("check", "--timeout", "-5", "--config", config)
+    assert refused.code == 2
+    assert "mt4plc: error: --timeout must be a positive number of seconds, not -5.0" in refused.err
+    assert refused.out == ""
+
+
+def test_check_takes_a_timeout(cli: Cli, config: str) -> None:
+    assert cli("init", "--config", config).code == 0
+    result = cli("check", "--timeout", "90.5", "--config", config)
+    assert result.code == 0
+    assert result.out.startswith("check ok: baseline passed")
 
 
 def test_report_text_and_json(cli: Cli, config: str) -> None:

@@ -15,7 +15,8 @@ tested with a fake one; :class:`ToolBackend` is the real one (c4-cli, CODESYS 3.
 3. *baseline* (unless ``baseline=False``): one harness with every suite and no mutants (each
    target's interface, wrapper and shadow suite, one ``MUT_RUNNER``, as in a run) is compiled with
    c4-cli, materialized and built (*harness*), the virtual PLC is restarted (*restart*) and the
-   unmutated tests run once (*baseline*, for :data:`DEFAULT_RUN_S`). This also shows, before any
+   unmutated tests run once (*baseline*, for ``timeout_s`` rounded up to whole seconds;
+   :data:`DEFAULT_RUN_S` without one: ``check --timeout``). This also shows, before any
    run, that the harness works for every target (phase 4b: one harness for all targets).
    A runtime fault of the PLC here is a failed baseline (``baseline_ok=False``), not a tool error.
 
@@ -266,7 +267,12 @@ class CodesysRunner:
 
     # ------------------------------------------------------------------ Runner protocol
     def check(
-        self, suites: Sequence[Suite], project: Project, *, baseline: bool = True
+        self,
+        suites: Sequence[Suite],
+        project: Project,
+        *,
+        baseline: bool = True,
+        timeout_s: float | None = None,
     ) -> CheckRecord:
         codesys = _codesys_project(project)
         backend = self._backend_for(codesys)
@@ -285,7 +291,8 @@ class CodesysRunner:
             )
             if not original.ok or not baseline:
                 return record
-            return self._baseline(backend, suites, names, original, record, timings)
+            run_s = run_seconds(timeout_s)
+            return self._baseline(backend, suites, names, original, record, timings, run_s)
 
     def _baseline(
         self,
@@ -295,6 +302,7 @@ class CodesysRunner:
         original: _Original,
         record: CheckRecord,
         timings: dict[str, float],
+        run_s: int,
     ) -> CheckRecord:
         """One harness with every target's baseline suite: one build and one PLC run (phase 4b)."""
         folder = _fresh(original.folder / f"t{_key(names)}")
@@ -319,7 +327,7 @@ class CodesysRunner:
         with self._timed(timings, "restart"):
             backend.restart_plc()
         with self._timed(timings, "baseline"):
-            backend.execute(folder / PROJECT35, folder / RESULT, folder / MESSAGES, DEFAULT_RUN_S)
+            backend.execute(folder / PROJECT35, folder / RESULT, folder / MESSAGES, run_s)
         fault = _runtime_fault(folder / MESSAGES)
         if fault is not None:
             message = f"{fault}; see {folder / MESSAGES}"

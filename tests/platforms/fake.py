@@ -278,7 +278,12 @@ class FakeRenderer:
 
 class FakeRunner:
     def check(
-        self, suites: Sequence[Suite], project: Project, *, baseline: bool = True
+        self,
+        suites: Sequence[Suite],
+        project: Project,
+        *,
+        baseline: bool = True,
+        timeout_s: float | None = None,
     ) -> CheckRecord:
         fake = _fake(project)
         for suite in suites:

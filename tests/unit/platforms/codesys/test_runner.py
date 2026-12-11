@@ -1369,3 +1369,27 @@ def test_a_run_without_a_messages_log_has_no_fault(
     result = runner.execute(runner.prepare(run))
     assert result.baseline == {"TS_Valve": True}
     assert not (run.workdir / MESSAGES).exists()
+
+
+# ---------------------------------------------------------------------- phase 4b, round 2
+@pytest.mark.parametrize(("timeout_s", "seconds"), [(None, 60), (90.5, 91), (0.2, 1), (120, 120)])
+def test_check_bounds_the_baseline_run_by_its_timeout_rounded_up(
+    r6: Config, project: CodesysProject, tmp_path: Path, timeout_s: float | None, seconds: int
+) -> None:
+    # check --timeout (author decision 2026-12-11): the same meaning and default as run --timeout.
+    report = _report(
+        _case("fbTestSuiteReal_T1", "Test_Open"), _case("fbTestSuiteReal_T2", "Test_Run")
+    )
+    backend = FakeBackend(report)
+    record = _runner(backend, tmp_path).check(_both(r6), project, timeout_s=timeout_s)
+    assert record.baseline_ok is True
+    assert backend.run_seconds == [seconds]
+
+
+def test_a_check_without_a_baseline_runs_no_plc_whatever_the_timeout(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = FakeBackend()
+    record = _runner(backend, tmp_path).check(_both(r6), project, baseline=False, timeout_s=5)
+    assert record.baseline_ok is None
+    assert backend.run_seconds == []
