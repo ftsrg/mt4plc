@@ -405,10 +405,11 @@ Phase 5b (open; see `docs/phase-reports/phase-5b.md`):
       results and plans. Options: (a) keep the derived set; (b) a smaller set from observed
       failures only. Recommendation: (a); no fixture uses one of these names today, so the
       rename is tested on hand-written sources only.
-- [ ] **Copied-code tests marked `xfail` for the clean-room tester** (phase 5b): the three rule 3
+- [x] **Copied-code tests marked `xfail` for the clean-room tester** (phase 5b): the three rule 3
       cases in `tests/unit/plcverif/test_harness.py` that pin the old behaviour (`'a;b'` cut at the
       first `;`, whitespace-only type or value accepted) are `xfail(strict=True)` until the tester
-      rewrites them from clauses HAR-B1 and HAR-B2.
+      rewrites them from clauses HAR-B1 and HAR-B2. *Done: the tester rewrote them in 33f2826; no
+      `xfail` is left in `tests/unit/plcverif/` (checked by the triager).*
 - [ ] **Timing flake in `tests/unit/platforms/codesys/test_scriptengine.py::
       test_a_timeout_kills_only_the_started_process_tree`** (seen once in phase 5b's commit hook
       while a PLCverif job loaded the machine; it passed on the retry). Not phase 5b's code.
