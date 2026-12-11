@@ -308,19 +308,6 @@ class TestCampaignPassesRunSecondsOn:
         _campaign(_adapter_with(fake), project, result, run_seconds=20)
         assert fake.calls[0]["timeout_seconds"] is MISSING
 
-    @given(
-        seconds=st.integers(min_value=61, max_value=100_000),
-        base=st.integers(min_value=1, max_value=10_000),
-    )
-    @settings(max_examples=30, deadline=None)
-    def test_the_extra_time_is_run_seconds_minus_the_default(self, seconds: int, base: int) -> None:
-        with pytest.MonkeyPatch.context() as mp, _tmp() as tmp_path:
-            project, result = _setup(tmp_path)
-            fake = RecordingRunScript(result)
-            mp.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", base)
-            _campaign(_adapter_with(fake), project, result, run_seconds=seconds)
-        assert fake.calls[0]["timeout_seconds"] == base + (seconds - DEFAULT_SECONDS)
-
     @pytest.mark.parametrize("bad", [0, -5, 1.5, "60", None, True])
     def test_a_refused_value_is_the_value_error_before_run_script_runs(
         self, tmp_path: Path, bad: Any
@@ -364,6 +351,23 @@ ENDS_AFTER_TWO_SECONDS = """
     hang(2)
     sys.exit(0)
 """
+
+
+# At module level, not in the class: mutmut runs a test from a second instance, which a class
+# method under @given fails (Hypothesis' differing_executors health check).
+@given(
+    seconds=st.integers(min_value=61, max_value=100_000),
+    base=st.integers(min_value=1, max_value=10_000),
+)
+@settings(max_examples=30, deadline=None)
+def test_the_extra_time_is_run_seconds_minus_the_default(seconds: int, base: int) -> None:
+    """S-4b3 (part of TestCampaignPassesRunSecondsOn)."""
+    with pytest.MonkeyPatch.context() as mp, _tmp() as tmp_path:
+        project, result = _setup(tmp_path)
+        fake = RecordingRunScript(result)
+        mp.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", base)
+        _campaign(_adapter_with(fake), project, result, run_seconds=seconds)
+    assert fake.calls[0]["timeout_seconds"] == base + (seconds - DEFAULT_SECONDS)
 
 
 class TestRunScriptTimeoutSeconds:
