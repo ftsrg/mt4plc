@@ -375,3 +375,57 @@ mutation run) was not run here: this package mutates `plcverif` and `app` only.
 | 82eb23a | TODO: the xfail item is done |
 | eb34b1b | Test that kills run 2's last new-code survivor |
 | (last) | this section |
+
+## Code review (round 3, 2026-12-11)
+
+Four findings, fixed by the builder after the triager's gate run (base 622064d). `nox -s mutate`
+was not rerun here; the triager reruns it.
+
+| # | Finding | Fix | Test | Commit |
+|---|---|---|---|---|
+| 1 | `step7._resolve`: an alias of a plain alias was not resolved. `TYPE B : A; TYPE A : INT` left `x : A;`, with both declarations dropped, because `_TYPE_USE` matches a name only after `:`, `OF` or `TO`, and a bare alias body has none of them. | An alias body that is exactly a name is looked up whole (`_resolve_type`). Names after `OF` / `TO` inside a body are still replaced, round after round, so a chain of any length resolves. | `test_adapt_resolves_an_alias_whose_type_is_another_alias`, `test_adapt_resolves_a_chain_of_three_aliases_in_any_order` (C → B → A → `ARRAY [0..1] OF INT`, declared out of order, also used after `POINTER TO`) | 1957cc7 |
+| 2 | `step7` alias inlining rewrote non-type positions, matching names case-insensitively: the first statement after a CASE or jump label (`1: Buf := 2;`) and a FOR bound (`FOR i := 0 TO buf DO`). | Aliases are inlined only in declaration parts: `VAR ... END_VAR` blocks of the known kinds (`VAR`, `VAR_INPUT`, `VAR_OUTPUT`, `VAR_IN_OUT`, `VAR_GLOBAL`, `VAR_TEMP`, `VAR_STAT`, `VAR_INST`, `VAR_EXTERNAL`, `VAR_CONFIG`, `VAR_ACCESS`), `TYPE ... END_TYPE` blocks, and the header line of a FUNCTION, METHOD or PROPERTY (the return type). Inside these parts the type positions are as before: after `:` (not `:=`), `OF` (`ARRAY ... OF`) or `TO` (`POINTER TO`, `REFERENCE TO`). Bodies are never rewritten. A name such as `var_count` does not open a VAR block. | `test_adapt_never_inlines_an_alias_in_a_body` (CASE labels in two spellings, a jump label, a FOR bound, and the alias used in a declaration as `Buf`), `test_adapt_inlines_an_alias_in_every_declaration_part` (FUNCTION / METHOD / PROPERTY return types, `VAR_INPUT`, `VAR_TEMP`, a struct member, `VAR_GLOBAL`, `REFERENCE TO`, `ARRAY OF`), `test_adapt_does_not_take_a_variable_named_like_var_for_a_var_block` | 1957cc7 |
+| 3 | `SourceSet.project_name` mapped renamed names back case-sensitively; ST names are case-insensitive everywhere else. | Keyed on `name.upper()`; returns the project's spelling; a name that was not renamed is returned as given. The recorded R1 reports keep the declared spelling (`G4LTL_Example_IndustrialAutomation_Example4`, `x0`, `cstate49`), and step7 writes one spelling per renamed name, so a different case is not expected from PLCverif; the lookup is now safe either way. | `test_renamed_names_are_mapped_back_whatever_their_case` (`test_analyse.py`: the job's target `S7_x` for the table's `S7_X`, the report's `x0` / `y1` for the table's `X0` / `Y1`, on the recorded R1 counterexample), and case variants in `test_reserved_names_are_renamed_and_mapped_back` (`test_sources.py`) | 2b2edac |
+| 4 | Copied `harness.py` rule 3 (HAR-B2): a quote inside a comment before the `;` made the line unchanged. `x : INT := 5 (* don't *);` became `x : INT;` before phase 5b, but HAR-B2 left it unchanged, so the initial value reached PLCverif. | Comments are skipped in the value the way string literals are: `(* ... *)` closed on its line, and `//` to the end of the line (possessive, so a `;` after `//` is never taken). A `(` not followed by `*` and a `/` not followed by `/` are ordinary characters. A `;` inside a comment does not end the value. An unclosed `(*` leaves the line unchanged. **Change beyond §9.0 of copied code**: clause **HAR-B3** in `docs/contracts/plcverif.harness.md`, which replaces the as-found example `x : INT := 5 (* ; *);` → `x : INT; *);` under HAR-B2. | No test written here (copied code: the clean-room tester writes HAR-B3's tests). The clean-room test that pinned the old behaviour, `test_harness.py::test_har_b2_a_comment_is_not_a_string`, is marked `xfail(strict=True)` with reason HAR-B3. | 1427e5b |
+
+The new step7 tests were run against 622064d's `step7.py`. Four failed there, as they should:
+the two alias-chain tests, the body test and the `var_count` test.
+`test_adapt_inlines_an_alias_in_every_declaration_part` passes on both versions: it guards
+against restricting too much. By the old code, the new case-insensitivity test fails there too
+(an exact-case lookup leaves the target `S7_x`).
+
+R1 and R3 are not affected: R1 has no alias, and R3's alias is used in a `VAR` block
+(`test_r3_helper_mutant_gets_the_alias_inlined_and_named_calls` still passes unchanged).
+
+Copied-code test changes in this round: 1 xfail (`test_har_b2_a_comment_is_not_a_string`), for
+the clean-room tester to rewrite from HAR-B3.
+
+### `nox -s tests` after the code review
+
+`uv run nox -s tests` on 2b2edac exited 0 in about 5 minutes:
+
+```
+==== 3566 passed, 4 skipped, 1 deselected, 1 xfailed in 292.95s (0:04:52) =====
+branch coverage per package (gate 95 %)
+ok    config      99.52 %
+ok    model      100.00 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.92 %
+ok    report     100.00 %
+ok    plcverif   100.00 %
+gate passed
+nox > Session tests was successful in 5 minutes.
+```
+
+The 1 xfail is `test_har_b2_a_comment_is_not_a_string` (HAR-B3). 9 snapshots passed; none changed.
+
+### Code review commits
+
+| Commit | Change |
+|---|---|
+| 1427e5b | `harness` rule 3 skips comments in the value (HAR-B3); contract; 1 xfail |
+| 1957cc7 | `step7`: aliases inlined in declaration parts only; alias of an alias resolved |
+| 2b2edac | `sources.project_name` case-insensitive |
+| (last) | this section |
