@@ -353,6 +353,31 @@ Afterwards: move the sessions out of the fixtures (`tests/fixtures/reference/R1_
 that `git status --ignored tests/fixtures` shows no build leftovers (`.library-cache`,
 `.compileContexts`, ...; TODO "Build leftovers in a fixture").
 
+### Acceptance batch results (codesys-runner, 2026-12-11)
+
+Run from the worktree `phase-4b-codesys` at 6098e72 (merged with main, with the H-U1 `RIGHT(...)`
+fix), one run at a time under the lock. Free memory at the starts was 2.4 to 3.7 GB (the first
+start waited 30 minutes below 3 GB, then went ahead; the coordinator then lowered the threshold to
+2 GB). Logs: `build/p4b-logs/` (`s<step>.out`, `s<step>.err`); work folders under
+`%LOCALAPPDATA%\mt4plc\w`; sessions moved to `build/phase4b-acceptance-sessions/`.
+
+| # | Label | Project | Command | Duration | Exit | Result | As expected |
+|---|---|---|---|---|---|---|---|
+| 1 | `phase4b acceptance check R6` | R6 | `mt4plc check --json` | 535.3 s | 0 | `baseline_ok` true; one stage `check` (529.5 s); timings compile 43.1, build 191.5, harness 174.9, restart 5.9, baseline 113.8 s; one harness `te3eb0fc356` in work folder `cdfc57a37ab`; `MUT_RUNNER` has `fbTestSuiteReal_T1 : TS_Valve_Shadow;`, `..._T2 : TS_Pump_Shadow;`, and state-12 conditions `RIGHT(stResults.TestSuiteResults[i].Name, 18) = 'fbTestSuiteReal_T1'` / `_T2` (first compile of H-U1: compiled, baseline passed) | yes |
+| 2 | `phase4b acceptance run R6 timeout 90` | R6 | `mt4plc run --timeout 90` | 578.5 s (prepare 394.3, execute 182.5) | 0 | 29 mutants: 22 dead, 6 live, 1 compile_error | yes (equal to `expected.toml`; execute about 30 s over phase 4's 138-153 s, as predicted) |
+| 3a | `phase4b acceptance check R1` | R1 | `mt4plc check` | 546.6 s | 0 | baseline passed, 19 objects | yes |
+| 3b | `phase4b acceptance run R1` | R1 | `mt4plc run` | 540.1 s (prepare 363.0, execute 176.0) | 0 | 81 mutants: 26 dead, 55 live | yes |
+| 4a | `phase4b acceptance check R3` | R3 | `mt4plc check` | 488.8 s | 0 | baseline passed, 28 objects | yes |
+| 4b | `phase4b acceptance run R3` | R3 | `mt4plc run` | 382.7 s (prepare 227.0, execute 154.8) | 4 | `the PLC application went into the exception state (OperatingState 4129): Value cannot be null.; one of the 23 mutants in this run causes it; find it with runs of single mutants (...), then exclude it with ...; see ...\.mt4plc\work\r0001\codesys_messages.log`. Bit 32 is set (4129 = 0x1021), so "exception state" | yes |
+| 4c | `phase4b acceptance run R3 without faults` | R3 | after `mutants exclude m_ed43670a` and `m_d37809b2` | 380.5 s (prepare 215.8, execute 163.8) | 0 | 21 mutants: 14 dead, 7 live | yes |
+| 5 | `phase4b acceptance baseline fault R3 copy` | `build/p4b_fault` (R3 with DELAY line 22 `+ 1`) | `mt4plc check` | 481.8 s | 3 | `the unmutated tests failed: the PLC application went into the exception state (OperatingState 4129): Value cannot be null.; see ...\t2969a5e117\codesys_messages.log`; `session.json` has `"baseline_ok": false`; grep printed line 22 | yes |
+| 6 | `phase4b PLC restart` | - | `tools/smoke/plc_restart.py` | 19.7 s | 0 | `Status after stop attempt: STOPPED`, `RESULT: OK (18.9 s)`; `systray set: True` | yes |
+| 7a | `phase4b acceptance SampleObjects c4-cli build` | SampleObjects (scratch copy) | `tools/smoke/build_sample_objects.py` | 30.7 s | 0 | `Build complete -- 0 errors, 0 warnings`, `RESULT: OK` | yes |
+| 7b | `phase4b acceptance check SampleObjects (refused)` | `build/p4b_objects` | `mt4plc check` | 0.8 s | 5 | refusal naming `sampleEnumeration.enum`, `sampleGVL.gvl`, `sampleStructure.struct`, `sampleUnion.union`; `init` exit 0 before it; no CODESYS step ran | yes |
+
+Nothing unexpected. The fixtures hold no `.mt4plc/` and no build leftovers
+(`git status --short --ignored tests/fixtures` is empty); the three sessions were moved out.
+
 ## Tests written (§6.0)
 
 New code only. Expected values from the decisions, the recorded R5 fault log, R6's sources and
