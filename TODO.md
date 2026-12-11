@@ -93,10 +93,9 @@ Phase 3:
       the direction; mt4plc accepts only `i` / `o`. A row with an empty value or case name is refused.
       Recommendation: keep strict (an LLM plan with a broken row should be fixed or dropped
       knowingly); add `--lenient` only if real LLM plans need it.
-- [ ] **`run --plan <id>`** (§3.6) is still "not available yet". A target with `plan = ...` in the
-      config already renders and runs its plan. Open: whether `--plan` overrides a target's tests for
-      one run (then its tests would be the plan's rendered suite and the run records it as such).
-      Needs the runner (phase 4) to be testable on codesys. Recommendation: decide with phase 4/6.
+- [x] **`run --plan <id>`** (§3.6) **(done in phase 6, author 2026-12-11, see "Decided")**: it
+      overrides the plan's target's tests for one run, after a check of the plan's tests; the run
+      records the plan id. Follow-up items in "Phase 6" below.
 - [ ] **Array values** (`n(x)` repetition) are expanded when a plan is read, up to 65 536 elements
       (larger plans are refused). The MatIEC renderer (release 2) truncates arrays to 250 elements in
       the campaign; that belongs to that renderer, not to the plan.
@@ -371,7 +370,9 @@ Phase 5 (open; see `docs/phase-reports/phase-5.md`):
       report a counterexample that no CoUnit test can observe. Options: keep the transitive rule,
       or limit it to direct calls, like the harness. Recommendation: keep the transitive rule
       (that is the FB's real behaviour), and note the difference in the report.
-- [ ] **POUs shared by several targets** (provisional; changed by the phase 5 review): a mutant is
+- [x] **POUs shared by several targets** **(done in phase 6: `--target` with verdicts scoped per
+      target, author 2026-12-10; the owner rule below is kept, applied to the selected owners in
+      whose scope the mutant is live)** (provisional; changed by the phase 5 review): a mutant is
       analysed against one owner: the target whose FB is its POU, else the first owner (config
       order) whose FB reaches the POU through its calls. If no owner reaches it (a helper only a
       METHOD or the test FB calls), the result is `source_generation_error`, never a verdict.
@@ -405,7 +406,9 @@ Phase 5 (open; see `docs/phase-reports/phase-5.md`):
       they get `source_generation_error`. Options: emit the children with the FB (STEP 7 SCL has
       no methods), or exclude them from verify. Recommendation: exclude them from the selection,
       with a message, once the author confirms.
-- [ ] **Staleness of analyses**: an analysis records the hash of the mutated POU only
+- [x] **Staleness of analyses** **(done in phase 6: each analysis result records its target and
+      `sources_hash`, one hash over its job's sources; `app/jobs.py` builds the job again to compare.
+      Schema 1 analyses are always stale)**: an analysis records the hash of the mutated POU only
       (`AnalysisResult.pou_hash`, compared by `model/status.derive` with that POU's current hash).
       But an `equivalent` verdict depends on the whole source set. So it does not go stale when:
       - for a helper mutant, the target FB or a POU on the call path changes;
@@ -483,6 +486,56 @@ Later:
 - About 20 s start-up per c4-cli call and 20–30 s per CODESYS 3.5 start; a persistent session
   (c4-cli lists a JsonRpcService component) is an optimisation after release 1.
 
+#### Phase 6 (reports, scoped verdicts, `run --plan`)
+
+- [ ] **Session schema 2: old sessions are migrated, not refused** (provisional). `mt4plc.session/1`
+      is read and written back as `/2`: each run result is split per target by the test FB that
+      qualifies each killing test (`<TestFB>.<test>`) and the run's `targets` map; a result whose
+      test FB no recorded target names gets target `null` and counts for every target. Schema 1
+      analyses get target `null` and no sources hash, so they count for every target and are
+      always stale (verify again to refresh them). Options: (a) migrate (done; most reversible:
+      a v1 file is only rewritten when the session is next saved); (b) refuse with "re-run";
+      (c) keep both schemas. Recommendation: (a).
+- [ ] **`run --plan` verdicts are not the target's own verdicts** (provisional). The run records
+      `override` and `plans`; `model/status.target_verdict` skips the target's part of such a run,
+      so a plan tried with `run --plan` changes neither the target's verdict nor the scores, and
+      the target's configured tests keep their last verdict. The report's "tests and plans" table
+      scores every test FB and plan that evaluated a target, side by side. Options: (a) as built
+      (compare plans without changing the verdicts); (b) the latest run wins, whatever its tests.
+      Recommendation: (a); a plan that should count goes into the config (`plan = ...`).
+- [ ] **`run --plan`: which targets run** (provisional). Without `--target`, only the plan's
+      target is evaluated; with `--target`, the plan's target must be among them (else exit 2) and
+      the others keep their configured tests. `--dry-run` shows the selection and checks nothing.
+      The check of the plan's tests (`Runner.check` with the rendered suite, baseline on) is kept
+      in `session.plan_checks` per (sources, config, plan); a failed one is not reused. On the
+      codesys platform that check is one more CODESYS job per new plan (phase 4b's one-harness
+      `check` is not used for it: it lives in `app/run.check_override`, the one place to adapt).
+- [ ] **The overall verdict over several targets** (provisional, see "Decided" 2026-12-11):
+      dead if any target's verdict is dead, else live if any is live, else compile_error if any,
+      else equivalent if all are, else never-run. Stale: a dead verdict only when every dead
+      target verdict is stale; any other when any target verdict is stale. Documented in
+      `model/status.py`. Open only for confirmation.
+- [ ] **A stale `equivalent` verdict cannot be refreshed** when its run verdict was `dead` or the
+      mutant is not live: `verify --mutants` takes only `live` (author 2026-12-10), and the stale
+      equivalent hides the live run verdict. A stale equivalent of a live mutant still counts as
+      `equivalent (stale)`, not `live`, so verify does not select it. Options: (a) verify also takes
+      the mutants whose verdict in scope is a stale `equivalent`; (b) a stale equivalent falls back
+      to the run verdict (then verify selects it as live). Recommendation: (a).
+- [ ] **`report --html` prints to stdout** (provisional): redirect it to a file
+      (`mt4plc report --html > report.html`). The page is ASCII (other characters as references),
+      so the console code page does not matter. `--json` wins over `--html`. Option: `-o <file>`.
+- [ ] **A target's score in the report** uses that target's own verdicts on every mutant it owns,
+      the project score each mutant's combined verdict (so a shared helper mutant killed only by
+      another target's tests counts as live for this target). Line scores and the kill matrix use
+      the combined verdict in the report's scope. Confirm.
+- [ ] **Runs list ages** are coarse (`<1 min`, `12 min`, `5 h`, `3 d`) in the console and HTML;
+      the JSON has `age_s`. The report lists every run that evaluated a reported mutant, `run --plan`
+      ones too.
+- [ ] **`split_by_target` and a `dead` result without killing tests**: a part is dead only when it
+      has a kill qualified by its test FB. A runner that reports `dead` without test names (none
+      does today) would be recorded as `live` per target. Recommendation: keep; every runner
+      reports the failing tests.
+
 ### Plan errata found in phase 0 (the plan itself stays unchanged)
 - §5.0 says R5's 8 exclusions are in `manual_exclusions.jsonl`; for `HUMAN_DEC_TO_HEX_simple` they are only
   in `campaign.db` (`status = excluded`). R5's `expected.toml` carries them.
@@ -507,15 +560,24 @@ Later:
       plus a JSON job file (§4), only when it can be verified with real CODESYS runs.
 - [ ] **Web UI (later release)**: a local server over `app/`, using the event stream, the run lock and
       the report schema (§3.8). Open: framework, and whether it is read-only first.
-- [ ] **Shared POUs across targets** (provisional rule in §3.3a): a mutant in a POU owned by
-      several targets is evaluated by all their suites and is dead if any kills it. Confirm, or
-      choose "per-target verdicts" instead.
+- [x] **Shared POUs across targets** **(done in phase 6: per-target verdicts, author 2026-12-10;
+      the overall rule is "Decided" 2026-12-11, provisional)** (provisional rule in §3.3a): a mutant
+      in a POU owned by several targets is evaluated by all their suites and is dead if any kills
+      it. Confirm, or choose "per-target verdicts" instead.
 - [ ] **Large selections and hangs**: `--batch-size` to split one selection into several CODESYS
       runs; automatic bisection when a run hangs. Not in release 1.
 - [ ] **Known limitations to decide on later**: VAR_IN_OUT in the FB under test (currently refused
       at init); conversion time on large projects (SEQUENCE_8 > 3600 s).
 
 ## Decided
+- 2026-12-11 (author): **`run --plan <id>` overrides the selected target's tests for one run
+  only** (the config is not changed). The run records the plan id with its verdicts, so plans can
+  be compared. The override suite gets its own check, through the runner's check path, tested on
+  the fake platform (no CODESYS in phase 6). Done in phase 6; details and the provisional choices
+  in "Phase 6" above.
+- 2026-12-11 (phase 6, **provisional**, for the author to confirm): **the overall verdict of a
+  mutant over its targets** is dead if any target's verdict is dead; else live if any is live;
+  else compile_error if any; else equivalent if all are; else never-run (`model/status.combine`).
 - 2026-12-10 (author, during phase 5b): **no `# pragma: no mutate` may hide a mutant that a test
   kills or could kill.** Where a pragma's node would also hide a killable sibling, the pragma and its
   row are dropped, and the equivalent mutant stays a survivor, listed in the phase report with its
