@@ -429,3 +429,41 @@ The 1 xfail is `test_har_b2_a_comment_is_not_a_string` (HAR-B3). 9 snapshots pas
 | 1957cc7 | `step7`: aliases inlined in declaration parts only; alias of an alias resolved |
 | 2b2edac | `sources.project_name` case-insensitive |
 | (last) | this section |
+
+## Mutation gate (triager), round 2: after the code review
+
+One incremental run of `MT4PLC_MUTATE_JOBS=2 uv run nox -s mutate -- plcverif app`. The stats of
+run 3 were kept (log `build/mutate-run4.log`, not committed). It was run in turn with package B's
+mutation run: it started once no mutmut or pytest process was left in WSL, and it was bracketed by
+`/tmp/mt4plc-5b-rerun-started` and `/tmp/mt4plc-5b-rerun-done` for package A.
+
+| Run | Commit | Duration | `plcverif` | `app` |
+|---|---|---|---|---|
+| 4 | 17fc86c | 17 min (5 suspicious rerun) | **99.71 %**: killed 1689, survived 5, timeout 18 | **100.00 %**: killed 1953 |
+
+The gate passed. Survivors:
+- **The same 3 equivalent survivors in copied code** (P8 `"XX XX".join(dash)`, P12 `"input"` /
+  `"output"`). The HAR-B3 change to rule 3 (1427e5b) left **no survivor**: every mutant of the new
+  comment and `skipped` parts of the pattern is killed by the clean-room HAR-B3 tests (17fc86c). No
+  clause is needed.
+- `sources.project_name` (2b2edac): no survivor.
+- **Two in new code, `step7._replace_names`**, the `within` check added by 1957cc7:
+  `begin < start < end` and `begin <= start <= end`.
+  - Neither is equivalent on every input of the function. A name that starts exactly at a span's
+    begin or end tells them apart.
+  - Through `adapt`, they could only show for an alias named like a keyword (`VAR`, `TYPE`,
+    `FUNCTION`, ...), or not at all, since a span ends at a word boundary.
+  - So they are killed directly: **test**
+    `test_replace_names_within_spans_counts_the_start_and_not_the_end` pins the documented
+    half-open spans.
+  - I applied each mutant to the source by hand, and the test fails on both (577cb8e).
+
+No second mutation run was made for this test, so as not to hold up package A's run. The hand
+check above stands in for it, and the next `nox -s mutate` of `plcverif` will confirm it. No
+pragma, exclusion row, threshold or snapshot was changed. No new clause ids for the clean-room
+tester.
+
+| Commit | Change |
+|---|---|
+| 577cb8e | Test that kills run 4's two `step7._replace_names` survivors |
+| (last) | this section |
