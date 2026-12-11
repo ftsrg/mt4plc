@@ -245,17 +245,17 @@ def comparison_set(
         [pous[target_key][1], mutant_copy(target_key), *(text for _, text in pou_files)],
         [text for _, text in declared],
     )
+    # adapt returns the texts in the order it was given them, one for one
     original_text, mutant_text, *pou_texts = adapted.pous
     dependencies = [
-        (f"{DEPENDENCY_DIR}/{adapted.name(name)}.scl", text)
-        for (name, _), text in zip(pou_files, pou_texts, strict=True)
+        (f"{DEPENDENCY_DIR}/{adapted.name(name)}.scl", pou_texts[index])
+        for index, (name, _) in enumerate(pou_files)
     ]
-    for number, ((declared_name, _), adapted_text) in enumerate(
-        zip(declared, adapted.declarations, strict=True), start=1
-    ):
+    for index, (declared_name, _) in enumerate(declared):
+        adapted_text = adapted.declarations[index]
         if adapted_text is None:  # only type aliases, inlined
             continue
-        file = adapted.name(declared_name) if declared_name else f"declaration_{number}"
+        file = adapted.name(declared_name) if declared_name else f"declaration_{index + 1}"
         dependencies.append((f"{DEPENDENCY_DIR}/{file}.scl", adapted_text))
 
     return SourceSet(

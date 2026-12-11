@@ -158,16 +158,12 @@ def _replace_names(text: str, pattern: re.Pattern[str], names: Mapping[str, str]
 
     ``names`` has upper-case keys; the match is looked up in upper case.
     """
-    parts: list[str] = []
-    end = 0
-    for match in pattern.finditer(mask(text)):
+    # From the last match back, so that the positions of the earlier matches stay valid.
+    for match in reversed(list(pattern.finditer(mask(text)))):
         new = names.get(match.group("name").upper())
         if new is not None:
-            parts.append(text[end : match.start("name")])
-            parts.append(new)
-            end = match.end("name")
-    parts.append(text[end:])
-    return "".join(parts)
+            text = text[: match.start("name")] + new + text[match.end("name") :]
+    return text
 
 
 @dataclass(frozen=True)
@@ -191,19 +187,18 @@ class Adapted:
 
 def _split_aliases(text: str) -> tuple[dict[str, str], str]:
     """The aliases of a declaration text (upper-case name -> type), and the text without them."""
-    masked = mask(text)
     aliases: dict[str, str] = {}
-    kept: list[str] = []
-    end = 0
-    for match in _ALIAS.finditer(masked):
+    found: list[re.Match[str]] = []
+    for match in _ALIAS.finditer(mask(text)):
         body = match.group(2).partition(":=")[0].strip().rstrip(";").strip()
         if not body or body.upper().startswith("STRUCT") or body.startswith("("):
             continue
         aliases[match.group(1).upper()] = " ".join(body.split())
-        kept.append(text[end : match.start()])
-        end = match.end()
-    kept.append(text[end:])
-    return aliases, "".join(kept)
+        found.append(match)
+    # From the last alias back, so that the positions of the earlier ones stay valid.
+    for match in reversed(found):
+        text = text[: match.start()] + text[match.end() :]
+    return aliases, text
 
 
 def _resolve(aliases: dict[str, str]) -> dict[str, str]:
@@ -223,18 +218,19 @@ def _used_names(texts: Iterable[str]) -> dict[str, str]:
 
 
 def _reserved_renames(texts: Sequence[str]) -> tuple[dict[str, str], dict[str, str]]:
+    # A new name avoids every name of the job. Two new names never meet: they are made from
+    # different upper-case names, each starting with a letter (every reserved word and shape
+    # does), so "S7_<a>", "S7<n>_<b>" and "S7<m>_<c>" differ wherever the "_" or the number does.
     used = _used_names(texts)
-    taken = set(used)
     renamed: dict[str, str] = {}
     original: dict[str, str] = {}
     for upper in sorted(u for u in used if is_reserved(u)):
         spelling = used[upper]
         new = f"{PREFIX}_{spelling}"
         number = 1
-        while new.upper() in taken:
+        while new.upper() in used:
             number += 1
             new = f"{PREFIX}{number}_{spelling}"
-        taken.add(new.upper())
         renamed[upper] = new
         original[new] = spelling
     return renamed, original
@@ -265,7 +261,10 @@ def function_inputs(text: str) -> tuple[str, tuple[str, ...]] | None:
 
 
 def _arguments(masked: str, start: int) -> list[tuple[int, int]] | None:
-    """The argument spans of the call whose ``(`` ends just before ``start``; None if unclosed."""
+    """The argument spans of the call whose ``(`` ends just before ``start``; None if unclosed.
+
+    ``F()`` has one empty span, like ``F(x)`` one span: neither is rewritten.
+    """
     spans: list[tuple[int, int]] = []
     depth = 0
     begin = start
@@ -276,8 +275,6 @@ def _arguments(masked: str, start: int) -> list[tuple[int, int]] | None:
         elif char in _CLOSE:
             if depth == 0:
                 spans.append((begin, index))
-                if len(spans) == 1 and not masked[begin:index].strip():
-                    return []
                 return spans
             depth -= 1
         elif char == "," and depth == 0:
@@ -324,11 +321,12 @@ def named_calls(text: str, functions: Mapping[str, Sequence[str]]) -> str:
             chosen = (spans, inputs)  # the last one: no rewritable call inside it
         if chosen is None:
             return text
-        spans, inputs = chosen
-        for (begin, end), parameter in reversed(list(zip(spans, inputs, strict=True))):
+        spans, inputs = chosen  # as many spans as inputs
+        for index in reversed(range(len(spans))):  # the last first: earlier positions stay valid
+            begin, end = spans[index]
             argument = text[begin:end]
             indent = len(argument) - len(argument.lstrip())
-            text = f"{text[: begin + indent]}{parameter} := {text[begin + indent :]}"
+            text = f"{text[: begin + indent]}{inputs[index]} := {text[begin + indent :]}"
 
 
 def adapt(pous: Sequence[str], declarations: Sequence[str] = ()) -> Adapted:
