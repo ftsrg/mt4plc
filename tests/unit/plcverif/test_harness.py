@@ -583,6 +583,58 @@ def test_har_t2_the_interface_type_ends_at_the_first_assignment(tmp_path: Path) 
     assert "original(s := s);" in out
 
 
+def test_interface_reader_cuts_a_declaration_at_the_first_semicolon_even_in_a_string(
+    tmp_path: Path,
+) -> None:
+    # contract, export_comparison_sources: the reader does not follow HAR-B2; the type is the text
+    # before the first ":=" and the next declaration must start a line
+    src = (
+        "VAR_INPUT\n  s : STRING := 'a;b';\n  n : INT;\nEND_VAR\nVAR_OUTPUT\n  y : BOOL;\nEND_VAR\n"
+    )
+    out = export(tmp_path, original=src)[2].read_text(encoding="utf-8")
+    assert "VAR_INPUT\n  s : STRING;\n  n : INT;\nEND_VAR\n" in out
+    assert "original(s := s, n := n);" in out
+
+
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        "  s : STRING := 'END_VAR';\n  n : INT;\n",  # END_VAR inside a string
+        "  s : STRING; (* END_VAR *)\n  n : INT;\n",  # inside a comment: s is read, n is not
+    ],
+)
+def test_interface_block_ends_at_the_first_end_var_even_inside_a_string_or_a_comment(
+    tmp_path: Path, inputs: str
+) -> None:
+    src = f"VAR_INPUT\n{inputs}END_VAR\nVAR_OUTPUT\n  y : BOOL;\nEND_VAR\n"
+    out = export(tmp_path, original=src)[2].read_text(encoding="utf-8")
+    assert "n : INT" not in out
+    assert "n := n" not in out
+
+
+def test_interface_end_var_inside_a_string_leaves_no_input(tmp_path: Path) -> None:
+    # contract: the block text is "  s : STRING := '", which has no ";": no input at all
+    src = (
+        "VAR_INPUT\n  s : STRING := 'END_VAR';\n  n : INT;\nEND_VAR\n"
+        "VAR_OUTPUT\n  y : BOOL;\nEND_VAR\n"
+    )
+    out = export(tmp_path, original=src)[2].read_text(encoding="utf-8")
+    assert out.startswith("FUNCTION_BLOCK aggr\nVAR_INPUT\n\nEND_VAR\n")
+    assert "  original();" in out
+
+
+def test_interface_end_var_inside_a_comment_keeps_the_declarations_before_it(
+    tmp_path: Path,
+) -> None:
+    src = (
+        "VAR_INPUT\n  a : INT; (* END_VAR *)\n  b : INT;\nEND_VAR\n"
+        "VAR_OUTPUT\n  y : BOOL;\nEND_VAR\n"
+    )
+    out = export(tmp_path, original=src)[2].read_text(encoding="utf-8")
+    assert "VAR_INPUT\n  a : INT;\nEND_VAR\n" in out
+    assert "original(a := a);" in out
+
+
 # Rule 3, phase 5b clauses HAR-B1 and HAR-B2 (author's decision of 2026-12-10). Quirk (b), kept,
 # follows further down.
 
@@ -717,13 +769,103 @@ def test_har_b2_a_quote_in_the_type_leaves_the_line_unchanged(source: str) -> No
     assert norm(source) == source
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="old comment behaviour, replaced in phase 5b round 3 (contract HAR-B3); the clean-room "
-    "tester rewrites this test",
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("x : INT := 5 'a';", "x : INT;"),  # a closed string may follow other characters
+        ("x : INT := 5 'a'; // c", "x : INT; // c"),
+        ("x : INT := 5 'a;b';", "x : INT;"),
+    ],
 )
-def test_har_b2_a_comment_is_not_a_string() -> None:
-    assert norm("x : INT := 5 (* ; *);") == "x : INT; *);"
+def test_har_b2_a_closed_string_may_follow_other_characters(source: str, expected: str) -> None:
+    assert norm(source) == expected
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "x : INT := 5 'a;",  # the unclosed quote starts after other characters
+        'x : INT := 5 "a;',
+        "x : INT := 5 'a' 'b;",  # ... after a closed string
+        "x : INT := 'a'b';",
+    ],
+)
+def test_har_b2_an_unclosed_quote_anywhere_in_the_value_leaves_the_line_unchanged(
+    source: str,
+) -> None:
+    assert norm(source) == source
+
+
+@pytest.mark.parametrize("source", ["x : A;B := 5;", "x : INT; y := 5;"])
+def test_har_b1_a_semicolon_anywhere_in_the_type_leaves_the_line_unchanged(source: str) -> None:
+    assert norm(source) == source
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("x : INT := 5 (* don't *);", "x : INT;"),  # the quote in the comment opens no string
+        ("x : INT := 5 (* a;b *);", "x : INT;"),
+        ("x : INT := 5 (* ; *);", "x : INT;"),
+        ("x : INT := (* c *) 5;", "x : INT;"),  # a value may start with a comment
+        ('x : INT := 5 (* "q" *) + 1;', "x : INT;"),
+        ("x : INT := 5 (* 'q;r *);", "x : INT;"),
+        ("x : INT := 5 (* a;b *) (* c;d *);", "x : INT;"),
+        ("x : INT := 5 (* a;b *); (* tail *)", "x : INT; (* tail *)"),
+        ("x : INT := 5 / 2;", "x : INT;"),  # a "/" not followed by "/" is a plain character
+        ("x : INT := (1 + 2) * 3;", "x : INT;"),  # a "(" not followed by "*" is plain
+        ("  x : INT := 5 (* a;b *);\r\n", "  x : INT;\r\n"),
+        ("s : STRING := '(* ;';", "s : STRING;"),  # a comment opener inside a string is text
+        ("s : STRING := '//;';", "s : STRING;"),
+    ],
+)
+def test_har_b3_a_comment_in_the_value_is_skipped(source: str, expected: str) -> None:
+    assert norm(source) == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("x : INT := 5; // a;b", "x : INT; // a;b"),  # a comment after the ";" is kept
+        ("x : INT := 5; (* a;b *)", "x : INT; (* a;b *)"),
+        ("x : INT := 5; // don't", "x : INT; // don't"),
+    ],
+)
+def test_har_b3_a_comment_after_the_semicolon_is_part_of_the_rest(
+    source: str, expected: str
+) -> None:
+    assert norm(source) == expected
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "x : INT := 5 (* a;b",  # the comment is not closed on its line
+        "x : INT := 5 (* a *) (* b;",
+        "x : INT := 5 (*",
+        "x : INT := 5 (* a;b\n*);",  # a (* comment is closed on the same line
+        "x : INT := 5 // c;",  # a ";" after "//" is inside the comment
+        "x : INT := 5 // c",
+        "x : INT := 5 // a;b;",
+    ],
+)
+def test_har_b3_an_unclosed_comment_or_a_line_comment_leaves_the_line_unchanged(
+    source: str,
+) -> None:
+    assert norm(source) == source
+
+
+@given(
+    value=_values(),
+    comment=st.text(alphabet="abc xyz;'\"(/", max_size=8),
+    rest=st.text(alphabet="abc ;'\"/(*)", max_size=10),
+)
+def test_har_b3_property_a_comment_piece_never_ends_the_value(
+    value: str, comment: str, rest: str
+) -> None:
+    # hand-built from the clause: ";" and quotes inside "(* ... *)" are plain characters
+    line = f"v : STRING := {value} (* {comment} *) + 1;{rest}"
+    assert norm(line) == f"v : STRING;{rest}"
 
 
 def test_har_b2_a_semicolon_after_the_string_ends_the_value_even_with_a_later_string() -> None:
