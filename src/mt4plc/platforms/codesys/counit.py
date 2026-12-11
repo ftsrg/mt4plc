@@ -8,6 +8,14 @@
 bodies and the generated text are the campaign's. The contract is
 ``docs/contracts/counit.md``; the changes beyond names and types are listed in the phase 3 report.
 
+Changes after checkpoint 3 (approved by the author, 2026-12-10; no change of output): P2, the dead
+``if ...isdigit(): return "INT"`` of ``infer_type`` is gone; P5, ``format_iec_literal`` tests only
+``startswith('"')`` in the branch where the value is wrapped in quotes; P6, the suffix of a state
+is left out only for ``none`` (``----`` and ``""`` give the same identifier either way). P1, P3 and
+P4 (the ``"UTF-8"`` spelling, the default of ``target_type or ""``, the letter cases of the hex
+pattern under ``IGNORECASE``) were equivalent mutants; they stay in the mutation run as survivors
+left on purpose, because a pragma on those lines would also hide mutants that tests kill.
+
 Nothing here reads or writes files: the glue to plans, projects and manifests is ``renderer.py``.
 """
 
@@ -40,7 +48,8 @@ def sanitize_test_method_name(test_name: str) -> str:
       in deep CODESYS 4 directory hierarchies (*.fb.st^/*.meth.st)
     - Deterministic and collision-free
     """
-    h = hashlib.md5(test_name.encode("utf-8")).hexdigest()[:8]
+    data = test_name.encode("utf-8")
+    h = hashlib.md5(data).hexdigest()[:8]
     return f"m_{h}"
 
 
@@ -67,8 +76,6 @@ def infer_type(val_str: str) -> str:
         return "ARRAY"
     if val_str.startswith("'") or val_str.startswith('"'):
         return "STRING"
-    if val_str.lstrip("-").isdigit():
-        return "INT"
     return "INT"
 
 
@@ -93,7 +100,12 @@ def format_iec_literal(val_str: str, target_type: str | None = None) -> str:
             val_str = inner
 
     # Format hex
-    val_str = re.sub(r"0x([0-9a-fA-F]+)", r"16#\1", val_str, flags=re.IGNORECASE)
+    val_str = re.sub(
+        r"0x([0-9a-fA-F]+)",
+        r"16#\1",
+        val_str,
+        flags=re.IGNORECASE,
+    )
     # Format time
     if target_upper == "TIME" and not (
         val_str.upper().startswith("T#") or val_str.upper().startswith("TIME#")
@@ -106,7 +118,7 @@ def format_iec_literal(val_str: str, target_type: str | None = None) -> str:
             or (val_str.startswith('"') and val_str.endswith('"'))
         ):
             val_str = f"'{val_str}'"
-        elif val_str.startswith('"') and val_str.endswith('"'):
+        elif val_str.startswith('"'):
             val_str = f"'{val_str[1:-1]}'"
     return val_str
 
@@ -139,7 +151,7 @@ sut.FB_Init(bInitRetains := FALSE, bInCopyCode := FALSE);
 
         meth_st += "// Arrange: Inputs\n"
         in_out_args = []
-        state_suffix = f"_{state_name}" if state_name not in ["----", "", "none"] else ""
+        state_suffix = f"_{state_name}" if state_name != "none" else ""
         for var_name, value in sdata["i"]:
             v_upper = var_name.upper()
             target_type = var_types.get(v_upper)
@@ -202,7 +214,7 @@ def suite_fb_st(
     for unique_test_name, states in tests.items():
         for state_name, sdata in states.items():
             provided_in_out = set()
-            state_suffix = f"_{state_name}" if state_name not in ["----", "", "none"] else ""
+            state_suffix = f"_{state_name}" if state_name != "none" else ""
             for var_name, value in sdata["i"]:
                 v_upper = var_name.upper()
                 target_type = var_types.get(v_upper)

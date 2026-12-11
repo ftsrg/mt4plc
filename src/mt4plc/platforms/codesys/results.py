@@ -11,12 +11,20 @@ pinned in ``docs/reference-pins.md``. Changes:
   ``fbTestSuiteReal_T<k>``, the suite of mutant ``<id>`` for target ``k`` is
   ``fbTestSuiteMutant_<id>_T<k>``. Results are keyed by ``(mutant id, k)``;
 * the baseline check is per target: :class:`CoUnitBaselineFailure` lists the failed tests of each
-  target, and ``check_baseline=False`` returns the mutant outcomes without it.
+  target, and ``check_baseline=False`` returns the mutant outcomes without it;
+* checkpoint 3 (no change of behaviour): the namespace strip of a tag is one helper,
+  ``_local_name``, written with ``rpartition`` (``tag.rsplit("}", 1)[-1]`` had mutants that no
+  input can tell apart, and a pragma would have hidden killable ones with them).
 """
 
 import re
 import xml.etree.ElementTree as ET
 from enum import StrEnum
+
+
+def _local_name(tag: str) -> str:
+    """An element's tag without its ``{namespace}`` prefix."""
+    return tag.rpartition("}")[2]
 
 
 class MutantStatus(StrEnum):
@@ -90,7 +98,7 @@ class CoUnitResultParser:
 
         results: dict[tuple[str, int], MutantStatus] = {}
         for testcase in root.iter():
-            if testcase.tag.rsplit("}", 1)[-1] != "testcase":
+            if _local_name(testcase.tag) != "testcase":
                 continue
             name = testcase.attrib.get("classname", "")
             match = _MUTANT_SUITE.search(name)
@@ -99,11 +107,11 @@ class CoUnitResultParser:
 
             key = (match.group(1).lower(), int(match.group(2)))
             has_error = any(
-                child.tag.rsplit("}", 1)[-1] == "error"
+                _local_name(child.tag) == "error"
                 for child in testcase
             )
             failed = has_error or any(
-                child.tag.rsplit("}", 1)[-1] == "failure"
+                _local_name(child.tag) == "failure"
                 for child in testcase
             )
             outcome = (
@@ -131,7 +139,7 @@ class CoUnitResultParser:
         root = ET.parse(xml_file_path).getroot()
         found: set[int] = set()
         for testcase in root.iter():
-            if testcase.tag.rsplit("}", 1)[-1] != "testcase":
+            if _local_name(testcase.tag) != "testcase":
                 continue
             match = _BASELINE_SUITE.search(testcase.attrib.get("classname", ""))
             if match is not None:
@@ -147,7 +155,7 @@ class CoUnitResultParser:
         """Return failed test names/messages from the real test suite."""
         failures: dict[int, list[str]] = {}
         for testcase in root.iter():
-            if testcase.tag.rsplit("}", 1)[-1] != "testcase":
+            if _local_name(testcase.tag) != "testcase":
                 continue
             classname = testcase.attrib.get("classname", "")
             match = _BASELINE_SUITE.search(classname)

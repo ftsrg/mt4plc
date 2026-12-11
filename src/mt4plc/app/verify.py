@@ -1,8 +1,10 @@
 """``verify plcverif`` (plan §3.5, §3.6): PLCverif equivalence checks of a selection of mutants.
 
-* ``--mutants`` selects by derived status, ``live`` by default; ``all`` selects every mutant that
-  is not excluded (provisional: the plan names only ``live``). Excluded and obsolete mutants are
-  never analysed, nor are mutants of POUs no configured target owns.
+* ``--mutants`` takes only ``live`` (author, 2026-12-10): the mutants whose derived status is
+  live (excluded, obsolete, equivalent and never-run mutants have other statuses). Mutants of POUs
+  no configured target owns are not analysed. Mutants in a METHOD or PROPERTY are skipped, with a
+  message naming how many: the harness compares POU bodies (STEP 7 SCL has no methods), so they
+  could only be ``source_generation_error``.
 * Each mutant is analysed against one target that owns its POU (provisional, TODO.md): the
   target whose FB is the POU, else the first owner whose FB reaches the POU through its calls.
   A POU no owner reaches (for example a helper only a METHOD or the test FB calls) gets
@@ -34,7 +36,7 @@ from typing import TYPE_CHECKING
 
 from mt4plc.app.events import MUTANT_RESULT, Event, log, stage
 from mt4plc.app.mutants import verdicts
-from mt4plc.app.selection import STATUS_VALUES, Selection, owners_of
+from mt4plc.app.selection import owners_of
 from mt4plc.app.workspace import WORK_DIR, open_workspace
 from mt4plc.config.env import NUSMV, PLCVERIF, lookup
 from mt4plc.errors import ToolFailure, UsageError
@@ -71,8 +73,7 @@ if TYPE_CHECKING:
     from mt4plc.plans import TestPlan
     from mt4plc.platforms.base import Project
 
-ALL = "all"
-MUTANT_CHOICES = (ALL, *STATUS_VALUES)
+MUTANT_CHOICES = (MutantStatus.LIVE.value,)
 DEFAULT_NUSMV_TIMEOUT_S = 60
 PLAN_DIR = "plans"
 SUMMARY_FILE = "summary.json"
@@ -134,23 +135,23 @@ def tool_from_env(project_dir: Path, environ: Mapping[str, str] | None = None) -
 
 
 def _select(
-    ws: Workspace, session: Session, mutants: str, resolve: Resolver
-) -> list[tuple[Mutant, Target]]:
-    """The mutants to analyse, each with the target it is analysed against (see :func:`_owner`)."""
-    selection = Selection() if mutants == ALL else Selection(statuses=(mutants,))
+    ws: Workspace, session: Session, resolve: Resolver
+) -> tuple[list[tuple[Mutant, Target]], int]:
+    """The live mutants to analyse, each with its target (see :func:`_owner`), and how many live
+    mutants in a METHOD or PROPERTY were skipped.
+    """
     current = verdicts(ws, session)
     chosen: list[tuple[Mutant, Target]] = []
+    skipped = 0
     for mutant in session.mutants:
-        verdict = current[mutant.id]
         owners = owners_of(mutant.pou, ws.config.targets)
-        if (
-            mutant.excluded is None
-            and verdict.status is not MutantStatus.OBSOLETE
-            and owners
-            and selection.matches_status(verdict)
-        ):
+        if current[mutant.id].status is not MutantStatus.LIVE or not owners:
+            continue
+        if mutant.ref.child is not None:
+            skipped += 1
+        else:
             chosen.append((mutant, _owner(mutant.pou, owners, resolve)))
-    return chosen
+    return chosen, skipped
 
 
 def _owner(pou: str, owners: Sequence[Target], resolve: Resolver) -> Target:
@@ -194,13 +195,6 @@ def _analyse_one(
     resolve: Resolver,
     declarations: Sequence[str],
 ) -> MutantAnalysis:
-    if mutant.ref.child is not None:
-        return failed_to_build(
-            mutant.id,
-            target.fb,
-            f"the PLCverif harness compares POU bodies only; {mutant.id} is in "
-            f"{mutant.pou}.{mutant.ref.child}",
-        )
     try:
         source = ws.project.read(mutant.ref)
         source_set = comparison_set(
@@ -240,18 +234,25 @@ def verify_plcverif(
 ) -> VerifyOutcome:
     """Analyse the selected mutants with PLCverif; ``tool`` replaces the real one (tests)."""
     if mutants not in MUTANT_CHOICES:
-        raise UsageError(f"--mutants: {mutants!r} is not one of {', '.join(MUTANT_CHOICES)}")
+        raise UsageError(f"--mutants: {mutants!r}: verify analyses live mutants only")
     if nusmv_timeout_s <= 0:
         raise UsageError("--nusmv-timeout must be a positive number of seconds")
     ws = open_workspace(config_path, services)
-    if not _select(ws, ws.load_session(), mutants, _resolver(ws.project)):
+    found, skipped = _select(ws, ws.load_session(), _resolver(ws.project))
+    if skipped:
+        log(
+            ws.on_event,
+            f"{skipped} live mutants in a METHOD or PROPERTY skipped: the PLCverif harness "
+            "compares POU bodies only",
+        )
+    if not found:
         log(ws.on_event, f"no mutant matches --mutants {mutants}; nothing to analyse")
         return VerifyOutcome(analysis_id=None, nusmv_timeout_s=nusmv_timeout_s)
     tool = tool if tool is not None else tool_from_env(ws.config.root)
     with ws.run_lock("verify plcverif"):
         session = ws.load_session()
         resolve = _resolver(ws.project)
-        chosen = _select(ws, session, mutants, resolve)
+        chosen, _ = _select(ws, session, resolve)
         declarations = ws.project.declarations()  # read once: an error here loses no result
         analysis_id = f"v{len(session.analyses) + 1:04d}"
         workdir = ws.state_dir / WORK_DIR / analysis_id

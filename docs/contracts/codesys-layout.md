@@ -122,8 +122,10 @@ Written by the triager from the phase 4 mutation run; each was checked against t
   `C:\x`, `Path("//?/C:/x")` gives `C:/x`; on POSIX both are single-name paths, compare
   `str(...)`), any other path is returned unchanged (`Path("/a/b")`, `Path("C:/a")`).
 - **L-T2 (`to_extended_path`, the Windows branch).** The branch depends only on `os.name ==
-  "nt"`, `str(p)` and `os.path.abspath`: with `os.name` set to `"nt"` for the call (e.g.
-  `monkeypatch.setattr(layout.os, "name", "nt")`; pathlib and `os.path` keep the host's flavour),
+  "nt"`, `str(p)` and `os.path.abspath`: with the module's `os` replaced for the call by an
+  object with `name = "nt"` and the host's `path` (e.g. `monkeypatch.setattr(layout, "os",
+  types.SimpleNamespace(name="nt", path=os.path))`; setting the global `os.name` would also
+  change pathlib, so do not),
   `to_extended_path("/x/y")` is `Path("\\?\\" + os.path.abspath("/x/y"))`, and a path whose
   text starts with `\?\` or `//?/` is returned as `Path(text)` unchanged. With any other
   `os.name` the path is returned as `Path(p)`.
@@ -132,14 +134,16 @@ Written by the triager from the phase 4 mutation run; each was checked against t
   exactly one CODESYS 4 application directory under <project_root>, found <n>`; `Multiple
   POU/object declarations are not supported in one source file: <relative_path> (<kind> <name>,
   <kind> <name>)` (each declaration as `<kind> <name>`, joined by `, `); `Object '<name>' is
-  represented by multiple source files in the same parent: <previous path> and <relative_path>`;
+  represented by multiple source files in the same parent: <previous relative_path> and
+  <relative_path>` (both relative to the project root, see L-U1);
   and the wrapped JSON errors `Invalid CODESYS 4 device metadata: <path>: <reason>`, `Invalid
   CODESYS 4 library metadata: <path>: <reason>`, `Invalid CODESYS 4 task configuration: <path>:
   <reason>`, where `<reason>` is one of (exact): `managed library reference has no libraryId`,
   `placeholder library reference has no placeholder`, `no CODESYS 3.5 default resolution is known
   for placeholder '<p>'`, `taskGroups must be an array`, `task group must be an object`, `task
   group has no groupName`, `task group tasks must be an object`, `task must have a string name and
-  object value`, `invalid task fields: <task>`, `invalid task interval or priority: <task>`,
+  object value`, `invalid task fields: <task>` (also for a non-`int` interval or priority: the type check comes
+  first, L-U2), `invalid task interval or priority: <task>`,
   `invalid task watchdog settings: <task>`, `task interval is not a whole number of milliseconds:
   <task>`. Test them with `==` or an anchored match (a substring match also accepts a longer
   text).
@@ -149,3 +153,52 @@ Written by the triager from the phase 4 mutation run; each was checked against t
   interval of `1` (µs) passes the positivity check and fails as `task interval is not a whole
   number of milliseconds: <task>`. `interval_ms` is an `int` (`interval // 1000`: `20000` gives
   `20`, `type(...) is int`).
+
+## Checkpoint 3 clean-up
+
+Decided by the author on 2026-12-10 (TODO.md). **The change beyond §9.0** is L-U1; L-U2 states
+behaviour as found; L-U3 and L-U4 record a simplification and the encoding constants (no change of
+behaviour).
+
+- **L-U1 (the "same parent" message names both files by their relative path; change beyond
+  §9.0).** The message is `Object '<name>' is represented by multiple source files in the same
+  parent: <A> and <B>`, where `<A>` is the `relative_path` of the file that came first in the
+  layout's order and `<B>` the `relative_path` of the second, both as `str(Path)` relative to the
+  project root (no `\\?\` prefix, no absolute path, on every OS). The copied code printed `<A>` as
+  the absolute path (with the `\\?\` prefix on Windows) and `<B>` as relative. Which pair of files
+  is reported is unchanged: `<B>` is the first file, in the layout's order, whose key (parent
+  object, object name) was already seen, and `<A>` the earlier file with that key. The layout's
+  order is `sorted()` of the absolute `Path` objects of the files (`PurePath` ordering, component
+  by component, case-insensitive on Windows), not of their strings; the sort key is the absolute
+  path, the printed paths are the relative ones.
+  Example: a project with `Application.iecapp^/X.fb.st` and `Application.iecapp^/X.fn.st` (relative
+  to the `*.fbsdev` folder, which is the project root) gives `Object 'X' is represented by multiple
+  source files in the same parent: Application.iecapp^/X.fb.st and Application.iecapp^/X.fn.st`
+  (the platform's separators; `str(Path(...))`).
+- **L-U2 (reason of an invalid interval or priority, L-T3).** A task whose `interval` or
+  `priority` is not an `int` (a string, a float, `null`)
+  is `invalid task fields: <task>`, not `invalid task interval or priority: <task>`: the check
+  that the fields have the right types is made first. `invalid task interval or priority: <task>`
+  is for `int` values that are not positive (see L-T4 for the exact cases).
+- **L-U3 (simplification, no behaviour change).** `_infer_parent_object_name` had a branch
+  `if parent.name == source_path.parent.name: continue` as the last statement of the loop body;
+  a `continue` there does nothing, so it is removed. The L-T clauses and the existing tests are
+  unchanged.
+- **L-U4 (encoding constants).** The text encoding names are the constants of `mt4plc.textfile`
+  (same values).
+
+## Mutation triage clauses (checkpoint 3)
+
+Written by the triager from the clean-up mutation run of 2026-12-11
+(`docs/phase-reports/cleanup-checkpoint3.md`, "Mutation gate (triager)"); checked against the
+copied code. No code change.
+
+- **L-U5 (the JSON metadata files are read as UTF-8).** `Devices/DeviceTree.json`,
+  `Libraries.json` and `TaskConfiguration.json` are read as UTF-8, also under
+  `windows_text_defaults`. A non-ASCII value comes out unchanged: a `deviceName` `Łódź`, a
+  `ManagedLibrary` `libraryId` `Łódź, 1.0 (x)`, a task named `Łódź`. A `Placeholder`
+  reference is read from the same `Libraries.json`, so a file with a known placeholder and a
+  second reference holding `Łódź` gives that placeholder's resolution. Read as cp1252, the
+  same bytes do not decode (`Ł` is `C5 81` in UTF-8, and `81` is undefined in cp1252), and the
+  layout would raise `Codesys4ProjectError`. The existing test with non-ASCII text covers only the
+  `.st` sources.

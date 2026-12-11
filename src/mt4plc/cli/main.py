@@ -350,7 +350,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--mutants",
         default="live",
         choices=MUTANT_CHOICES,
-        help="the mutants to analyse, by status, or all (default: %(default)s)",
+        help="the mutants to analyse: live ones only (default: %(default)s); mutants in a "
+        "METHOD or PROPERTY are skipped",
     )
     p.add_argument(
         "--nusmv-timeout",

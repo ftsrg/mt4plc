@@ -28,6 +28,15 @@ mutant source:
   An initial value after `:=` is dropped from the type, and the type is stripped.
 - Only one name per line is read: a line like `a, b : INT;` is not matched.
 - `VAR_IN_OUT` blocks are not inputs. (The regex needs `VAR_INPUT` exactly.)
+- **This reader does not follow rule 3's HAR-B2** (checked against the code, phase 5b triage). A
+  declaration ends at the first `;` after its `:`, inside a string literal or not. The type is
+  the text before the first `:=` (HAR-T2), so a `;` inside an initial value does not change the
+  type: `VAR_INPUT` / `  s : STRING := 'a;b';` / `  n : INT;` / `END_VAR` declares
+  `("s", "STRING")` and `("n", "INT")`. The rest of the line after that first `;` (`b';`) is not
+  read, as for any other line (the next declaration must start a line).
+- The block ends at the first whole word `END_VAR`, inside a string literal or a comment too:
+  `VAR_INPUT` / `  s : STRING := 'END_VAR';` / `  n : INT;` / `END_VAR` declares **no** input (the
+  block text is `  s : STRING := '`, which has no `;`). **quirk (kept, copy-first)**; see TODO.md.
 
 If there are no inputs and no outputs, it raises
 `ValueError("PLCverif comparison requires I/O declarations for <original_name>")` before writing
@@ -93,25 +102,18 @@ This applies three regex rewrites, in order:
    rule works per line (`^`/`$` at line boundaries):
    - the line starts (after optional indentation) with a plain identifier, then `:`, then the
      type, then `:=`;
-   - `<type>` and `<value>` are taken up to the **first `;`** on the line; neither may be empty;
-   - everything from that first `;` to the end of the line (`<rest>`, e.g. a comment) is kept;
+   - `<type>` ends before the `:=`, and `<value>` ends at the **first `;` outside a string
+     literal and outside a comment** (phase 5b: HAR-B2, HAR-B3); neither may be empty or
+     whitespace only (phase 5b: HAR-B1);
+   - everything from that `;` to the end of the line (`<rest>`, e.g. a comment) is kept;
    - whitespace before `:=` is dropped with the value; the type keeps its own spacing.
 
-   So a value that itself contains `;` is cut at that `;`: `s : STRING := 'a;b';` becomes
-   `s : STRING;b';`. **quirk (kept, copy-first)**: this breaks the ST text; it is a latent bug of
-   the old tool, and none of R1–R3's PLCverif sources trigger it. Assignments such as `x := 1;` are
-   not changed (no `: <type>`), nor are lines without a `;`. A trailing `\r` (CRLF text) is part of
-   `<rest>` and is kept.
+   Assignments such as `x := 1;` are not changed (no `: <type>`), nor are lines without a `;`. A
+   trailing `\r` (CRLF text) is part of `<rest>` and is kept.
 
-   **"Not empty" means at least one character, and whitespace counts.** Only a type or value with
-   no character at all is refused; a type or value made only of spaces is accepted and dropped like
-   any other. **quirk (kept, copy-first)**: such a line is not a valid declaration, and the rewrite
-   does not repair it.
-   - `x :  := 5;` becomes `x :  ;` (the type is the space before `:=`; the colon and both spaces
-     are kept).
-   - `x : := 5;` becomes `x : ;`.
-   - `x : INT := ;` and `x : INT :=  ;` become `x : INT;` (the value is a space).
-   - Unchanged, because a part is truly empty: `x : INT :=;` (no value), `x ::= 5;` (no type).
+   *Replaced in phase 5b:* the old tool cut a value at its first `;` even inside a string
+   (`s : STRING := 'a;b';` became `s : STRING;b';`), and accepted a whitespace-only type or value
+   (`x :  := 5;` became `x :  ;`). The exact rules now are clauses HAR-B1 to HAR-B3 below.
 
    **The whitespace around `:=` may span line breaks.** The type and the value themselves never
    contain a line break (CR or LF), but the whitespace after `:=`, and the whitespace before `:=`,
@@ -124,7 +126,7 @@ This applies three regex rewrites, in order:
    - `a : INT := 1;\r\nb : INT :=\r\n2;\r\n` becomes `a : INT;\r\nb : INT;\r\n` (the `\r\n` inside
      the second declaration goes, the one after each `;` stays).
    - Unchanged: `x : INT :=\n;` (after the line break the value would be empty), and `x :\n:= 5;`
-     (the type would be the line break).
+     (the type would start with the line break).
    - The whitespace before and after the `:` may also span a line break, but that line break is
      kept (it is not part of the dropped text): `x\n: INT := 5;` becomes `x\n: INT;`.
 
@@ -161,3 +163,72 @@ Each clause sharpens a rule above. Checked against the code.
   value, the type is the stripped text before the **first** `:=`, even when the value contains
   another `:=`: `VAR_INPUT` / `  s : STRING := 'a:=b';` / `END_VAR` declares `("s", "STRING")`,
   so the harness line is `  s : STRING;`.
+
+## Phase 5b changes
+
+Author's decision of 2026-12-10 (checkpoint 3-5): rule 3's quirks (a) and (c) are fixed (HAR-B1,
+HAR-B2; HAR-B3 followed from the code review of 2026-12-11); quirk (b)
+(the whitespace around `:=` may span line breaks, and the declaration is then joined into one line)
+is kept. These are changes beyond §9.0. Rules 1 and 2, `export_comparison_sources` and every other
+part of rule 3 above are unchanged.
+
+- **HAR-B1, a whitespace-only type or value is refused.** The type and the value each start with
+  a character that is not whitespace (space, tab, CR, LF) and not `;`. A line whose type or value
+  is empty or made only of whitespace is left unchanged:
+  - unchanged: `x :  := 5;`, `x : := 5;`, `x : INT := ;`, `x : INT :=  ;`, and (as before)
+    `x : INT :=;`, `x ::= 5;`, `x : INT :=\n;`, `x :\n:= 5;`;
+  - still rewritten: `x : INT := 5;` becomes `x : INT;`; `x :INT:=5;` becomes `x :INT;`;
+    `x : INT :=\n5;` becomes `x : INT;` (quirk (b), kept).
+  - The type holds no `;` anywhere, not only at its start (nor a quote or a line break, see
+    HAR-B2 and rule 3 above). A line whose text between the `:` and the `:=` has a `;` is left
+    unchanged: `x : A;B := 5;` and `x : INT; y := 5;` stay as they are. (The value may hold `;`
+    only inside string literals, HAR-B2, and comments, HAR-B3.)
+- **HAR-B2, a `;` inside a string literal does not end the value.** The value is a sequence of
+  string literals and other characters, and ends at the first `;` that is not inside a string
+  literal. A string literal is `'...'` or `"..."` on one line; inside it, `$` followed by any
+  character (other than a line break) is one escaped character, so `$'` does not close a `'...'`
+  string and `$"` does not close a `"..."` string.
+  - `s : STRING := 'a;b';` becomes `s : STRING;`.
+  - `s : STRING := 'a;b'; // c;d` becomes `s : STRING; // c;d` (the rest starts at the `;` after
+    the string).
+  - `w : WSTRING := "a;b";` becomes `w : WSTRING;`.
+  - `s : STRING := 'it$'s;x';` becomes `s : STRING;`.
+  - A string that is not closed on its line makes the line unchanged:
+    `s : STRING := 'abc;` and `s : STRING := 'a := b;` stay as they are. This holds wherever the
+    unclosed quote starts in the value, also after other characters or after a closed string:
+    `x : INT := 5 'a;`, `x : INT := 5 "a;`, `x : INT := 5 'a' 'b;` and `x : INT := 'a'b';`
+    stay as they are. A closed string may follow other characters: `x : INT := 5 'a';` becomes
+    `x : INT;`, and `x : INT := 5 'a'; // c` becomes `x : INT; // c`.
+  - The type holds no quote character (`'` or `"`): a declaration whose text before `:=` has one
+    is left unchanged.
+  - Comments in the value are covered by HAR-B3. (Before HAR-B3, `x : INT := 5 (* ; *);` became
+    `x : INT; *);`; that is replaced.)
+- **HAR-B3, a `;` inside a comment does not end the value, and a quote inside a comment opens no
+  string** (code review of phase 5b, 2026-12-11; a change beyond §9.0). The value is a sequence of
+  string literals (HAR-B2), comments and other characters. A comment is `(* ... *)` closed on the
+  same line, or `//` up to the end of the line. Inside a comment, `;`, `'` and `"` are plain
+  characters. A `(` not followed by `*`, and a `/` not followed by `/`, are other characters.
+  - `x : INT := 5 (* don't *);` becomes `x : INT;` (before HAR-B3 the quote made the line
+    unchanged, and before phase 5b it became `x : INT;` too).
+  - `x : INT := 5 (* a;b *);` becomes `x : INT;`.
+  - `x : INT := 5 (* ; *);` becomes `x : INT;`.
+  - `x : INT := (* c *) 5;` becomes `x : INT;` (a value may start with a comment).
+  - `x : INT := 5 (* "q" *) + 1;` becomes `x : INT;`.
+  - `x : INT := 5 / 2;` and `x : INT := (1 + 2) * 3;` become `x : INT;` (no comment).
+  - A `(*` comment that is not closed on its line makes the line unchanged:
+    `x : INT := 5 (* a;b` stays as it is.
+  - A `//` comment runs to the end of the line, so a `;` after it is inside it: `x : INT := 5 // c;`
+    stays as it is (no `;` ends the value).
+  - A comment after the `;` is part of `<rest>` and is kept, as before: `x : INT := 5; // a;b`
+    becomes `x : INT; // a;b`.
+  - No R1–R6 source has a comment inside an initial value.
+
+## Scope of the comparison (caller, phase 5b note)
+
+This module compares the two FBs it is given; which sources go with them is the caller's
+(`mt4plc.plcverif.sources`). For a mutant in a helper POU (`mutate_helpers`), the caller renames
+every POU on a call path from the target FB to the helper, so the helper is judged on the target
+**transitively**, through any number of calls. The CoUnit harness of the codesys platform reaches
+only the helpers that the target calls directly. So PLCverif can report a counterexample for a
+helper two calls deep that no CoUnit test of the target observes through a direct call. The
+author keeps the transitive rule (2026-12-10): it is the FB's real behaviour.

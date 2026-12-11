@@ -64,6 +64,7 @@ from typing import IO, cast
 from mt4plc.config.env import redact
 from mt4plc.platforms.codesys.layout import to_normal_path
 from mt4plc.platforms.codesys.results import CoUnitResultParser, MutantStatus
+from mt4plc.textfile import ENCODING
 
 RUNTIME_RESULT_PATH = "PlcLogic/coUnit_xunit_testresults.xml"
 DEFAULT_RUN_SECONDS = 60  # phase 4b: how long the run job lets the tests run by default
@@ -93,7 +94,7 @@ class ScriptBuilder:
     def _load_template(self, template_name: str) -> str:
         """Load a script template from the adapters/templates folder."""
         template_path = self._TEMPLATE_DIR / template_name
-        return template_path.read_text(encoding="utf-8")
+        return template_path.read_text(encoding=ENCODING)
 
     def _render_template(self, template_name: str, replacements: dict[str, str]) -> str:
         """Render a template by replacing placeholder markers with concrete values."""
@@ -279,8 +280,8 @@ class _Drain:
         # written so far is collected even while a grandchild keeps the pipe open. The decoder
         # keeps the text stream's encoding, its strict errors (Popen's default) and its universal
         # newlines.
-        text = cast("io.TextIOWrapper", stream)
-        pipe = cast("io.BufferedReader", text.buffer)
+        text = cast(io.TextIOWrapper, stream)
+        pipe = cast(io.BufferedReader, text.buffer)
         decoder = io.IncrementalNewlineDecoder(
             codecs.getincrementaldecoder(text.encoding)(), translate=True
         )
@@ -303,11 +304,13 @@ class _Drain:
 def _kill_tree(process: "subprocess.Popen[str]") -> None:
     """Kill ``process`` and the processes it started (the CODESYS.exe under ``cmd /c``)."""
     if os.name == "nt":
+        # pragma: no mutate start - runs only on Windows; mutmut runs in WSL
         subprocess.run(
             ["taskkill", "/F", "/T", "/PID", str(process.pid)],
             capture_output=True,
             check=False,
         )
+        # pragma: no mutate end - runs only on Windows; mutmut runs in WSL
     if process.poll() is None:
         process.kill()
 
@@ -415,7 +418,7 @@ class Codesys35Adapter:
             first_lines = script_content.splitlines()[:2]
             if not any("coding" in line and "utf-8" in line for line in first_lines):
                 script_content = "# -*- coding: utf-8 -*-\n" + script_content
-            with open(script_file, "w", encoding="utf-8", newline="\n") as handle:
+            with open(script_file, "w", encoding=ENCODING, newline="\n") as handle:
                 handle.write(script_content)
 
             effective_extra_args = list(extra_args or [])
@@ -481,7 +484,7 @@ class Codesys35Adapter:
                             if os.path.isfile(error_file):
                                 stderr += "\nCODESYS script traceback:\n" + Path(
                                     error_file
-                                ).read_text(encoding="utf-8", errors="replace")
+                                ).read_text(encoding=ENCODING, errors="replace")
                             raise subprocess.CalledProcessError(
                                 return_code,
                                 command,
@@ -494,7 +497,7 @@ class Codesys35Adapter:
                         stdout, stderr = drain.collect()
                         if os.path.isfile(error_file):
                             stderr += "\nCODESYS script traceback:\n" + Path(error_file).read_text(
-                                encoding="utf-8", errors="replace"
+                                encoding=ENCODING, errors="replace"
                             )
                         raise RuntimeError(
                             "CODESYS script did not signal completion within "
@@ -508,13 +511,13 @@ class Codesys35Adapter:
                 if process.poll() is None:
                     _kill_tree(process)
                 stdout, stderr = drain.collect()
-                marker_code = Path(marker_file).read_text(encoding="utf-8").strip()
+                marker_code = Path(marker_file).read_text(encoding=ENCODING).strip()
                 return_code = int(marker_code or "0")
                 if return_code != 0:
                     script_error = ""
                     if os.path.isfile(error_file):
                         script_error = (
-                            Path(error_file).read_text(encoding="utf-8", errors="replace").strip()
+                            Path(error_file).read_text(encoding=ENCODING, errors="replace").strip()
                         )
                     if script_error:
                         stderr = f"{stderr}\nCODESYS script traceback:\n{script_error}"
@@ -571,7 +574,7 @@ class Codesys35Adapter:
                 or self._BUILD_ERROR.search(details)
             ):
                 raise
-            with open(messages_path, "a", encoding="utf-8") as message_file:
+            with open(messages_path, "a", encoding=ENCODING) as message_file:
                 message_file.write(
                     "\nCODESYS PROCESS OUTPUT\n" + details + "\n"
                     "\nBUILD RESULT\n"

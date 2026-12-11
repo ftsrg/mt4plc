@@ -7,6 +7,8 @@ from pathlib import Path
 
 # Always UTF-8, whatever the machine's locale says: a Windows default would be the ANSI code page.
 ENCODING = "utf-8"
+# The same, for reading a file that may start with a byte-order mark (CODESYS 4 sources).
+ENCODING_SIG = "utf-8-sig"
 
 # Windows: a path with this prefix is not limited to 260 characters (long paths stay off on this
 # machine, TODO.md "Decided"). A UNC path (\\server\share\...) takes \\?\UNC\ in place of its two

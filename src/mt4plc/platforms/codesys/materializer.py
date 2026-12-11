@@ -25,6 +25,7 @@ from mt4plc.platforms.codesys.layout import (
     to_normal_path,
 )
 from mt4plc.platforms.codesys.scriptengine import Codesys35Adapter, ScriptBuilder
+from mt4plc.textfile import ENCODING, ENCODING_SIG
 
 
 @dataclass(frozen=True)
@@ -69,7 +70,7 @@ class Codesys4Materializer:
         records = tuple(
             convert_source_file(
                 source,
-                to_extended_path(source.path).read_text(encoding="utf-8-sig"),
+                to_extended_path(source.path).read_text(encoding=ENCODING_SIG),
             )
             for source in layout.source_files
         )
@@ -113,10 +114,10 @@ class Codesys4Materializer:
             "tasks": layout.task_groups,
         }
         digest.update(
-            json.dumps(metadata, sort_keys=True, default=list).encode("utf-8")
+            json.dumps(metadata, sort_keys=True, default=list).encode(ENCODING)
         )
         for record in records:
-            digest.update(str(record.source.relative_path).encode("utf-8"))
+            digest.update(str(record.source.relative_path).encode(ENCODING))
             digest.update(to_extended_path(record.source.path).read_bytes())
         return digest.hexdigest()
 
@@ -131,7 +132,7 @@ class Codesys4Materializer:
         if not output_project.is_file() or not manifest_path.is_file():
             return None
         try:
-            manifest: dict[str, Any] = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest: dict[str, Any] = json.loads(manifest_path.read_text(encoding=ENCODING))
         except (OSError, ValueError):  # ValueError: not UTF-8 (UnicodeDecodeError), not JSON
             return None
         if not isinstance(manifest, dict):  # damaged: valid JSON, but not a manifest
@@ -202,7 +203,7 @@ class Codesys4Materializer:
         }
         self.manifest_path(output).write_text(
             json.dumps(manifest, indent=2),
-            encoding="utf-8", newline="\n",
+            encoding=ENCODING, newline="\n",
         )
         return MaterializationResult(
             project_path=output,

@@ -190,7 +190,7 @@ def _declaration_end(body_source: str) -> int:
     )
     if var_blocks:
         return var_blocks[-1].end()
-    return 0
+    return 0  # pragma: no mutate - the body starts with the header's line break, which strip() drops
 
 
 def _convert_accessor(match: re.Match[str]) -> Codesys4AccessorSource:

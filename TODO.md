@@ -108,7 +108,7 @@ Phase 3:
       parses with `sut_name=<target FB>`, so emitted plans read `FB_Conveyor.x0`. Checked after the
       merge by `test_an_emitted_plan_reads_back_imports_and_renders` (read_csv gives the same id;
       `plan import` and `plan render` accept it).
-- [ ] **Mutation gate scope: top-level modules** (triager, phase 3). `nox -s mutate` runs mutmut on
+- [x] **Mutation gate scope: top-level modules** (triager, phase 3). **Done 2026-12-10 (checkpoint 3 clean-up, option (a)): `core` entry in the mutation and coverage gates.** `nox -s mutate` runs mutmut on
       `mt4plc.<package>.*` for the §6.3 packages only, so the modules directly in `src/mt4plc/`
       (`textfile.py`, which now holds the long-path code of the rendered store; `errors.py`) are never
       mutated (`sysinfo.py` is excluded on purpose). Phase 3's triager ran `mutmut run
@@ -179,7 +179,7 @@ Phase 4 (branch `phase-4-runner`, see `docs/phase-reports/phase-4.md`):
       saves one GVL in the IDE (same as option (a) above). Done in phase 4b: the author saved a GVL
       (`<name>.gvl`); the allow-list has all of them, and the SampleObjects fixture holds one GVL
       and one DUT of each kind.
-- [ ] **Copied c4-cli classifier misses type errors** (found on R4's recorded gate log): the copied
+- [x] **Copied c4-cli classifier misses type errors** **(deleted 2026-12-10, checkpoint 3 clean-up; contract `codesys-c4cli.md`)** (found on R4's recorded gate log): the copied
       `classify_mutant_build_errors` starts a block only at a line with `error`, `expected`, `not
       defined`, ...; `Cannot convert type 'UDINT' to type 'TIME'` has none, so the old tool mapped
       nothing and gave up (why R4's sibling pairs are in the campaign's `error_logs`). The runner uses
@@ -287,6 +287,55 @@ Phase 4 code review (open; see "Review fixes" in `docs/phase-reports/phase-4.md`
       to `backend.tool_backend` (no cover, with `ToolBackend`); (2) is gate clean-up work.
 
 Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-reports/phase-4.md`):
+- [ ] **Older exclusion rows hide killable mutants** (found 2026-12-10 while applying the author's
+      rule "no pragma hides a mutant a test kills", round 2 of the checkpoint 3 clean-up). Rows 11
+      (fixed), and 50-52 of the first version (fixed) were removed. The same check (a static
+      comparison of mutmut's mutants with and without pragmas) shows collateral in rows 1-8, 10 and 13:
+      `data = None` / `encode(None)` / `decode(None)` next to the `"UTF-8"` spelling (rows 3, 4, 5, and
+      `mutant_id` in `mutation/ids.py`); `json.dumps(separators=None)`, `ensure_ascii=None`, the dropped
+      arguments and `ensure_ascii=False -> True` (rows 1, 2); `with_suffix(None)`, `tmp = None`,
+      `encoding=None` and the dropped `encoding` of the two `write_text` calls (rows 6, 7, 8, 13);
+      `Session(..., None)` and the dropped arguments (row 10). Options: (a) drop each pragma and
+      list the equivalent as a survivor left on purpose (as done for row 11); (b) keep. Recommendation:
+      (a), by the owners of those files (`app/`: package A). Not changed here.
+- [ ] **Rows 53-55 now hide mutants that WSL tests can kill** (triager, checkpoint 3 clean-up,
+      2026-12-11). The three rows rest on "runs only on Windows; mutmut runs in WSL, where the
+      block is never executed". That is no longer true. The H-U6 tests (`test_harness_checkpoint3.py`)
+      run the `robocopy` block in WSL, with the module's `os` replaced (row 53). The lock tests of
+      f746d44 run the `msvcrt` calls with a stand-in `msvcrt` (row 55). Clause S-U2 asks for the
+      same for `taskkill` (row 54). Options: (a) drop the three pragmas and rows, and let those
+      tests kill the mutants; (b) keep (the author's earlier decision). Recommendation: (a), once
+      the S-U2 tests exist. Not changed here: the brief says to leave rows 53-55.
+- [ ] **Redundant code in copied modules, shown by equivalent mutants** (triager, checkpoint 3
+      clean-up; proposals only, the code is copied). (1) `scriptengine._run_script`: `--noUI` is
+      always appended, so `headless` is always true. The `else cmd` of `command = ... if headless
+      else cmd` and the `headless and` of `if headless and profile_name` are dead (mutants 215,
+      217). (2) `_run_script`: `"_"` in `character in ("_", "-")` changes nothing, because any other
+      character becomes `_` anyway (mutant 12). (3) `results._baseline_failures`: `detail` is never
+      `None` there (the test case has a failure or an error), so `if detail is not None else ""` is
+      dead (mutants 56, 65). Options: simplify as changes beyond §9.0, or keep. Recommendation:
+      keep for release 1 (each costs one survivor, no behaviour).
+- [ ] **Three new-code equivalent survivors** (checkpoint 3 clean-up). (1) `runner._tool_backend`
+      2: decided 2026-12-10, "`_tool_backend` moves into `backend.py`". Not done by the gate
+      clean-up, because phase 4b changes `runner.py`; whoever owns `runner.py` next should do it.
+      (2) `runner.CodesysRunner._original` 42, `_Original(None, False, ...)` on a failed compile:
+      the folder is read only for a compiled original. One constructor call for both paths
+      (`_Original(folder, compiled.ok, messages, inventory, versions)`) would make the mutant
+      killable. Same owner as (1). (3) `outcomes.diagnostics` 7, `while index <= len(lines)`: at
+      `index == len(lines)` `_locations` finds nothing and the loop ends. A pragma would also hide
+      `len(None)`, so it stays a survivor. Recommendation: (1) and (2) in phase 4b or the next
+      `runner.py` change; (3) keep.
+- [ ] **Two contrived triage clauses** (checkpoint 3 clean-up): S-U6 item 6 (a marker holding
+      `٣`, U+0663) and the read half of M-U2 (a manifest holding `Łódź`). Each kills one
+      encoding mutant of a file that mt4plc itself writes in ASCII. Options: (a) the clean-room
+      tester writes them; (b) the author accepts the two as survivors left on purpose.
+      Recommendation: (a), they are cheap. The author may choose (b).
+- [ ] **The `MUT_RUNNER` state-12 fix is not compiled yet** (checkpoint 3 clean-up, 2026-12-10):
+      state 12 now uses `RIGHT(<name>, <n>) = '<instance>'` instead of `FIND(...) > 0` (clause H-U1).
+      The unit tests pin the text only. Whether CODESYS compiles it and the suite names end with the
+      instance name as assumed is for the phase 4b R6 `check`/`run` to show. If a suite name does
+      not end with its instance name, the fallback is `FIND(...) > 0` with a following-character
+      test. Recommendation: confirm on R6 before the next release.
 - [ ] **Build leftovers in a fixture break the R6 tests.** After the phase 4 merge, `nox -s tests`
       on main failed (18 failed, 6 errors in `test_harness.py`, `test_harness_triage.py`,
       `test_runner.py`): `tests/fixtures/reference/R6_handmade/R6_handmade.fbsdev` held git-ignored
@@ -312,12 +361,10 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
       `encoding=ENCODING`, no `newline`), so on Windows they get CRLF, against the "mt4plc writes
       no CR" rule of phase 1. c4-cli compiles either. Options: (a) add `newline="\n"`; (b) keep.
       Recommendation: (a), with a test under `windows_text_defaults`.
-- [ ] **Hypothesis deadline flake** in `tests/unit/plcverif/test_harness.py::
-      test_harness_structure_invariant` (phase 5's test): the first example can exceed the 200 ms
-      deadline on a loaded machine (seen in the commit hook and in `nox -s tests`). Options: (a)
-      `deadline=None` for that test; (b) a larger deadline; (c) keep. Recommendation: (a), by
-      phase 5's owner (not changed here).
-- [ ] **Open points in the triage clauses** (from the clean-room testers; the contracts are not
+- [x] **Hypothesis deadline flake** in `tests/unit/plcverif/test_harness.py::
+      test_harness_structure_invariant`: done in phase 5b (author: a larger deadline). The test
+      has `deadline=timedelta(seconds=2)`: about 60 times the typical worst example (1-33 ms).
+- [x] **Open points in the triage clauses** **(done 2026-12-10: contracts H-U2..H-U5, L-U1, L-U2 and the L-T2 example; the mixed paths of L-T3 are fixed as L-U1, a change beyond §9.0)** (from the clean-room testers; the contracts are not
       changed yet, the tests leave these unpinned or take the behaviour as found). Options per
       point: (a) state the behaviour as found in the contract; (b) change the code (a change beyond
       §9.0). Recommendation: (a) for all, except the first, where (b) is worth a look.
@@ -399,7 +446,9 @@ Phase 5 (open; see `docs/phase-reports/phase-5.md`):
       `*.st` / `*.alias` objects that are not POUs, in path order. Options: (a) keep it; (b) let
       `resolve` also return types; (c) PLCverif reads the project folder itself. Recommendation:
       (a). Phase 4 may want to list GVL and DUT suffixes here too.
-- [ ] **Helper mutants are judged on the target, transitively** (provisional): every POU on a call
+- [x] **Helper mutants are judged on the target, transitively** (author 2026-12-10: keep; the
+      difference is noted in `plcverif/sources.py` and `docs/contracts/plcverif.harness.md`, phase
+      5b): every POU on a call
       path from the target to the mutated helper gets a renamed copy (`<name>_Mut_<id>`). The CoUnit
       harness reaches only direct calls, so for a helper that is two calls deep, PLCverif may
       report a counterexample that no CoUnit test can observe. Options: keep the transitive rule,
@@ -419,8 +468,8 @@ Phase 5 (open; see `docs/phase-reports/phase-5.md`):
       reaches the POU and record `equivalent` only if all agree (several results per mutant,
       a session schema change); (c) a `--target` option, with the verdict scoped to that target.
       Recommendation: (b) together with the staleness item below; (a) until then.
-- [ ] **`--mutants` values** (provisional): the plan names `live`. The implementation also takes
-      every status and `all` (meaning not excluded and not obsolete). Recommendation: keep them.
+- [x] **`--mutants` values**: done in phase 5b (author: only `live`). Other values are usage
+      errors (exit 2).
 - [ ] **`verify plcverif` holds the run lock** (provisional): PLCverif does not use CODESYS, but
       it writes under `.mt4plc/work` and to the session. Recommendation: keep it.
 - [ ] **Emitted plans go to `.mt4plc/plans/<fb>_plcverif_<short id>.csv`** (provisional; the plan
@@ -434,7 +483,8 @@ Phase 5 (open; see `docs/phase-reports/phase-5.md`):
       key wins, empty value = unset; no escapes decoded (a backslash in double quotes stays, which
       differs from python-dotenv) and no `${VAR}` expansion. Recommendation: the orchestrator keeps
       one reader when merging, and keeps these tests (`tests/unit/config/test_env.py`).
-- [ ] **METHOD / PROPERTY mutants** cannot be compared yet: the harness compares POU bodies, so
+- [x] **METHOD / PROPERTY mutants** (done in phase 5b: left out of verify's selection; a log line
+      names how many live ones were skipped and why) cannot be compared yet: the harness compares POU bodies, so
       they get `source_generation_error`. Options: emit the children with the FB (STEP 7 SCL has
       no methods), or exclude them from verify. Recommendation: exclude them from the selection,
       with a message, once the author confirms.
@@ -449,15 +499,68 @@ Phase 5 (open; see `docs/phase-reports/phase-5.md`):
       status change that needs the resolver, so it is not small; it was not done in the review.
       Recommendation: do it in phase 6 with the report work, together with the shared-POU item
       above.
-- [ ] **R3 cannot be analysed by PLCverif**: all 23 mutants are `parse_error`. Two STEP 7 parser
+- [x] **R3 cannot be analysed by PLCverif** (done in phase 5b as far as mt4plc can: see the three
+      phase 5b items below and `docs/phase-reports/phase-5b.md`): all 23 mutants were `parse_error`. Two STEP 7 parser
       limits cause this: the array alias `TYPE oscat_delay_buf : ARRAY ...`, and `N` as an
       identifier (`buff.N := LIMIT(0, N, 32);`). The campaign saw the same errors. Options:
       rename identifiers PLCverif reserves, and inline array aliases, in
       `normalize`. Recommendation: leave it for after release 1; it is a normalization change to
       copied behaviour.
-- [ ] **mutmut and `plcverif/cli.py`**: plan §6.3 excludes the subprocess wrapper from mutation.
+Phase 5b (open; see `docs/phase-reports/phase-5b.md`):
+- [ ] **The phase 5 R3 diagnosis was wrong: `N` is not reserved; positional calls are the cause**
+      (provisional fix). PLCverif's STEP 7 grammar (`Step7Language.xtext` in the PLCverif jar)
+      takes a call's parameters either as one unnamed expression or as a list of named ones, so
+      `INC1(i, N)` and `LIMIT(0, N, 32)` give `missing ';' at 'N'` and `mismatched input ','`.
+      A test job showed that `N` as an identifier verifies. `plcverif/step7.py` now gives the
+      parameter names to positional calls of the job's **own** FUNCTIONs that have only
+      `VAR_INPUT` parameters (names in declaration order); calls of anything else are left as
+      they are. Options: (a) keep; (b) drop the rewrite and accept `parse_error` for such calls.
+      Recommendation: (a): CODESYS assigns positional arguments to the inputs in declaration
+      order, which is what the named form says.
+- [ ] **PLCverif's CLI does not resolve standard functions** (`LIMIT`, `INT_TO_REAL`; found on R3,
+      phase 5b). With the alias inlined and `INC1` called by name, all 23 R3 jobs still fail, now
+      only on the positional `LIMIT(0, N, 32)` (FT_AVG line 21, DELAY line 22). Test jobs showed
+      that the named form fails too ("The called unit '' is not a valid function or function
+      block"), and so does `INT_TO_REAL`, positional or named: the PLCverif jar ships a
+      `lib/builtin.scl`, but the CLI job does not seem to load it. So R3 stays `parse_error`,
+      and each job's detail names the `LIMIT` line. Options:
+      (a) leave it (R3 is the only fixture with such calls); (b) mt4plc writes typed helper
+      FUNCTIONs for the standard functions a job calls (careful: `LIMIT` with `MN > MX` and the
+      conversion rounding must match CODESYS); (c) fix or configure PLCverif's builtin library
+      loading (outside mt4plc). Recommendation: (a) for release 1, and ask the PLCverif authors
+      about (c).
+- [ ] **Reserved STEP 7 names** (provisional; `plcverif/step7.py` `RESERVED_WORDS` and the shape
+      pattern). The set is derived from PLCverif's own grammar files (keywords of the lexer that
+      the `IdLike` rule does not accept as names, and the address / timer / counter shapes the
+      lexer turns into other tokens), minus IEC/CODESYS keywords a CODESYS project cannot use as
+      names anyway. Such names are renamed `S7_<name>` in every text of the job and mapped back in
+      results and plans. Options: (a) keep the derived set; (b) a smaller set from observed
+      failures only. Recommendation: (a); no fixture uses one of these names today, so the
+      rename is tested on hand-written sources only.
+- [x] **Copied-code tests marked `xfail` for the clean-room tester** (phase 5b): the three rule 3
+      cases in `tests/unit/plcverif/test_harness.py` that pin the old behaviour (`'a;b'` cut at the
+      first `;`, whitespace-only type or value accepted) are `xfail(strict=True)` until the tester
+      rewrites them from clauses HAR-B1 and HAR-B2. *Done: the tester rewrote them in 33f2826; no
+      `xfail` is left in `tests/unit/plcverif/` (checked by the triager).*
+- [ ] **Timing flake in `tests/unit/platforms/codesys/test_scriptengine.py::
+      test_a_timeout_kills_only_the_started_process_tree`** (seen once in phase 5b's commit hook
+      while a PLCverif job loaded the machine; it passed on the retry). Not phase 5b's code.
+      Recommendation: the codesys package's owner looks at its timing margin.
+- [x] **mutmut and `plcverif/cli.py`**: plan §6.3 excludes the subprocess wrapper from mutation.
       The `do_not_mutate` list was not changed here (gates are the triager's). Recommendation: the
-      triager adds `src/mt4plc/plcverif/cli.py` with this reason.
+      triager adds `src/mt4plc/plcverif/cli.py` with this reason. *Closed by the triager: already
+      decided by the author on 2026-12-10 (checkpoint 3-5, "Phase 5": `plcverif/cli.py` is not
+      added to `do_not_mutate`). Left as it is.*
+- [ ] **`END_VAR` inside a string or comment ends the PLCverif interface block** (copied
+      `plcverif/harness.py` `_interface_variables`; found by the phase 5b triager while settling
+      the clean-room tester's HAR-B2 question). The block is read up to the first whole word
+      `END_VAR`, also inside `'...'` or `(* ... *)`, so `s : STRING := 'END_VAR';` in a
+      `VAR_INPUT` hides that input and every later one. If that leaves no inputs and no outputs,
+      the job is refused with "requires I/O declarations"; otherwise the harness silently drives
+      fewer inputs (the missing ones stay at their defaults, which can hide a difference). No
+      R1–R6 source has such a string or comment. Written into the contract as found (quirk, kept).
+      Options: (a) keep (copy-first); (b) skip string literals and comments when looking for
+      `END_VAR` (a change beyond §9.0, with a clause). Recommendation: (a) for release 1.
 
 Later:
 - About 20 s start-up per c4-cli call and 20–30 s per CODESYS 3.5 start; a persistent session
@@ -512,6 +615,14 @@ Later:
   - **Rows 53-55 of `docs/mutation-exclusions.md`** (Windows-only branches, written by work
     package B) stay, under the earlier decision on Windows-only branches (checkpoint 3-5: patch
     `os.name` where safe, exclusion rows for the rest).
+- 2026-12-10 (author, during phase 5b): **no `# pragma: no mutate` may hide a mutant that a test
+  kills or could kill.** Where a pragma's node would also hide a killable sibling, the pragma and its
+  row are dropped, and the equivalent mutant stays a survivor, listed in the phase report with its
+  argument. Code is not moved to module level to escape mutation. Applied in phase 5b: rows 20 and 22
+  kept (each `""` is alone on its line and hides only its `"XXXX"` mutant); rows 21 (P8) and 23 (P12)
+  dropped, leaving 3 equivalent survivors in `plcverif` (`docs/phase-reports/phase-5b.md`, "Survivors
+  left on purpose"). Phase 5b's P11 (`textfile.ENCODING`) and P1/P13/P14 (lower-case patterns with
+  `(?i)`) are accepted.
 - 2026-12-10 (checkpoint 3-5, author). Open items above that these answer are checked off by the work
   package that carries them out (phase 4b, phase 5b, gate clean-up, phase 6).
   - **Phase 3.** counit P1-P6: exclusions for P1, P3, P4, simplifications for P2, P5, P6. The 8

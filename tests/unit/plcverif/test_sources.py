@@ -8,7 +8,7 @@ not reached from T.
 from __future__ import annotations
 
 import dataclasses
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
@@ -26,9 +26,6 @@ from mt4plc.plcverif.sources import (
     write_source_set,
 )
 from tests.support import exact
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 T = "\n".join(
     [
@@ -64,8 +61,9 @@ H1 = "\n".join(
 F2 = "FUNCTION F2 : INT\nVAR_INPUT\n  v : INT;\nEND_VAR\nF2 := v - 1;\nEND_FUNCTION"
 U = "FUNCTION U : INT\nU := 0;\nEND_FUNCTION"
 POUS = {"T": T, "H1": H1, "F2": F2, "U": U}
-TYPE_A = "TYPE TYPE_A : TYPE_B; END_TYPE"
-TYPE_B = "TYPE TYPE_B : INT; END_TYPE"
+# Structures, not aliases: aliases are inlined (plcverif/step7.py, see the R3 test below).
+TYPE_A = "TYPE TYPE_A : STRUCT b : TYPE_B; END_STRUCT END_TYPE"
+TYPE_B = "TYPE TYPE_B : STRUCT n : INT; END_STRUCT END_TYPE"
 UNUSED = "TYPE UNUSED : INT; END_TYPE"
 GLOBALS = "VAR_GLOBAL\n  g : INT;\nEND_VAR"
 DECLARATIONS = (TYPE_A, TYPE_B, UNUSED, GLOBALS)
@@ -159,6 +157,29 @@ def test_a_mutant_in_the_target() -> None:
         ("dependencies/H1.scl", H1),
         ("dependencies/F2.scl", F2),
         *DECLARED,
+    )
+
+
+def test_declarations_after_an_alias_only_one_are_still_written() -> None:
+    # SPEED is an alias: inlined, and its declaration left out; the ones after it still count,
+    # and the numbering of unnamed declarations still counts it (GLOBALS is the fourth included)
+    speed = "TYPE SPEED : INT; END_TYPE"
+    t = T.replace("  i : INT;", "  i : SPEED;")
+    result = comparison_set(
+        target="T",
+        mutated_pou="T",
+        mutated_text=t.replace("h.y + 1", "h.y - 1"),
+        mutant_id="m_1",
+        resolve=lambda name: ("T", t) if name.upper() == "T" else resolve(name),
+        declarations=(speed, *DECLARATIONS),
+    )
+    assert result.original_text == T
+    assert result.dependencies == (
+        ("dependencies/H1.scl", H1),
+        ("dependencies/F2.scl", F2),
+        ("dependencies/TYPE_A.scl", TYPE_A),
+        ("dependencies/TYPE_B.scl", TYPE_B),
+        ("dependencies/declaration_4.scl", GLOBALS),
     )
 
 
@@ -343,3 +364,82 @@ def test_a_target_without_inputs_or_outputs_cannot_be_compared(tmp_path: Path) -
     )
     with pytest.raises(ValueError, match="requires I/O declarations for B"):
         write_source_set(result, tmp_path)
+
+
+# ---------------------------------------------------------------------- STEP 7 rewrites (phase 5b)
+
+R3_APP = (
+    Path(__file__).parents[2]
+    / "fixtures"
+    / "reference"
+    / "R3_ft_avg"
+    / "human_plcbead_FT_AVG_enhanced.fbsdev"
+    / "Application.iecapp^"
+)
+
+
+def _r3(file: str) -> str:
+    return (R3_APP / file).read_text(encoding="utf-8")
+
+
+def test_r3_helper_mutant_gets_the_alias_inlined_and_named_calls() -> None:
+    # R3's recorded PLCverif logs: "mismatched input 'ARRAY' expecting 'STRUCT'" (the alias) and
+    # "mismatched input ',' expecting ')'" / "missing ';' at 'N'" (the positional calls).
+    pous = {"FT_AVG": _r3("FT_AVG.fb.st"), "DELAY": _r3("DELAY.fb.st"), "INC1": _r3("INC1.fn.st")}
+
+    def resolve_r3(name: str) -> tuple[str, str] | None:
+        return next(((p, t) for p, t in pous.items() if p == name.upper()), None)
+
+    result = comparison_set(
+        target="FT_AVG",
+        mutated_pou="DELAY",
+        mutated_text=pous["DELAY"].replace("LIMIT(0,N,32) - 1", "LIMIT(0,N,32) + 1"),
+        mutant_id="m_9",
+        resolve=resolve_r3,
+        declarations=(_r3("oscat_delay_buf.alias"),),
+    )
+    files = dict(result.dependencies)
+    # the alias-only declaration is left out; FT_AVG reaches DELAY, DELAY reaches INC1
+    assert list(files) == [
+        "dependencies/DELAY.scl",
+        "dependencies/INC1.scl",
+        "dependencies/DELAY_Mut_m_9.scl",
+    ]
+    for name in ("dependencies/DELAY.scl", "dependencies/DELAY_Mut_m_9.scl"):
+        assert "\t\tbuf :\tARRAY [0..31] OF REAL;\n" in files[name]
+        assert "oscat_delay_buf" not in files[name]
+        assert "\t\ti := INC1(X := i, N := N);\n" in files[name]
+    # LIMIT is not a function of the job: left as it is
+    assert "\tstop := LIMIT(0,N,32) + 1;\n" in files["dependencies/DELAY_Mut_m_9.scl"]
+    assert "\tstop := LIMIT(0,N,32) - 1;\n" in files["dependencies/DELAY.scl"]
+    assert "\tbuff.N := LIMIT(0, N, 32);\n" in result.original_text
+    assert "\t\tbuff :\tDELAY_Mut_m_9;\n" in result.mutant_text
+    assert (result.target, result.mutant_name, result.names) == ("FT_AVG", "FT_AVG_Mut_m_9", ())
+
+
+def test_reserved_names_are_renamed_and_mapped_back() -> None:
+    t1 = (
+        "FUNCTION_BLOCK T1\nVAR_INPUT\n  i : INT;\nEND_VAR\nVAR_OUTPUT\n  OK : BOOL;\nEND_VAR\n"
+        "OK := i > 0;\nEND_FUNCTION_BLOCK"
+    )
+    result = comparison_set(
+        target="T1",
+        mutated_pou="T1",
+        mutated_text=t1.replace("i > 0", "i >= 0"),
+        mutant_id="m_8",
+        resolve=lambda name: ("T1", t1) if name.upper() == "T1" else None,
+    )
+    # T1 is a timer constant and OK a keyword for STEP 7; T1_Mut_m_8 is a plain name
+    assert (result.target, result.mutant_name) == ("S7_T1", "T1_Mut_m_8")
+    assert result.original_text == t1.replace("T1", "S7_T1").replace("OK", "S7_OK")
+    assert result.mutant_text == (
+        t1.replace("T1", "T1_Mut_m_8").replace("OK", "S7_OK").replace("i > 0", "i >= 0")
+    )
+    assert result.names == (("S7_OK", "OK"), ("S7_T1", "T1"))
+    assert result.project_name("S7_T1") == "T1"
+    assert result.project_name("S7_OK") == "OK"
+    assert result.project_name("i") == "i"
+    # case-insensitive (code review): PLCverif may report another spelling
+    assert result.project_name("s7_t1") == "T1"
+    assert result.project_name("S7_ok") == "OK"
+    assert result.project_name("I") == "I"  # not renamed: returned as given

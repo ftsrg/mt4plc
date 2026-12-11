@@ -265,3 +265,111 @@ time (`ceil(--timeout)` of `check` for its baseline and of `run` for a run, 60 w
 `run_campaign_in_project(run_seconds=...)`.
 
 Fixtures: none new; the recorded run job outputs above are unchanged (they ran with 60 s).
+
+## Checkpoint 3 clean-up
+
+Decided by the author on 2026-12-10 (TODO.md). **No behaviour change and no new clauses.** The text encoding names are
+the constants of `mt4plc.textfile` (same values); the two `cast()` calls of the output reader take
+the classes `io.TextIOWrapper` and `io.BufferedReader` instead of strings (the same at run time);
+the Windows `taskkill` call is excluded from the mutation run (`# pragma: no mutate start`/`end`,
+row in `docs/mutation-exclusions.md`). Clause
+S-U1: nothing in the interface, the inputs, the outputs or the error cases above changes; the
+existing tests pass unchanged.
+
+## Mutation triage clauses (checkpoint 3)
+
+Written by the triager from the clean-up mutation run of 2026-12-11
+(`docs/phase-reports/cleanup-checkpoint3.md`, "Mutation gate (triager)"); each was checked against
+the copied code, the script text by running it with the stand-in. No code change. "The
+stand-in" is the S-T7 executable; it can find the marker and error file paths in the script text
+(as the existing failing-hook stand-in does) and write those files itself.
+
+- **S-U2 (`_kill_tree` on Windows, testable on any OS).** With `os.name == "nt"`,
+  `_kill_tree(process)` first runs `subprocess.run(["taskkill", "/F", "/T", "/PID",
+  str(process.pid)], capture_output=True, check=False)`. Then, on every OS, it calls
+  `process.kill()` if `process.poll()` is `None`. With any other `os.name` it runs no `taskkill`.
+  This can be tested on POSIX, where the mutation run is: set `scriptengine.os.name` to `"nt"`
+  only around one call of `_kill_tree`, with a fake process (`pid`, `poll`, `kill`) and a
+  recording `subprocess.run`, and undo it right after. `_kill_tree` builds no path, so the patched
+  name does not reach `pathlib`.
+- **S-U3 (the script file: name and exact additions).** The script file's name starts with
+  `mt4plc_codesys_<step>__` and ends with `.py`; only `_` is stripped from the ends of `<step>`
+  (`step_name="X-aX"` gives `mt4plc_codesys_X-aX__`). The error file named in the script is
+  `<temp folder>/mt4plc_codesys_error_<random>.log`, the marker `mt4plc_codesys_done_<random>.marker`.
+  For `script_content` C the file is exactly
+  `"# -*- coding: utf-8 -*-\nimport traceback\n" + H + C'` (but see S-U4), where H is
+  `"__plcmutation_error_path = " + repr(<error file>) + "\ndef _plcmutation_report_error(error):\n    with open(__plcmutation_error_path, 'w') as error_log:\n        error_log.write(traceback.format_exc())\n"`
+  and C' is C after these replacements, in this order (M is `repr(<marker file>)`):
+  1. `"except Exception:\n    exit_code = 1"` becomes `"except Exception as error:\n    _plcmutation_report_error(error)\n    exit_code = 1"`;
+  2. `"    system.exit(code)"` becomes `"    with open(M, 'w') as marker:\n        marker.write(str(code))\n    system.exit(code)"`;
+  3. `"system.exit(0)"` becomes `"with open(M, 'w') as marker:\n    marker.write('0')\nsystem.exit(0)"`;
+  4. `"    system.exit(1)"` becomes `"    with open(M, 'w') as marker:\n        marker.write('1')\n    system.exit(1)"`.
+
+  Example: C = `"try:\n    pass\nexcept Exception:\n    exit_code = 1\ndef f(code):\n    system.exit(code)\nsystem.exit(0)\nif x:\n    system.exit(1)\n"`
+  gives, after H:
+  `"try:\n    pass\nexcept Exception as error:\n    _plcmutation_report_error(error)\n    exit_code = 1\ndef f(code):\n    with open(M, 'w') as marker:\n        marker.write(str(code))\n    system.exit(code)\nwith open(M, 'w') as marker:\n    marker.write('0')\nsystem.exit(0)\nif x:\n    with open(M, 'w') as marker:\n        marker.write('1')\n    system.exit(1)\n"`.
+  Quirk (kept, copy-first): replacement 3 also matches an indented `system.exit(0)` and then
+  writes its two lines without the indent.
+- **S-U4 (the coding line: the exact rule; corrects "always added" above for one case).** The
+  coding line is put in front unless one of the first two lines of the text after the error hook
+  was prepended contains both `coding` and `utf-8` (case as written). Those two lines are
+  `import traceback` and `__plcmutation_error_path = '<error file>'`, so the line is left out
+  exactly when the temp folder's path contains both words. Quirk (kept, copy-first). With
+  `tempfile.tempdir` set to an existing folder `<tmp>/coding-utf-8`, the script file starts with
+  `import traceback\n`. With `<tmp>/utf-8` or `<tmp>/coding` (one of the words only), it starts with
+  the coding line.
+- **S-U5 (exact texts).** Without a unique profile the `RuntimeError` text is exactly `Headless
+  CODESYS execution requires an explicit profile when it cannot identify a unique installed
+  profile` (compare with `==`). Before starting, `on_log` gets exactly `"Executing: " +
+  subprocess.list2cmdline(<command list>)`, where the list holds `"--profile"` and the profile
+  name as two items (a name with a space is quoted by `list2cmdline`, not written `--profile="..."`).
+- **S-U6 (results and failures, exactly).**
+  1. The job ends with exit code 0 without writing the marker: the result's `args` is the
+     command that was started (the `list2cmdline` text with `--profile="<profile>"`), and its
+     `stdout` and `stderr` are the job's (two different non-empty texts).
+  2. A failure with both streams non-empty: the job writes `1` to the marker, writes `OUT` to
+     stdout and `ERR` to stderr (no line breaks), and keeps running. The `RuntimeError` text is
+     exactly `CODESYS script failed with exit code 1.\nCODESYS output:\nOUT\nERR` (one `\n`
+     between the streams).
+  3. The script's traceback (the error file's text E):
+     - The process exits with code N != 0 without a marker, and the error file exists: stderr gets
+       `"\nCODESYS script traceback:\n" + E` appended (E as read, not stripped).
+     - The marker holds N != 0 and the error file holds E with `E.strip()` non-empty: stderr
+       becomes `f"{stderr}\nCODESYS script traceback:\n{E.strip()}"`. Without an error file,
+       or with a blank one, stderr is unchanged and the message has no `CODESYS script
+       traceback:`.
+     - A timeout (set `SCRIPT_TIMEOUT_SECONDS` small; the job hangs) with the error file
+       present: the message's output part is `CODESYS output:\n<stdout>\n<stderr>` with
+       `"\nCODESYS script traceback:\n" + E` appended to stderr.
+
+     In each case E is read as UTF-8 and undecodable bytes become U+FFFD: an error file holding
+     the bytes `b"caf\xc3\xa9 \xff"` gives `café \ufffd`, also under `windows_text_defaults`
+     (these reads go through `Path.read_text`).
+  4. Between two checks `_run_script` calls `time.sleep(0.25)`, exactly 0.25.
+  5. The timeout check is `time.monotonic() >= deadline`. With `SCRIPT_TIMEOUT_SECONDS = 0` and
+     `time.monotonic` returning one constant value, the first check while the job runs already
+     raises the timeout error.
+  6. The marker is read as UTF-8, also under `windows_text_defaults`. A marker holding `٣`
+     (U+0663, a digit that `int()` accepts) gives exit code 3, so a failure with exit code 3.
+     The text is contrived; the author may prefer to leave this mutant as a survivor.
+- **S-U7 (built-in `open`: the script file and the recovered-build text).** The script file is
+  written with the built-in `open(..., "w", encoding="utf-8", newline="\n")`.
+  `validate_project_build` appends the recovered-build text with the built-in `open(..., "a",
+  encoding="utf-8")` (S-T5). `windows_text_defaults` patches only `Path.open`. A test that wants
+  Windows defaults here replaces the module's `open`:
+  `monkeypatch.setattr(scriptengine, "open", <an open that uses cp1252 when no encoding is given
+  and "\r\n" when no newline is given for writing>, raising=False)`. Under it:
+  - the script file holds a non-ASCII line of the script (`# Prüfung`) as UTF-8 and no `\r`;
+    the stand-in records the file's bytes, because the file is removed after the run;
+  - the appended recovered-build text keeps a non-ASCII error text as UTF-8 (its line ends are
+    `\r\n` under these defaults, the S-T5 quirk).
+- **S-U8 (the templates are read as UTF-8).** `materialize_project_script.py.tmpl` holds the
+  non-ASCII text `u'co♻e'` (U+267B). The rendered materialize script holds it unchanged, also
+  under `windows_text_defaults`.
+- **S-U9 (S-T10 must test the code under test).** The S-T10 child Python process must import the
+  same `mt4plc` package files as the test process, for example with the folder above the
+  imported package (`Path(mt4plc.__file__).parents[1]`) first on the child's `PYTHONPATH`. The
+  mutation run puts the mutated copy of the package first on the test process's `sys.path` only,
+  and tells the code which mutant is active through the environment, which the child inherits. A
+  child that imports the installed package never runs a mutant, so the `daemon=True` mutants of
+  `_Drain.__init__` survive.

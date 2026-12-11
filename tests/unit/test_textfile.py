@@ -2,21 +2,22 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
 from mt4plc import textfile
-from mt4plc.textfile import ENCODING, extended_path, long_path
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from mt4plc.textfile import ENCODING, ENCODING_SIG, extended_path, long_path
 
 PREFIX = "\\\\?\\"
 
 
 def test_the_encoding_is_utf8() -> None:
     assert ENCODING == "utf-8"
+
+
+def test_the_encoding_for_files_with_a_byte_order_mark_is_utf8_sig() -> None:
+    assert ENCODING_SIG == "utf-8-sig"
 
 
 @pytest.mark.parametrize(
@@ -44,6 +45,12 @@ def test_a_long_path_is_absolute_and_prefixed_only_on_windows(
     assert str(long_path(tmp_path)) == PREFIX + str(tmp_path.resolve())
     monkeypatch.setattr(textfile, "WINDOWS", False)
     assert str(long_path(tmp_path)) == str(tmp_path.resolve())
+
+
+def test_a_relative_path_becomes_absolute(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(textfile, "WINDOWS", False)
+    monkeypatch.chdir(tmp_path)
+    assert long_path(Path("sub") / "x.txt") == tmp_path.resolve() / "sub" / "x.txt"
 
 
 def test_a_file_below_260_characters_and_beyond_can_be_written(tmp_path: Path) -> None:
