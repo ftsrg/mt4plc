@@ -192,6 +192,8 @@ FUNCTIONS = {"INC1": ("X", "N"), "F": ("P", "Q")}
         ("y := INC1(g(h(x), p := 1), N);", "y := INC1(X := g(h(x), p := 1), N := N);"),
         # a call of a function that is not the job's, before it, is passed over
         ("y := LIMIT(0, 1, 2) + INC1(i, N);", "y := LIMIT(0, 1, 2) + INC1(X := i, N := N);"),
+        # so is a call of the job's function that stays as it is (a single argument)
+        ("y := INC1(i) + INC1(a, b);", "y := INC1(i) + INC1(X := a, N := b);"),
     ],
 )
 def test_positional_calls_get_parameter_names(text: str, expected: str) -> None:
