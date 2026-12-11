@@ -717,6 +717,11 @@ def test_har_b2_a_quote_in_the_type_leaves_the_line_unchanged(source: str) -> No
     assert norm(source) == source
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="old comment behaviour, replaced in phase 5b round 3 (contract HAR-B3); the clean-room "
+    "tester rewrites this test",
+)
 def test_har_b2_a_comment_is_not_a_string() -> None:
     assert norm("x : INT := 5 (* ; *);") == "x : INT; *);"
 

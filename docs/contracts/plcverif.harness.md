@@ -103,7 +103,8 @@ This applies three regex rewrites, in order:
    - the line starts (after optional indentation) with a plain identifier, then `:`, then the
      type, then `:=`;
    - `<type>` ends before the `:=`, and `<value>` ends at the **first `;` outside a string
-     literal** (phase 5b: HAR-B2); neither may be empty or whitespace only (phase 5b: HAR-B1);
+     literal and outside a comment** (phase 5b: HAR-B2, HAR-B3); neither may be empty or
+     whitespace only (phase 5b: HAR-B1);
    - everything from that `;` to the end of the line (`<rest>`, e.g. a comment) is kept;
    - whitespace before `:=` is dropped with the value; the type keeps its own spacing.
 
@@ -112,7 +113,7 @@ This applies three regex rewrites, in order:
 
    *Replaced in phase 5b:* the old tool cut a value at its first `;` even inside a string
    (`s : STRING := 'a;b';` became `s : STRING;b';`), and accepted a whitespace-only type or value
-   (`x :  := 5;` became `x :  ;`). The exact rules now are clauses HAR-B1 and HAR-B2 below.
+   (`x :  := 5;` became `x :  ;`). The exact rules now are clauses HAR-B1 to HAR-B3 below.
 
    **The whitespace around `:=` may span line breaks.** The type and the value themselves never
    contain a line break (CR or LF), but the whitespace after `:=`, and the whitespace before `:=`,
@@ -165,7 +166,8 @@ Each clause sharpens a rule above. Checked against the code.
 
 ## Phase 5b changes
 
-Author's decision of 2026-12-10 (checkpoint 3-5): rule 3's quirks (a) and (c) are fixed; quirk (b)
+Author's decision of 2026-12-10 (checkpoint 3-5): rule 3's quirks (a) and (c) are fixed (HAR-B1,
+HAR-B2; HAR-B3 followed from the code review of 2026-12-11); quirk (b)
 (the whitespace around `:=` may span line breaks, and the declaration is then joined into one line)
 is kept. These are changes beyond §9.0. Rules 1 and 2, `export_comparison_sources` and every other
 part of rule 3 above are unchanged.
@@ -180,7 +182,7 @@ part of rule 3 above are unchanged.
   - The type holds no `;` anywhere, not only at its start (nor a quote or a line break, see
     HAR-B2 and rule 3 above). A line whose text between the `:` and the `:=` has a `;` is left
     unchanged: `x : A;B := 5;` and `x : INT; y := 5;` stay as they are. (The value may hold `;`
-    only inside string literals, HAR-B2.)
+    only inside string literals, HAR-B2, and comments, HAR-B3.)
 - **HAR-B2, a `;` inside a string literal does not end the value.** The value is a sequence of
   string literals and other characters, and ends at the first `;` that is not inside a string
   literal. A string literal is `'...'` or `"..."` on one line; inside it, `$` followed by any
@@ -199,9 +201,27 @@ part of rule 3 above are unchanged.
     `x : INT;`, and `x : INT := 5 'a'; // c` becomes `x : INT; // c`.
   - The type holds no quote character (`'` or `"`): a declaration whose text before `:=` has one
     is left unchanged.
-  - A comment is not a string: in `x : INT := 5 (* ; *);` the value still ends at the `;` inside
-    the comment (`x : INT; *);`), as before. No R1–R6 source has a comment inside an initial
-    value.
+  - Comments in the value are covered by HAR-B3. (Before HAR-B3, `x : INT := 5 (* ; *);` became
+    `x : INT; *);`; that is replaced.)
+- **HAR-B3, a `;` inside a comment does not end the value, and a quote inside a comment opens no
+  string** (code review of phase 5b, 2026-12-11; a change beyond §9.0). The value is a sequence of
+  string literals (HAR-B2), comments and other characters. A comment is `(* ... *)` closed on the
+  same line, or `//` up to the end of the line. Inside a comment, `;`, `'` and `"` are plain
+  characters. A `(` not followed by `*`, and a `/` not followed by `/`, are other characters.
+  - `x : INT := 5 (* don't *);` becomes `x : INT;` (before HAR-B3 the quote made the line
+    unchanged, and before phase 5b it became `x : INT;` too).
+  - `x : INT := 5 (* a;b *);` becomes `x : INT;`.
+  - `x : INT := 5 (* ; *);` becomes `x : INT;`.
+  - `x : INT := (* c *) 5;` becomes `x : INT;` (a value may start with a comment).
+  - `x : INT := 5 (* "q" *) + 1;` becomes `x : INT;`.
+  - `x : INT := 5 / 2;` and `x : INT := (1 + 2) * 3;` become `x : INT;` (no comment).
+  - A `(*` comment that is not closed on its line makes the line unchanged:
+    `x : INT := 5 (* a;b` stays as it is.
+  - A `//` comment runs to the end of the line, so a `;` after it is inside it: `x : INT := 5 // c;`
+    stays as it is (no `;` ends the value).
+  - A comment after the `;` is part of `<rest>` and is kept, as before: `x : INT := 5; // a;b`
+    becomes `x : INT; // a;b`.
+  - No R1–R6 source has a comment inside an initial value.
 
 ## Scope of the comparison (caller, phase 5b note)
 
