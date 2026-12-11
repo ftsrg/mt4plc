@@ -175,50 +175,56 @@ class TestHU2CallBody:
         generate_native_artifacts(layout, layout.project_root, "FB_T", "TS_T", [m])
         return read(layout, f"Mutants/FB_T_Mut_{m.id}.fb.st^/Call.meth.st")
 
-    def test_the_example_with_the_blank_lines_and_indentation_kept(self, tmp_path: Path) -> None:
-        # line 8 is `  y := 2;`: y at col 3, `:=` 5-6, `2` at col 8; the mutant changes it to 3
-        m = mutant("m_000000a1", "FB_T", "FB_T.fb.st", 8, 8, "2", "3")
+    # The four examples of H-U2 (the clause's expected `<body>`), each with a one-token mutant.
+    # The mutant changes one digit of a statement; the expected body is the clause's body with that
+    # digit changed. Columns are counted by hand: in `  y := 2;` the digit is at column 8.
+
+    def test_example_1_blank_lines_and_indentation_are_kept(self, tmp_path: Path) -> None:
+        # line 8 is `  y := 2;`
         assert FB_U2.splitlines()[7] == "  y := 2;"
+        m = mutant("m_000000a1", "FB_T", "FB_T.fb.st", 8, 8, "2", "3")
         body = "\n  x := 1;\n\n  y := 3;\n"
         assert self.call_file(tmp_path, FB_U2, m) == CALL_HEAD + body + CALL_TAIL
 
-    def test_an_end_function_block_line_in_the_body_disappears_in_any_case(
+    def test_example_2_an_end_function_block_line_in_the_middle_goes_with_its_break(
         self, tmp_path: Path
     ) -> None:
         fb = FB_U2.replace("  x := 1;\n", "  x := 1;\n  end_Function_Block  \n")
-        m = mutant("m_000000a7", "FB_T", "FB_T.fb.st", 9, 8, "2", "3")
-        call = self.call_file(tmp_path, fb, m)
-        assert "end_function_block" not in call.lower().replace("end_method", "")
-        lines = call.splitlines()
-        assert lines.index("  x := 1;") < lines.index("  y := 3;")
-
-    @pytest.mark.xfail(
-        strict=True,
-        reason="H-U2: the line is emptied and the blank line after it kept, but the code "
-        "gives one blank line where the contract gives two (see the report)",
-    )
-    def test_an_end_function_block_line_in_the_body_is_emptied_in_any_case(
-        self, tmp_path: Path
-    ) -> None:
-        fb = FB_U2.replace("  x := 1;\n", "  x := 1;\n  end_Function_Block  \n")
-        # now `  y := 2;` is on line 9
+        assert fb.splitlines()[8] == "  y := 2;"  # line 9
         m = mutant("m_000000a2", "FB_T", "FB_T.fb.st", 9, 8, "2", "3")
-        assert fb.splitlines()[8] == "  y := 2;"
-        body = "\n  x := 1;\n\n\n  y := 3;\n"
+        # clause: "\n  x := 1;\n\n  y := 2;\n", not "\n  x := 1;\n\n\n  y := 2;\n"
+        body = "\n  x := 1;\n\n  y := 3;\n"
         assert self.call_file(tmp_path, fb, m) == CALL_HEAD + body + CALL_TAIL
 
-    def test_a_source_without_end_var_has_its_whole_text_without_the_end_lines(
+    def test_example_3_the_blank_lines_above_the_word_go_too(self, tmp_path: Path) -> None:
+        fb = (
+            "FUNCTION_BLOCK FB_T\nVAR_INPUT\n  a:INT;\nEND_VAR\n"
+            "  x := 1;\n\n\n  END_FUNCTION_BLOCK\n  y := 1;\n"
+        )
+        assert fb.splitlines()[8] == "  y := 1;"  # line 9
+        m = mutant("m_000000a8", "FB_T", "FB_T.fb.st", 9, 8, "1", "2")
+        # clause: "\n  x := 1;\n\n  y := 1;\n"
+        body = "\n  x := 1;\n\n  y := 2;\n"
+        assert self.call_file(tmp_path, fb, m) == CALL_HEAD + body + CALL_TAIL
+
+    def test_example_4_without_end_var_the_header_line_is_part_of_the_body(
         self, tmp_path: Path
     ) -> None:
-        fb = "FUNCTION_BLOCK FB_T\n  x := 1;\n  y := 2;\nEND_FUNCTION_BLOCK\n"
-        m = mutant("m_000000a3", "FB_T", "FB_T.fb.st", 3, 8, "2", "3")
-        call = self.call_file(tmp_path, fb, m)
-        assert call.startswith(CALL_HEAD)
-        assert call.endswith(CALL_TAIL)
-        body_lines = call[len(CALL_HEAD) : -len(CALL_TAIL)].split("\n")
-        assert not [ln for ln in body_lines if ln.strip().upper() == "END_FUNCTION_BLOCK"]
-        assert "  x := 1;" in body_lines
-        assert "  y := 3;" in body_lines
+        fb = "FUNCTION_BLOCK FB_T\n  x := 1;\nEND_FUNCTION_BLOCK\n"
+        m = mutant("m_000000a3", "FB_T", "FB_T.fb.st", 2, 8, "1", "2")
+        # clause: "FUNCTION_BLOCK T\n  x := 1;\n" (T is FB_T here)
+        body = "FUNCTION_BLOCK FB_T\n  x := 2;\n"
+        assert self.call_file(tmp_path, fb, m) == CALL_HEAD + body + CALL_TAIL
+
+    def test_an_end_function_block_line_in_the_body_is_deleted_in_any_case(
+        self, tmp_path: Path
+    ) -> None:
+        # the end-of-the-text rule: the final END_FUNCTION_BLOCK line (any case) with all the
+        # trailing whitespace goes, one break stays after the last statement
+        fb = FB_U2.replace("END_FUNCTION_BLOCK\n", "  end_function_block  \n\n\n")
+        m = mutant("m_000000a9", "FB_T", "FB_T.fb.st", 8, 8, "2", "3")
+        body = "\n  x := 1;\n\n  y := 3;\n"
+        assert self.call_file(tmp_path, fb, m) == CALL_HEAD + body + CALL_TAIL
 
 
 # ============================================================================== H-U3 path text

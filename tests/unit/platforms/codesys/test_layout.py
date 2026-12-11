@@ -1610,6 +1610,35 @@ class TestLU1SameParentNamesBothFilesRelatively:
             f"{self.HEAD}{Path(APP) / 'X.fb.st'} and {Path(APP) / 'X.fn.st'}"
         )
 
+    def test_the_order_is_path_order_by_component_not_string_order(self, tmp_path: Path) -> None:
+        # L-U1: sorted() of Path objects, component by component. By components `A` < `A B`; as
+        # strings `A B/X.fb.st` < `A/X.prg.st` (space sorts before the separator), so a string
+        # sort would name the files the other way round.
+        proj = make_project(
+            tmp_path, {"A/X.prg.st": "PROGRAM X\n", "A B/X.fb.st": "FUNCTION_BLOCK X\n"}
+        )
+        assert self.message(proj) == (
+            f"{self.HEAD}{Path(APP) / 'A' / 'X.prg.st'} and {Path(APP) / 'A B' / 'X.fb.st'}"
+        )
+
+    def test_the_second_file_is_the_first_whose_key_was_already_seen(self, tmp_path: Path) -> None:
+        # sorted: A/Y.fb.st, B/X.fb.st, C/X.fn.st, C/Y.prg.st; the first repeated key in that
+        # order is X at C/X.fn.st, the earlier file with the key is B/X.fb.st (Y repeats later)
+        proj = make_project(
+            tmp_path,
+            {
+                "A/Y.fb.st": "FUNCTION_BLOCK Y\n",
+                "B/X.fb.st": "FUNCTION_BLOCK X\n",
+                "C/X.fn.st": "(* x *)\n",
+                "C/Y.prg.st": "PROGRAM Y\n",
+            },
+        )
+        text = self.message(proj)
+        assert text == (
+            f"Object 'X' is represented by multiple source files in the same parent: "
+            f"{Path(APP) / 'B' / 'X.fb.st'} and {Path(APP) / 'C' / 'X.fn.st'}"
+        )
+
     def test_the_names_in_the_message_come_from_the_same_relative_paths_as_the_files(
         self, tmp_path: Path
     ) -> None:
