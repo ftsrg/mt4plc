@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING
 
 from mt4plc.app.events import MUTANT_RESULT, Event, log, stage
 from mt4plc.app.jobs import JOB_ERRORS, comparison, resolver
-from mt4plc.app.mutants import select_targets, verdicts
+from mt4plc.app.mutants import current_state, select_targets, verdicts
 from mt4plc.app.selection import owners_of
 from mt4plc.app.workspace import WORK_DIR, open_workspace
 from mt4plc.config.env import NUSMV, PLCVERIF, lookup
@@ -139,7 +139,7 @@ def _select(
     """The live mutants to analyse, each with its target (see :func:`_owner`), and how many live
     mutants in a METHOD or PROPERTY were skipped. ``targets``: the ``--target`` names (scope).
     """
-    current = verdicts(ws, session, targets)
+    current = verdicts(ws, session, targets, current_state(ws, session))
     selected = select_targets(ws, targets)
     chosen: list[tuple[Mutant, Target]] = []
     skipped = 0

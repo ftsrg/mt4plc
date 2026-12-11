@@ -47,21 +47,16 @@ def current_state(ws: Workspace, session: Session) -> Current:
 
 
 def verdicts(
-    ws: Workspace,
-    session: Session,
-    targets: Sequence[str] = (),
-    current: Current | None = None,
+    ws: Workspace, session: Session, targets: Sequence[str], current: Current
 ) -> dict[str, Verdict]:
     """The derived verdict of every mutant in the session (plan §3.5), scoped per target.
 
     Each mutant's verdict combines the verdicts of the configured targets that own its POU, or of
-    those named in ``targets`` (``--target``; unknown names are refused). See
-    :mod:`mt4plc.model.status` for the rules. ``current``: :func:`current_state`, if the caller
-    has it already.
+    those named in ``targets`` (``--target``, empty: every target; unknown names are refused).
+    See :mod:`mt4plc.model.status` for the rules. ``current``: :func:`current_state` of
+    ``session`` (the caller makes it once, since it builds PLCverif jobs again).
     """
     scope = select_targets(ws, targets)
-    if current is None:
-        current = current_state(ws, session)
     produced = produced_ids(ws, session)
     return {
         m.id: derive(
@@ -205,7 +200,7 @@ def list_mutants(
     """The selected mutants with their verdicts; with ``--target`` in those targets' scope."""
     ws = open_workspace(config_path, services)
     session = ws.load_session()
-    current = verdicts(ws, session, selection.targets)
+    current = verdicts(ws, session, selection.targets, current_state(ws, session))
     rows: list[MutantRow] = []
     for mutant in session.mutants:
         owners = owners_of(mutant.pou, ws.config.targets)

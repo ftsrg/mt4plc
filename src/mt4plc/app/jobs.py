@@ -75,18 +75,17 @@ class JobHashes:
 
     def __init__(self, project: Project) -> None:
         self._project = project
-        self._resolve: Resolver | None = None
-        self._declarations: tuple[str, ...] = ()
+        self._reader: tuple[Resolver, Sequence[str]] | None = None  # resolver, declarations
         self._hashes: dict[tuple[str, str], str | None] = {}
 
     def __call__(self, mutant: Mutant, target: str) -> str | None:
         key = (mutant.id, target.upper())
         if key not in self._hashes:
-            if self._resolve is None:
-                self._resolve = resolver(self._project)
-                self._declarations = self._project.declarations()
+            if self._reader is None:
+                self._reader = (resolver(self._project), self._project.declarations())
+            resolve, declarations = self._reader
             try:
-                built = comparison(self._project, mutant, target, self._resolve, self._declarations)
+                built = comparison(self._project, mutant, target, resolve, declarations)
             except JOB_ERRORS:
                 self._hashes[key] = None
             else:

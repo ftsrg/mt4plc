@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 
 from mt4plc.app.check import covers, require_valid_check
 from mt4plc.app.events import MUTANT_RESULT, Event, log, stage
-from mt4plc.app.mutants import select_targets, verdicts
+from mt4plc.app.mutants import current_state, select_targets, verdicts
 from mt4plc.app.plans import find_plan
 from mt4plc.app.selection import owners_of
 from mt4plc.app.workspace import WORK_DIR, open_workspace, rendered_hash
@@ -104,7 +104,7 @@ class _Planned:
     suites: tuple[Suite, ...]
     plans: tuple[PlanRecord, ...]  # the plans the suites were rendered from
     session: Session  # the session with the plans rendered for this run recorded
-    note: str = "no mutant matches the selection; nothing to run"  # logged when nothing is chosen
+    note: str  # logged when nothing is chosen
 
     @property
     def suite_targets(self) -> dict[str, str]:
@@ -129,7 +129,7 @@ def _plan(
 ) -> _Planned:
     check = require_valid_check(ws, session)
     targets = select_targets(ws, selection.targets)
-    current = verdicts(ws, session, selection.targets)
+    current = verdicts(ws, session, selection.targets, current_state(ws, session))
     chosen: list[Mutant] = []
     for mutant in session.mutants:
         owners = owners_of(mutant.pou, targets)
@@ -141,6 +141,7 @@ def _plan(
         ):
             chosen.append(mutant)
     involved = tuple(t for t in targets if any(t.owns(m.pou) for m in chosen))
+    note = "no mutant matches the selection; nothing to run"  # logged when nothing is chosen
     if override is not None and chosen and not _is_involved(override.target, involved):
         # run --plan with no selected mutant of the plan's target: nothing to run with the plan,
         # so nothing is run (the other targets' mutants are not run without it; provisional).
@@ -148,7 +149,7 @@ def _plan(
             f"no selected mutant is owned by {override.target.fb}, the target of the plan; "
             "nothing to run"
         )
-        return _Planned(check, (), (), (), session, note)
+        chosen, involved = [], ()
     suites: list[Suite] = []
     for target in involved:
         if override is not None and target.fb.upper() == override.target.fb.upper():
@@ -158,7 +159,7 @@ def _plan(
             tests, session = ws.test_ref(target, session)
         suites.append(Suite(target, tests))
     plans = ws.plan_records(session, (s.tests for s in suites))
-    return _Planned(check, tuple(chosen), tuple(suites), plans, session)
+    return _Planned(check, tuple(chosen), tuple(suites), plans, session, note)
 
 
 def _override(ws: Workspace, selection: Selection, plan: str) -> tuple[Override, Selection]:
@@ -176,13 +177,15 @@ def _override(ws: Workspace, selection: Selection, plan: str) -> tuple[Override,
     return Override(test_plan, path, target), selection
 
 
-def check_override(ws: Workspace, session: Session, suite: Suite) -> tuple[CheckRecord, Session]:
-    """The check of the tests ``run --plan`` gives ``suite``'s target (compile, baseline).
+def check_override(ws: Workspace, session: Session, suite: Suite) -> tuple[CheckRecord, bool]:
+    """The check of the tests ``run --plan`` gives ``suite``'s target (compile, baseline), and
+    whether it is new (``False``: a check kept in ``session`` is reused).
 
     It is the check ``check`` makes for one target, with the plan's tests instead of the
-    configured ones (``Runner.check``), kept in the session's ``plan_checks`` for these sources,
-    this config and this plan. A failed check raises :class:`ToolFailure`, a failed baseline
-    :class:`BaselineFailed`; neither is reused, so the next ``run --plan`` tries again.
+    configured ones (``Runner.check``). The caller keeps a new one in the session's
+    ``plan_checks``, for these sources, this config and this plan. A failed check raises
+    :class:`ToolFailure`, a failed baseline :class:`BaselineFailed`; neither is reused, so the
+    next ``run --plan`` tries again.
     """
     assert suite.tests.rendered is not None  # the override always renders a plan
     key = (
@@ -193,13 +196,13 @@ def check_override(ws: Workspace, session: Session, suite: Suite) -> tuple[Check
     known = next((c for c in reversed(session.plan_checks) if covers(c, *key)), None)
     if known is not None and known.ok and known.baseline_ok is True:
         log(ws.on_event, "the plan's tests are unchanged since their last check; reusing it")
-        return known, session
+        return known, False
     with stage(ws.on_event, f"check {suite.target.fb} (--plan)"):
         result = ws.platform.runner.check(suite.target, suite.tests, ws.project, baseline=True)
     record = dataclasses.replace(
         result, started_at=ws.now_iso(), config_hash=key[1], plan_ids=key[2], source_hash=key[0]
     )
-    return record, session.with_plan_check(record)
+    return record, True
 
 
 def _require_override_ok(record: CheckRecord) -> None:
@@ -243,8 +246,8 @@ def run(
         plan_checks: list[CheckRecord] = []
         if override is not None:
             (suite,) = [s for s in planned.suites if _is_involved(override.target, [s.target])]
-            record_check, checked = check_override(ws, planned.session, suite)
-            if checked is not planned.session:
+            record_check, new = check_override(ws, planned.session, suite)
+            if new:
                 plan_checks.append(record_check)
             if not record_check.ok or record_check.baseline_ok is False:
                 ws.update_session(lambda current: _with_checks(current, plan_checks))
