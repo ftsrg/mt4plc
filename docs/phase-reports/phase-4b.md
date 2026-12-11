@@ -143,6 +143,72 @@ the 7 superseded cases realigned, the xfail `conftest.py` deleted).
    the later 3.5 fix, `generate` on a refused project, `check --timeout` done, the source forms
    answered).
 
+## Code review (round 3)
+
+Five findings, fixed on f0def67 (after the main merge, the triager's commits and the acceptance
+batch), one commit per finding. No CODESYS run was made in this round; the coordinator re-checks
+after the fixes. Tests of new code were written with hand-worked expected values; the copied
+`plcservice.py` change has a contract clause for the clean-room tester and no test of mine.
+
+1. **`verify` on a project with GVLs or non-alias DUTs** (provisional). `declarations()` returns
+   the GVL/enum/struct/union texts as stored and PLCverif's source set would take them as they
+   are. `verify` now asks the platform first, through a new provisional hook
+   `Platform.refuse_unsupported(project)` (default `base.refuses_nothing`; codesys:
+   `runner.refuse_unbuilt`, which now takes any `Project` and raises `TypeError` for a
+   non-CODESYS one): exit 5 with the same message as `check` and `run`, which now reads "check,
+   run and verify refuse such a project for now". `declarations()` is unchanged. TODO item.
+   Tests: the codesys hook (refusal with the exact message, an alias passes, `TypeError` for a
+   fake project), `verify` with a refusing fake platform (exit 5, PLCverif never called, no
+   analysis recorded), the default hook, and the CLI (`verify plcverif` on R6 plus a `.struct`
+   exits 5 without the PLCverif settings).
+2. **`plcservice.py`: the status after the polling counts** (copied code, change 22 below;
+   contract clause **P-4b4**). `stopped = stopped or st == "STOPPED"` after the "Status after
+   stop attempt" query. P-4b1's sentence "only the polls count" is marked superseded. The
+   existing clean-room tests pass unchanged (none exercised that case).
+3. **A suite without a result names `--timeout`**. The 60 s default and the one harness stay.
+   `evaluate()` lists the test FBs whose baseline suite has no result
+   (`Evaluation.no_baseline`, `outcomes.NO_BASELINE_RESULT`). In `check`, such a suite's message
+   is `<TS>: no result for the unmutated tests within <n> s; if the tests need longer, raise it
+   with `mt4plc check --timeout SECONDS``. In `run`, a report that lacks a mutant suite or a
+   baseline suite fails as incomplete (`ToolFailure`, exit 4) with `... the run cannot be
+   completed within <n> s; if the tests need longer, raise it with `mt4plc run --timeout
+   SECONDS`; see <report>`. Behaviour change: a missing baseline suite in a run used to give
+   `baseline=False` and so "the unmutated tests failed" (exit 3); a missing result is not a
+   failure, so it is now the incomplete-run failure. Tests: the check message with the rounded
+   timeout, a failing suite next to an unfinished one, a run with a missing baseline suite, a run
+   missing both, and `no_baseline` in target order, once per test FB.
+4. **OS and version-control files** (provisional). Files and folders whose name starts with
+   `.` and `Thumbs.db` / `desktop.ini` (case-insensitive) are skipped again: not refused, not
+   read, not hashed. The allow-list cases `.fb.st` and `.gvl` moved from "refused" to "skipped".
+   TODO item for the author. Tests: 11 skipped names (hash, files and declarations unchanged) and
+   two near misses (`Thumbs.db.txt`, `xdesktop.ini`) still refused.
+5. **Only the exception state is a runtime fault.** The run job writes `RUNTIME ERROR` also for an
+   online call that timed out in any nonzero state. The state is in the same messages file, on
+   the job's own `OperatingState: <n>` line, as a number (recorded: 4129), so the run template is
+   unchanged. `_runtime_fault` now returns a fault only when bit 32 (0x20) of that state is set;
+   any other state raises `ToolFailure("the PLC did not answer in time (OperatingState <n>):
+   <detail>; this is not caused by the tests or a mutant; run again; see <log>")`, in `check`
+   (no baseline result is recorded) and in `run` (no exclude advice). A missing or non-numeric
+   state raises a `ToolFailure` that blames no one either (provisional; TODO item). Tests:
+   five states without bit 32 (4097, 1, 64, 4063, 0) in a run, three without a readable state,
+   both cases in `check`; the earlier cases for states without bit 32 were changed from
+   "the PLC stopped on a runtime fault" to these failures.
+
+Commits (each passed the pre-commit hooks, unit tests included):
+
+- 6bbbcf6 platforms/codesys/project: skip dot-files, Thumbs.db and desktop.ini (finding 4)
+- 1af60a1 verify refuses GVLs and non-alias DUTs like check and run (finding 1)
+- 4b78dad platforms/codesys/plcservice: STOPPED in the status after the polling counts
+  (finding 2; change 22; P-4b4)
+- ffb95d1 platforms/codesys: a suite without a result names --timeout (finding 3)
+- 5834013 platforms/codesys/runner: only the exception state is a runtime fault (finding 5)
+- this section
+
+`nox -s tests` at 5834013 (2026-12-11): 3828 passed, 4 skipped, 2 deselected (the `codesys`-marked
+contract cases) in 296 s; total coverage 99.28 %; package gate passed (config 99.52 %, app
+99.92 %, every other package 100 %). `runner.py` and `project.py` are at 100 % branch coverage.
+The full `nox -s tests` output further below is the one of round 2.
+
 ## Copied files (§9.0)
 
 None copied in this phase. Changed copied modules: `plcservice.py`, `scriptengine.py`,
@@ -167,6 +233,10 @@ Numbered after phase 4's 19.
     `SCRIPT_TIMEOUT_SECONDS`; with the default it calls `_run_script` exactly as before (so the
     clean-room cases that fake `_run_script` stay valid). New constant `DEFAULT_RUN_SECONDS = 60`.
     Contract S-4b1 to S-4b4.
+22. **`plcservice.py`: the status after the polling counts** (code review round 3, finding 2).
+    `stopped` was set only inside the polling loop, so a service that reached `STOPPED` just
+    after the last poll was refused with "did not stop (status STOPPED)". Now the extra query
+    after the polling counts too. Contract P-4b4 (supersedes the last sentence of P-4b1).
 
 ## Interfaces changed
 
