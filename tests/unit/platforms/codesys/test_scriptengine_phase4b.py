@@ -101,13 +101,6 @@ class TestRunSecondsInTheScript:
     def test_the_old_fixed_loop_is_gone(self, seconds: int) -> None:
         assert "range(60)" not in _render(run_seconds=seconds)
 
-    @given(seconds=st.integers(min_value=1, max_value=10**6))
-    @settings(max_examples=40, deadline=None)
-    def test_any_positive_integer_is_the_loop_count(self, seconds: int) -> None:
-        script = _render(run_seconds=seconds)
-        assert f"range({seconds})" in script
-        assert script == _render().replace("range(60)", f"range({seconds})")
-
     def test_one_is_accepted(self) -> None:
         assert "range(1)" in _render(run_seconds=1)
 
@@ -142,6 +135,17 @@ class TestRunSecondsInTheScript:
 
 
 # ------------------------------------------------------------------------------ S-4b3
+
+
+# At module level, not in the class: mutmut runs a test from a second instance, which a class
+# method under @given fails (Hypothesis' differing_executors health check).
+@given(seconds=st.integers(min_value=1, max_value=10**6))
+@settings(max_examples=40, deadline=None)
+def test_any_positive_integer_is_the_loop_count(seconds: int) -> None:
+    """S-4b1 (part of TestRunSecondsInTheScript)."""
+    script = _render(run_seconds=seconds)
+    assert f"range({seconds})" in script
+    assert script == _render().replace("range(60)", f"range({seconds})")
 
 
 class RecordingRunScript:

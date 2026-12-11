@@ -812,23 +812,25 @@ class TestTheServiceMustGoThroughStopped:
         world.stop_delay = 4.0
         assert service().restart_codesys_control_service(timeout=5.0) is True
 
-    @settings(deadline=None, max_examples=30)
-    @given(stop_delay=st.floats(min_value=7.0, max_value=60.0))
-    def test_a_stop_slower_than_the_timeout_is_always_a_tool_failure(
-        self, stop_delay: float
-    ) -> None:
-        w = World()
-        w.stop_delay = stop_delay
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(subprocess, "run", w.run)
-            mp.setattr(time, "sleep", w.sleep)
-            mp.setattr(time, "monotonic", w.clock)
-            mp.setattr(time, "time", w.clock)
-            mp.setattr(time, "perf_counter", w.clock)
-            with pytest.raises(ToolFailure) as caught:
-                PlcService(NAME, None).restart_codesys_control_service(timeout=5.0)
-        assert str(caught.value) == not_stopped("STOP_PENDING")
-        assert w.sc_verbs() == ["stop"]
+
+# At module level, not in the class: mutmut runs a test from a second instance, which a class
+# method under @given fails (Hypothesis' differing_executors health check).
+@settings(deadline=None, max_examples=30)
+@given(stop_delay=st.floats(min_value=7.0, max_value=60.0))
+def test_a_stop_slower_than_the_timeout_is_always_a_tool_failure(stop_delay: float) -> None:
+    """P-4b1 (part of TestTheServiceMustGoThroughStopped)."""
+    w = World()
+    w.stop_delay = stop_delay
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(subprocess, "run", w.run)
+        mp.setattr(time, "sleep", w.sleep)
+        mp.setattr(time, "monotonic", w.clock)
+        mp.setattr(time, "time", w.clock)
+        mp.setattr(time, "perf_counter", w.clock)
+        with pytest.raises(ToolFailure) as caught:
+            PlcService(NAME, None).restart_codesys_control_service(timeout=5.0)
+    assert str(caught.value) == not_stopped("STOP_PENDING")
+    assert w.sc_verbs() == ["stop"]
 
 
 class TestTheToolFailureMessage:
