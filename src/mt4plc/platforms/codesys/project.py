@@ -24,10 +24,13 @@ Layout (as found in the reference projects R1-R6, plan §5.0)::
   ``*.struct``, ``*.enum``, ``*.union`` and GVLs ``*.gvl`` (the GVL text is wrapped in
   ``NAMESPACE <name> ... END_NAMESPACE``), and the three settings files directly in the
   application folder. Interfaces, DUTs and GVLs are read, never mutated; DUTs and GVLs are
-  :meth:`CodesysProject.declarations`. Any other file in the application folder (outside folders
-  whose name starts with ``.``) is an object of unknown kind: an ACTION (CODESYS 4 cannot create
-  one), a POU nested in a ``^`` folder, a child whose owner file is missing, a ``*.gvl.st``, a
-  stray text file. :func:`open_project` refuses such a project with
+  :meth:`CodesysProject.declarations`. Files of the OS or a version control system are skipped,
+  not read (provisional, phase 4b code review): every file or folder whose name starts with
+  ``.`` (``.gitkeep``, caches and build output), ``Thumbs.db`` and ``desktop.ini``
+  (case-insensitive). Any other file in the application folder is an object of unknown kind:
+  an ACTION (CODESYS 4 cannot create one), a POU nested in a ``^`` folder, a child whose owner
+  file is missing, a ``*.gvl.st``, a stray text file. :func:`open_project` refuses such a project
+  with
   :class:`~mt4plc.errors.PlatformNotSupported` (exit code 5), naming every such file.
 * ``SourceRef.file`` is the path relative to the application folder, with ``/``.
 * Texts are the files' UTF-8 text as stored: CRLF line endings are kept, so a mutated text written
@@ -91,6 +94,9 @@ HASHED_SETTINGS: Final = frozenset(
 )
 # Never copied: user options and compiler caches.
 CACHE_SUFFIXES: Final = (".opt", ".precompilecache", ".compileinfo", ".bootinfo", ".bootinfo_guids")
+# Files of the OS or a version control system, never objects: skipped, not refused (phase 4b
+# code review, provisional): every name that starts with ``.`` and these (case-insensitive).
+OS_FILES: Final = frozenset({"thumbs.db", "desktop.ini"})
 # Not copied into a working copy: build output.
 BUILD_DIRS: Final = frozenset({".bootapp", ".intermediate", ".compileContexts"})
 # Windows: a path with this prefix is not limited to 260 characters. A UNC path
@@ -154,6 +160,8 @@ def _source_files(path: Path, root: Path, app: str) -> dict[str, bytes]:
         dirs[:] = [d for d in dirs if not d.startswith(".")]
         for name in names:
             if name.lower().endswith(CACHE_SUFFIXES):  # compiler caches and user options
+                continue
+            if name.startswith(".") or name.lower() in OS_FILES:  # .gitkeep, Thumbs.db, ...
                 continue
             file = Path(folder) / name
             found[PurePosixPath(file.relative_to(root / app).as_posix())] = file

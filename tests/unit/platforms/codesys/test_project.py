@@ -386,9 +386,9 @@ SUPPORTED_TEXT = (
         "I.itf^/M.meth.st",  # an interface with a POU's METHOD form (I.itf exists, below)
         "Fn_Clamp.fn.st^/G.gvl",  # a GVL inside a container
         "GVL_A.gvl.st",  # not the GVL format CODESYS 4 writes
-        ".fb.st",  # no name
-        ".gvl",
         "notes.txt",  # a stray file
+        "Thumbs.db.txt",  # only the exact OS file names are skipped
+        "xdesktop.ini",
         "Communication.settings.json",  # settings files count only where CODESYS writes them
         "INCLUDE/Libraries.json",  # the library settings belong directly in the folder
     ],
@@ -404,6 +404,33 @@ def test_an_object_of_unknown_kind_refuses_the_project(copy: Path, name: str) ->
         + SUPPORTED_TEXT
     )
     assert refused.value.exit_code == 5
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        ".gitkeep",
+        ".gitignore",
+        ".DS_Store",
+        ".fb.st",  # starts with "." like any hidden file: not an object without a name
+        ".gvl",
+        "Thumbs.db",
+        "THUMBS.DB",
+        "desktop.ini",
+        "Desktop.INI",
+        "INCLUDE/.gitkeep",  # in a subfolder too
+        "FB_Valve.fb.st^/Thumbs.db",  # and in a POU's ^ folder
+    ],
+)
+def test_os_and_version_control_files_are_skipped_not_refused(copy: Path, name: str) -> None:
+    # Phase 4b code review (provisional): such files are not objects; they are neither refused
+    # nor read, so the source hash and the declarations do not change.
+    before = open_project(copy, SETTINGS)
+    _append(_app(copy) / name)
+    after = open_project(copy, SETTINGS)
+    assert after.source_hash() == before.source_hash()
+    assert after.files.keys() == before.files.keys()
+    assert after.declarations() == before.declarations()
 
 
 def test_every_object_of_unknown_kind_is_named_in_path_order(copy: Path) -> None:

@@ -438,6 +438,13 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       deadline, so a stall of the test process of about 1 s past the deadline makes it return the
       finished job normally. Same recommendation: a wider margin (e.g. a stand-in that ends after
       10 s), by the clean-room tester.
+- [ ] **OS and version-control files in the application folder** (provisional, phase 4b code
+      review; author to confirm). The object-kind allow-list refused `Thumbs.db`, `desktop.ini`,
+      `.gitkeep` and other dot-files as unknown kinds, so every command exited 5. Now every file
+      or folder whose name starts with `.`, and `Thumbs.db` / `desktop.ini` (case-insensitive),
+      is skipped: not refused, not read, not hashed (as before the allow-list). Question: confirm,
+      or name other files to skip (e.g. `*.bak`, `*~`, `*.orig`). Recommendation: confirm as is;
+      add names when a user meets one.
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE
