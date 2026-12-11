@@ -29,9 +29,11 @@ compiles. A harness that cannot be generated (``Codesys4MutationError``, e.g. a 
 helper the target never declares) is a :class:`ToolFailure`. Then materialize and build.
 ``execute``: restart the virtual PLC, run ``MUT_RUNNER`` for ``run.timeout_s`` (rounded up to
 whole seconds; :data:`DEFAULT_RUN_S` without one), read the xUnit report. A run in which a mutant
-has no complete result in the report fails as a whole (:class:`ToolFailure`, plan: a run that
-cannot complete fails). A runtime fault of the PLC is a :class:`ToolFailure` that names the state
-the PLC went into and says how to exclude the faulting mutant (release 1: no bisection).
+or a baseline suite has no complete result in the report fails as a whole (:class:`ToolFailure`,
+plan: a run that cannot complete fails); the message names ``run --timeout``, as a check's
+baseline without a result names ``check --timeout`` (phase 4b code review). A runtime fault of
+the PLC is a :class:`ToolFailure` that names the state the PLC went into and says how to exclude
+the faulting mutant (release 1: no bisection).
 
 Every CODESYS step holds the machine-wide CODESYS lock (:mod:`.lock`); while another process
 holds it, one "waiting for the CODESYS lock" line goes to stderr. Work folders are short
@@ -67,6 +69,8 @@ from mt4plc.platforms.codesys.harness import (
 from mt4plc.platforms.codesys.layout import discover_codesys4_project, to_extended_path
 from mt4plc.platforms.codesys.lock import codesys_lock
 from mt4plc.platforms.codesys.outcomes import (
+    NO_BASELINE_RESULT,
+    Evaluation,
     RunTarget,
     diagnostics,
     evaluate,
@@ -360,7 +364,9 @@ class CodesysRunner:
         evaluation = evaluate(folder / RESULT, [RunTarget(s.tests.test_fb, ()) for s in suites])
         test_fbs = [s.tests.test_fb for s in suites]  # one per target (config rule 3)
         messages = tuple(
-            f"{fb}: {', '.join(evaluation.failures[fb])}"
+            _no_baseline_result(fb, run_s, "check")
+            if fb in evaluation.no_baseline
+            else f"{fb}: {', '.join(evaluation.failures[fb])}"
             for fb in test_fbs
             if not evaluation.baseline[fb]
         )
@@ -466,16 +472,34 @@ class CodesysRunner:
             evaluation = evaluate(state.folder / RESULT, state.targets)
         finally:
             _keep_logs(state.folder, run.workdir)
-        if evaluation.missing:
-            shown = ", ".join(evaluation.missing[:SHOWN_MISSING])
-            hidden = len(evaluation.missing) - SHOWN_MISSING
-            more = f" and {hidden} more" if hidden > 0 else ""
-            raise ToolFailure(
-                f"the test report has no complete result for {len(evaluation.missing)} "
-                f"mutant(s) ({shown}{more}); the run cannot be completed; see "
-                f"{run.workdir / RESULT}"
-            )
+        if evaluation.missing or evaluation.no_baseline:
+            raise ToolFailure(_incomplete(evaluation, run_seconds(run.timeout_s), run.workdir))
         return RunResult(evaluation.baseline, evaluation.results, timings)
+
+
+def _no_baseline_result(test_fb: str, run_s: int, command: str) -> str:
+    """Why ``test_fb`` has no baseline result, with the option that gives the tests more time."""
+    return (
+        f"{test_fb}: {NO_BASELINE_RESULT} within {run_s} s; if the tests need longer, raise it "
+        f"with `mt4plc {command} --timeout SECONDS`"
+    )
+
+
+def _incomplete(evaluation: Evaluation, run_s: int, workdir: Path) -> str:
+    """The message of a run whose report lacks suites: what is missing, and ``run --timeout``."""
+    parts = []
+    if evaluation.missing:
+        shown = ", ".join(evaluation.missing[:SHOWN_MISSING])
+        hidden = len(evaluation.missing) - SHOWN_MISSING
+        more = f" and {hidden} more" if hidden > 0 else ""
+        parts.append(f"no complete result for {len(evaluation.missing)} mutant(s) ({shown}{more})")
+    if evaluation.no_baseline:
+        parts.append(f"{NO_BASELINE_RESULT} of {', '.join(evaluation.no_baseline)}")
+    return (
+        f"the test report has {' and '.join(parts)}; the run cannot be completed within "
+        f"{run_s} s; if the tests need longer, raise it with `mt4plc run --timeout SECONDS`; "
+        f"see {workdir / RESULT}"
+    )
 
 
 def _compile_messages(compiled: Compiled) -> tuple[str, ...]:

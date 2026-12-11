@@ -268,7 +268,10 @@ def test_check_without_a_baseline_result_fails_the_baseline(
         (Suite(r6.targets[0], TestRef("TS_Valve")),), project
     )
     assert record.baseline_ok is False
-    assert record.messages == ("TS_Valve: no result for the unmutated tests",)
+    assert record.messages == (
+        "TS_Valve: no result for the unmutated tests within 60 s; if the tests need longer, "
+        "raise it with `mt4plc check --timeout SECONDS`",
+    )
 
 
 def test_check_needs_a_codesys_project(r6: Config, tmp_path: Path) -> None:
@@ -1069,7 +1072,8 @@ def test_execute_lists_at_most_ten_mutants_without_a_result(
         runner.execute(prepared)
     assert str(failure.value) == (
         f"the test report has no complete result for {count} mutant(s) ({listed}); the run "
-        f"cannot be completed; see {prepared.run.workdir / RESULT}"
+        "cannot be completed within 60 s; if the tests need longer, raise it with "
+        f"`mt4plc run --timeout SECONDS`; see {prepared.run.workdir / RESULT}"
     )
 
 
@@ -1177,7 +1181,8 @@ def test_check_runs_one_harness_with_the_baseline_suite_of_every_target(
         ),
         (
             [_case("fbTestSuiteReal_T1", "Test_Open")],
-            ("TS_Pump: no result for the unmutated tests",),
+            ("TS_Pump: no result for the unmutated tests within 60 s; if the tests need "
+             "longer, raise it with `mt4plc check --timeout SECONDS`",),
         ),
     ],
 )  # fmt: skip
@@ -1520,3 +1525,61 @@ def test_the_refusal_needs_a_codesys_project(r6: Config, tmp_path: Path) -> None
 
     with pytest.raises(TypeError, match="needs a CODESYS project, not FakeProject"):
         CODESYS.refuse_unsupported(FakeProject({}))
+
+
+# Finding 3: one harness runs every suite in DEFAULT_RUN_S unless --timeout says otherwise; a suite
+# that did not finish has no result, and the message says how to give the tests more time.
+def test_a_check_whose_baseline_suite_did_not_finish_names_its_timeout(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = FakeBackend(_report(_case("fbTestSuiteReal_T1", "Test_Open")))
+    record = _runner(backend, tmp_path).check(_both(r6), project, timeout_s=89.2)
+    assert record.baseline_ok is False
+    assert record.messages == (
+        "TS_Pump: no result for the unmutated tests within 90 s; if the tests need longer, "
+        "raise it with `mt4plc check --timeout SECONDS`",
+    )
+
+
+def test_a_failing_suite_next_to_an_unfinished_one_keeps_its_own_message(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = FakeBackend(_report(_case("fbTestSuiteReal_T1", "Test_Open", failed=True)))
+    record = _runner(backend, tmp_path).check(_both(r6), project)
+    assert record.messages == (
+        "TS_Valve: Test_Open",
+        "TS_Pump: no result for the unmutated tests within 60 s; if the tests need longer, "
+        "raise it with `mt4plc check --timeout SECONDS`",
+    )
+
+
+def test_a_run_whose_baseline_suite_did_not_finish_is_incomplete_and_names_run_timeout(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    # The mutant's suite ran, the baseline suite did not: the run cannot be completed (exit 4),
+    # rather than "the unmutated tests failed".
+    backend = FakeBackend(_report(_case("fbTestSuiteMutant_m_0000000a_T1", "Test_Open")))
+    runner = _runner(backend, tmp_path)
+    prepared = runner.prepare(_single(r6, project, tmp_path, runner, timeout_s=120))
+    with pytest.raises(ToolFailure) as failure:
+        runner.execute(prepared)
+    assert str(failure.value) == (
+        "the test report has no result for the unmutated tests of TS_Valve; the run cannot be "
+        "completed within 120 s; if the tests need longer, raise it with "
+        f"`mt4plc run --timeout SECONDS`; see {prepared.run.workdir / RESULT}"
+    )
+
+
+def test_a_run_missing_both_mutant_and_baseline_suites_names_both(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    runner = _runner(FakeBackend(_report()), tmp_path)
+    prepared = runner.prepare(_single(r6, project, tmp_path, runner, timeout_s=0.5))
+    with pytest.raises(ToolFailure) as failure:
+        runner.execute(prepared)
+    assert str(failure.value) == (
+        "the test report has no complete result for 1 mutant(s) (m_0000000a) and no result for "
+        "the unmutated tests of TS_Valve; the run cannot be completed within 1 s; if the tests "
+        f"need longer, raise it with `mt4plc run --timeout SECONDS`; see "
+        f"{prepared.run.workdir / RESULT}"
+    )
