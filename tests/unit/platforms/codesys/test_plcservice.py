@@ -19,6 +19,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from mt4plc.errors import ToolFailure
 from mt4plc.platforms.codesys import plcservice
 from mt4plc.platforms.codesys.plcservice import PlcService
 
@@ -301,15 +302,23 @@ class TestRestart:
         assert service().restart_codesys_control_service() is True
         assert world.sc_verbs() == ["start"]
 
-    @pytest.mark.parametrize("state", ["PAUSED", "START_PENDING", "STOP_PENDING"])
+    @pytest.mark.parametrize("state", ["PAUSED", "STOP_PENDING"])
     def test_a_service_in_another_state_gets_a_stop_first(self, world: World, state: str) -> None:
         world.state = state
-        if state in ("START_PENDING", "STOP_PENDING"):
-            world.pending.append(
-                (world.now + 0.5, "STOPPED" if state == "STOP_PENDING" else "RUNNING")
-            )
-        service().restart_codesys_control_service()
-        assert world.sc_verbs()[0] == "stop"
+        if state == "STOP_PENDING":
+            world.pending.append((world.now + 0.5, "STOPPED"))
+        assert service().restart_codesys_control_service() is True
+        assert world.sc_verbs() == ["stop", "start"]
+
+    def test_a_start_pending_service_gets_a_stop_first_and_must_still_reach_stopped(
+        self, world: World
+    ) -> None:
+        """P-4b1: the stop is sent first; a service that comes up instead is a ToolFailure."""
+        world.state = "START_PENDING"
+        world.pending.append((world.now + 0.5, "RUNNING"))
+        with pytest.raises(ToolFailure):
+            service().restart_codesys_control_service()
+        assert world.sc_verbs() == ["stop"]
 
     def test_the_commands_are_sc_exe_with_the_service_name(self, world: World) -> None:
         service().restart_codesys_control_service()
@@ -437,18 +446,19 @@ class TestSystrayFallback:
 
 
 class TestFailedRestart:
-    def test_a_stop_that_never_completes_gives_false_after_the_timeouts(self, world: World) -> None:
+    def test_a_stop_that_never_completes_is_a_tool_failure_after_one_timeout(
+        self, world: World
+    ) -> None:
+        """P-4b1: the stop phase is bounded by ``timeout``; no start command runs."""
         world.stop_delay = 10_000.0
         start = world.now
         logs: list[str] = []
-        assert (
+        with pytest.raises(ToolFailure):
             service(logs=logs).restart_codesys_control_service(timeout=2.0, settle_delay=7.77)
-            is False
-        )
         elapsed = world.now - start
-        assert 4.0 <= elapsed <= 6.5  # two polling phases of ``timeout`` seconds each
+        assert 2.0 <= elapsed <= 3.5  # one polling phase of ``timeout`` seconds
         assert 7.77 not in world.sleeps
-        assert world.sc_verbs() == ["stop", "start"]
+        assert world.sc_verbs() == ["stop"]
         assert logs
 
     def test_a_start_that_never_completes_gives_false(self, world: World) -> None:
@@ -472,11 +482,31 @@ class TestFailedRestart:
         world.state = "STOPPED"
         assert service(None).restart_codesys_control_service(timeout=1.0) is False
 
-    def test_the_final_status_alone_decides_even_if_the_stop_was_denied(self, world: World) -> None:
-        """Contract: ``True`` when the final status is RUNNING (here the service never stopped)."""
+    def test_a_denied_stop_without_the_tray_leaves_it_running_and_is_a_tool_failure(
+        self, world: World
+    ) -> None:
+        """P-4b1/P-4b2: the service never went through STOPPED, so there is no restart."""
         world.sc_denied = True
-        assert service(None).restart_codesys_control_service(timeout=1.0) is True
+        with pytest.raises(ToolFailure) as caught:
+            service(None).restart_codesys_control_service(timeout=1.0)
+        assert str(caught.value) == (
+            f"the virtual PLC service '{NAME}' did not stop (status RUNNING), "
+            "so it cannot be restarted; sc.exe could not stop it, and a user without "
+            "administrator rights needs MT4PLC_PLC_SYSTRAY (the path of "
+            "CODESYSControlSysTray.exe) to restart it"
+        )
         assert world.state == "RUNNING"
+        assert world.sc_verbs() == ["stop"]
+
+    def test_the_final_status_alone_decides_once_the_stop_phase_passed(
+        self, world: World, systray: Path
+    ) -> None:
+        """Stop denied for sc, done by the tray; all start commands fail, the service runs."""
+        world.sc_denied = True
+        world.systray_start_works = False
+        world.stop_delay = 1.0
+        world.pending.append((world.now + 4.0, "RUNNING"))  # it comes up by itself
+        assert service(systray).restart_codesys_control_service(timeout=5.0) is True
 
     def test_the_final_status_decides_not_the_exit_codes(self, world: World) -> None:
         """sc start fails with 1056 (already running) but the service is RUNNING: success."""
@@ -549,10 +579,13 @@ class TestCommandsThatCannotRun:
         assert service(logs=logs).restart_codesys_control_service(timeout=1.0) is False
         assert logs
 
-    def test_quirk_the_result_is_true_when_the_service_is_still_running(self, world: World) -> None:
-        """Contract: failed commands do not count; a still RUNNING service gives ``True``."""
+    def test_a_service_that_is_still_running_when_sc_cannot_run_is_a_tool_failure(
+        self, world: World
+    ) -> None:
+        """P-4b1 replaces the old quirk (``True`` although nothing was restarted)."""
         world.run_error = FileNotFoundError("sc.exe")
-        assert service().restart_codesys_control_service(timeout=1.0) is True
+        with pytest.raises(ToolFailure, match=r"did not stop \(status RUNNING\)"):
+            service().restart_codesys_control_service(timeout=1.0)
         assert world.state == "RUNNING"
 
     def test_the_systray_is_tried_when_sc_cannot_be_started(
@@ -593,20 +626,20 @@ class TestCommandsThatCannotRun:
 
 
 class TestFinalStatus:
-    def test_a_failing_status_query_gives_false_without_raising(self, world: World) -> None:
+    def test_a_failing_status_query_is_a_tool_failure_not_the_raw_error(self, world: World) -> None:
+        """P-4b1: ``UNKNOWN`` every time never shows STOPPED, so the stop phase fails."""
         world.query_error = OSError("sc query failed")
         logs: list[str] = []
-        assert (
+        with pytest.raises(ToolFailure, match=r"did not stop \(status UNKNOWN\)"):
             service(logs=logs).restart_codesys_control_service(timeout=1.0, settle_delay=7.77)
-            is False
-        )
         assert 7.77 not in world.sleeps
         assert logs
 
-    def test_the_commands_still_run_when_the_status_is_unknown(self, world: World) -> None:
+    def test_only_the_stop_command_runs_when_the_status_is_unknown(self, world: World) -> None:
         world.query_error = OSError("sc query failed")
-        service().restart_codesys_control_service(timeout=1.0)
-        assert world.sc_verbs() == ["stop", "start"]
+        with pytest.raises(ToolFailure):
+            service().restart_codesys_control_service(timeout=1.0)
+        assert world.sc_verbs() == ["stop"]
 
     def test_failure_returns_without_the_settle_sleep(self, world: World) -> None:
         world.state = "STOPPED"
@@ -623,13 +656,334 @@ class TestFinalStatus:
         assert all(s == 0.5 for s in world.sleeps[:-1])
 
     def test_each_polling_phase_has_its_own_timeout(self, world: World) -> None:
-        """Stop never completes and start never completes: about ``2 * timeout`` in all."""
-        world.stop_delay = 10_000.0
+        """A stop that takes 2 s and a start that never comes: about 2 s + ``timeout``."""
+        world.stop_delay = 2.0
+        world.start_delay = 10_000.0
         start = world.now
         assert service().restart_codesys_control_service(timeout=3.0) is False
-        assert 6.0 <= world.now - start <= 7.5
+        assert 5.0 <= world.now - start <= 6.5
 
     def test_a_slow_stop_does_not_eat_the_start_timeout(self, world: World) -> None:
         world.stop_delay = 4.5
         world.start_delay = 4.5
         assert service().restart_codesys_control_service(timeout=5.0) is True
+
+
+# ---- phase 4b (P-4b1 to P-4b3)
+# docs/contracts/codesys-plcservice.md, "Phase 4b changes": the service must go through STOPPED.
+
+HINT = (
+    "; sc.exe could not stop it, and a user without administrator rights needs "
+    "MT4PLC_PLC_SYSTRAY (the path of CODESYSControlSysTray.exe) to restart it"
+)
+
+
+def not_stopped(status: str, *, hint: bool = False) -> str:
+    text = (
+        f"the virtual PLC service '{NAME}' did not stop (status {status}), "
+        "so it cannot be restarted"
+    )
+    return text + HINT if hint else text
+
+
+def restart_fails(svc: PlcService, **kwargs: Any) -> ToolFailure:
+    with pytest.raises(ToolFailure) as caught:
+        svc.restart_codesys_control_service(**kwargs)
+    return caught.value
+
+
+class TestTheServiceMustGoThroughStopped:
+    """P-4b1."""
+
+    def test_a_service_that_never_stops_is_a_tool_failure_with_exit_code_4(
+        self, world: World
+    ) -> None:
+        world.stop_delay = 10_000.0
+        error = restart_fails(service(), timeout=2.0)
+        assert error.exit_code == 4
+        assert world.state == "STOP_PENDING"
+
+    @pytest.mark.parametrize("state", ["RUNNING", "START_PENDING", "STOP_PENDING", "PAUSED"])
+    def test_no_start_command_runs_after_a_stop_that_did_not_reach_stopped(
+        self, world: World, systray: Path, state: str
+    ) -> None:
+        world.state = state
+        world.sc_fails_plain = True  # the stop does nothing, whatever the state
+        world.systray_stop_works = False
+        restart_fails(service(systray), timeout=2.0)
+        assert world.sc_verbs() == ["stop"]
+        assert world.systray_calls() == [["stop"]]
+
+    def test_the_stop_phase_is_bounded_by_the_timeout(self, world: World) -> None:
+        world.stop_delay = 10_000.0
+        start = world.now
+        restart_fails(service(), timeout=3.0, settle_delay=7.77)
+        assert 3.0 <= world.now - start <= 4.5
+        assert 7.77 not in world.sleeps
+
+    def test_start_pending_that_stays_is_a_failure_of_the_stop_phase(self, world: World) -> None:
+        world.state = "START_PENDING"  # nothing ever moves it
+        error = restart_fails(service(), timeout=2.0)
+        assert str(error) == not_stopped("START_PENDING")
+        assert world.sc_verbs() == ["stop"]
+
+    def test_a_service_that_comes_up_by_itself_instead_of_stopping_is_a_failure(
+        self, world: World
+    ) -> None:
+        world.state = "START_PENDING"
+        world.pending.append((world.now + 0.5, "RUNNING"))
+        error = restart_fails(service(), timeout=2.0)
+        assert str(error) == not_stopped("RUNNING")
+        assert world.sc_verbs() == ["stop"]
+
+    def test_a_failing_status_query_every_time_is_a_tool_failure(self, world: World) -> None:
+        world.query_error = OSError("sc query failed")
+        logs: list[str] = []
+        error = restart_fails(service(logs=logs), timeout=1.0, settle_delay=7.77)
+        assert str(error) == not_stopped("UNKNOWN")
+        assert world.sc_verbs() == ["stop"]
+        assert 7.77 not in world.sleeps
+        assert logs
+
+    def test_the_status_after_stop_attempt_line_is_logged_before_the_raise(
+        self, world: World
+    ) -> None:
+        world.stop_delay = 10_000.0
+        logs: list[str] = []
+        restart_fails(service(logs=logs), timeout=1.0)
+        lines = [m for m in logs if "Status after stop attempt" in m]
+        assert len(lines) == 1
+        assert "STOP_PENDING" in lines[0]
+
+    def test_the_status_after_stop_attempt_line_is_logged_on_success_too(
+        self, world: World
+    ) -> None:
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service() is True
+        assert any("Status after stop attempt" in m for m in logs)
+        assert any("STOPPED" in m for m in logs if "Status after stop attempt" in m)
+
+    def test_an_already_stopped_service_has_no_stop_phase(self, world: World) -> None:
+        world.state = "STOPPED"
+        world.start_delay = 1.0
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service() is True
+        assert world.sc_verbs() == ["start"]
+        assert not any("Status after stop attempt" in m for m in logs)
+
+    def test_an_already_stopped_service_that_does_not_start_is_still_false_not_an_error(
+        self, world: World
+    ) -> None:
+        world.state = "STOPPED"
+        world.start_delay = 10_000.0
+        assert service().restart_codesys_control_service(timeout=1.0, settle_delay=7.77) is False
+
+    def test_a_stop_that_is_seen_in_a_poll_goes_on_to_the_start(self, world: World) -> None:
+        world.stop_delay = 2.0
+        world.start_delay = 1.0
+        assert service().restart_codesys_control_service(timeout=3.0) is True
+        assert world.sc_verbs() == ["stop", "start"]
+
+    def test_stop_pending_that_ends_in_stopped_is_waited_for(self, world: World) -> None:
+        world.state = "STOP_PENDING"
+        world.pending.append((world.now + 1.5, "STOPPED"))
+        assert service().restart_codesys_control_service(timeout=5.0) is True
+        assert world.sc_verbs()[-1] == "start"
+        assert world.state == "RUNNING"
+
+    def test_the_systray_stop_that_works_passes_the_stop_phase(
+        self, world: World, systray: Path
+    ) -> None:
+        world.sc_denied = True
+        world.stop_delay = 1.0
+        assert service(systray).restart_codesys_control_service(timeout=3.0) is True
+        assert world.systray_calls() == [["stop"], ["start:"]]
+
+    def test_each_polling_phase_is_bounded_by_its_own_timeout(self, world: World) -> None:
+        """A slow stop does not eat the start's time; a start that never comes ends it."""
+        world.stop_delay = 2.0
+        world.start_delay = 10_000.0
+        start = world.now
+        assert service().restart_codesys_control_service(timeout=3.0, settle_delay=7.77) is False
+        assert 5.0 <= world.now - start <= 6.5  # 2 s of stopping, then 3 s of waiting to start
+        assert 7.77 not in world.sleeps
+
+    def test_the_stop_that_takes_almost_the_timeout_still_passes(self, world: World) -> None:
+        world.stop_delay = 4.0
+        assert service().restart_codesys_control_service(timeout=5.0) is True
+
+    @settings(deadline=None, max_examples=30)
+    @given(stop_delay=st.floats(min_value=7.0, max_value=60.0))
+    def test_a_stop_slower_than_the_timeout_is_always_a_tool_failure(
+        self, stop_delay: float
+    ) -> None:
+        w = World()
+        w.stop_delay = stop_delay
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(subprocess, "run", w.run)
+            mp.setattr(time, "sleep", w.sleep)
+            mp.setattr(time, "monotonic", w.clock)
+            mp.setattr(time, "time", w.clock)
+            mp.setattr(time, "perf_counter", w.clock)
+            with pytest.raises(ToolFailure) as caught:
+                PlcService(NAME, None).restart_codesys_control_service(timeout=5.0)
+        assert str(caught.value) == not_stopped("STOP_PENDING")
+        assert w.sc_verbs() == ["stop"]
+
+
+class TestTheToolFailureMessage:
+    """P-4b2."""
+
+    def test_sc_succeeded_but_the_service_did_not_stop_in_time_has_no_hint(
+        self, world: World
+    ) -> None:
+        world.stop_delay = 10_000.0
+        error = restart_fails(service(None), timeout=1.0)
+        assert str(error) == not_stopped("STOP_PENDING")
+
+    def test_the_hint_also_has_no_place_when_sc_worked_and_a_systray_exists(
+        self, world: World, systray: Path
+    ) -> None:
+        world.stop_delay = 10_000.0
+        error = restart_fails(service(systray), timeout=1.0)
+        assert str(error) == not_stopped("STOP_PENDING")
+        assert world.systray_calls() == []
+
+    @pytest.mark.parametrize(
+        "how",
+        ["denied", "denied_exit0", "plain_failure", "cannot_run"],
+    )
+    def test_sc_failed_and_no_systray_is_set_gives_the_hint(self, world: World, how: str) -> None:
+        if how == "denied":
+            world.sc_denied = True
+        elif how == "denied_exit0":
+            world.sc_denied_exit0 = True
+        elif how == "plain_failure":
+            world.sc_fails_plain = True
+        else:
+            world.run_error = FileNotFoundError("sc.exe")
+        error = restart_fails(service(None), timeout=1.0)
+        assert str(error) == not_stopped("RUNNING", hint=True)
+        assert world.systray_calls() == []
+
+    def test_sc_failed_and_the_systray_file_does_not_exist_gives_the_hint(
+        self, world: World, tmp_path: Path
+    ) -> None:
+        world.sc_denied = True
+        error = restart_fails(service(tmp_path / "not-there.exe"), timeout=1.0)
+        assert str(error) == not_stopped("RUNNING", hint=True)
+        assert world.systray_calls() == []
+
+    def test_sc_failed_and_the_systray_was_run_but_did_not_stop_it_has_no_hint(
+        self, world: World, systray: Path
+    ) -> None:
+        world.sc_denied = True
+        world.systray_stop_works = False
+        error = restart_fails(service(systray), timeout=1.0)
+        assert str(error) == not_stopped("RUNNING")
+        assert world.systray_calls() == [["stop"]]
+
+    def test_sc_failed_and_the_systray_exists_but_cannot_be_started_has_no_hint(
+        self, world: World, systray: Path
+    ) -> None:
+        world.sc_denied = True
+        world.systray_run_error = PermissionError("not executable")
+        logs: list[str] = []
+        error = restart_fails(service(systray, logs), timeout=1.0)
+        assert str(error) == not_stopped("RUNNING")
+        assert logs
+
+    @pytest.mark.parametrize("state", ["RUNNING", "PAUSED", "START_PENDING", "STOP_PENDING"])
+    def test_the_status_in_the_text_is_the_one_from_the_query_after_the_polling(
+        self, world: World, state: str
+    ) -> None:
+        world.state = state
+        world.sc_fails_plain = True  # nothing can change the state
+        error = restart_fails(service(None), timeout=1.0)
+        assert str(error) == not_stopped(state, hint=True)
+
+    def test_the_status_in_the_text_is_unknown_when_the_query_fails(self, world: World) -> None:
+        world.query_error = OSError("sc query failed")
+        world.sc_fails_plain = True
+        error = restart_fails(service(None), timeout=1.0)
+        assert str(error) == not_stopped("UNKNOWN", hint=True)
+
+    def test_the_text_uses_the_service_name_in_single_quotes(self, world: World) -> None:
+        world.stop_delay = 10_000.0
+        error = restart_fails(service(), timeout=1.0)
+        assert f"'{NAME}'" in str(error)
+        assert str(error).startswith("the virtual PLC service '")
+
+    def test_the_text_is_one_line(self, world: World) -> None:
+        world.sc_denied = True
+        error = restart_fails(service(None), timeout=1.0)
+        assert "\n" not in str(error)
+        assert str(error).endswith("to restart it")
+
+
+class TestTheSystrayIsUsableExactlyWhenSetAndExisting:
+    """P-4b3."""
+
+    def test_a_missing_file_is_not_used_for_the_stop_fallback(
+        self, world: World, tmp_path: Path
+    ) -> None:
+        world.sc_denied = True
+        restart_fails(service(tmp_path / "gone.exe"), timeout=1.0)
+        assert world.systray_calls() == []
+
+    def test_a_missing_file_is_not_used_for_the_start_fallback(
+        self, world: World, tmp_path: Path
+    ) -> None:
+        world.state = "STOPPED"
+        world.sc_denied = True
+        assert service(tmp_path / "gone.exe").restart_codesys_control_service(timeout=1.0) is False
+        assert world.systray_calls() == []
+
+    def test_an_existing_path_counts_even_if_it_is_not_a_regular_file(
+        self, world: World, tmp_path: Path
+    ) -> None:
+        """The contract's test is ``exists()``; a directory exists."""
+        folder = tmp_path / "CODESYSControlSysTray.exe"
+        folder.mkdir()
+        world.sc_denied = True
+        world.stop_delay = 1.0
+        assert service(folder).restart_codesys_control_service(timeout=3.0) is True
+        assert world.systray_calls() == [["stop"], ["start:"]]
+
+    def test_the_same_test_decides_the_hint(self, world: World, tmp_path: Path) -> None:
+        folder = tmp_path / "tray"
+        folder.mkdir()
+        world.sc_denied = True
+        world.systray_stop_works = False
+        error = restart_fails(service(folder), timeout=1.0)
+        assert str(error) == not_stopped("RUNNING")  # usable: no hint
+        assert world.systray_calls() == [["stop"]]
+
+    def test_a_passed_stop_phase_is_decided_by_the_final_status_only(self, world: World) -> None:
+        """Stop works; the start command fails (1056) but the service is RUNNING: ``True``."""
+        world.state = "STOPPED"
+        world.pending.append((world.now, "RUNNING"))
+        assert service().restart_codesys_control_service() is True
+
+    def test_a_failed_start_still_returns_false(self, world: World, systray: Path) -> None:
+        world.stop_delay = 1.0
+        world.sc_denied = True
+        world.systray_start_works = False
+        assert service(systray).restart_codesys_control_service(timeout=2.0) is False
+        assert world.systray_calls() == [["stop"], ["start:"]]
+
+    def test_the_start_fallback_is_used_after_a_stop_that_sc_did_alone(
+        self, world: World, systray: Path
+    ) -> None:
+        world.stop_delay = 1.0
+        # sc stop works; make the start fail for sc only
+        original = world._sc
+
+        def sc(rest: list[str]) -> tuple[int, str]:
+            if rest[0] == "start":
+                return 5, ACCESS_DENIED
+            return original(rest)
+
+        world._sc = sc  # type: ignore[method-assign]
+        assert service(systray).restart_codesys_control_service(timeout=3.0) is True
+        assert world.systray_calls() == [["start:"]]
