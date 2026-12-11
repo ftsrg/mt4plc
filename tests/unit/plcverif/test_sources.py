@@ -439,3 +439,7 @@ def test_reserved_names_are_renamed_and_mapped_back() -> None:
     assert result.project_name("S7_T1") == "T1"
     assert result.project_name("S7_OK") == "OK"
     assert result.project_name("i") == "i"
+    # case-insensitive (code review): PLCverif may report another spelling
+    assert result.project_name("s7_t1") == "T1"
+    assert result.project_name("S7_ok") == "OK"
+    assert result.project_name("I") == "I"  # not renamed: returned as given

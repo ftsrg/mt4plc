@@ -87,8 +87,11 @@ class SourceSet:
     names: tuple[tuple[str, str], ...] = ()
 
     def project_name(self, name: str) -> str:
-        """The project's name for a name PLCverif reports (unchanged if it was not renamed)."""
-        return dict(self.names).get(name, name)
+        """The project's name for a name PLCverif reports (unchanged if it was not renamed).
+
+        Case-insensitive, as ST names are: ``S7_OK`` finds the project's ``Ok`` renamed ``S7_Ok``.
+        """
+        return {new.upper(): old for new, old in self.names}.get(name.upper(), name)
 
 
 def normalize(text: str) -> str:

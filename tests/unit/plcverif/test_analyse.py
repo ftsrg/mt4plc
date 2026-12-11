@@ -157,6 +157,22 @@ def test_names_renamed_for_plcverif_are_mapped_back(tmp_path: Path) -> None:
     assert tool.calls[0][1][0] == "S7_X.scl"
 
 
+def test_renamed_names_are_mapped_back_whatever_their_case(tmp_path: Path) -> None:
+    # Code review (phase 5b): ST names are case-insensitive. The recorded report spells the
+    # variables x0 and y1 (as declared); here the rename table spells them X0 and Y1, and the
+    # job's target S7_x while the table says S7_X.
+    renamed = dataclasses.replace(
+        _source_set(), target="S7_x", names=(("S7_X", FB), ("X0", "In0"), ("Y1", "Out1"))
+    )
+    result = analyse(
+        Recorded(CEX), renamed, mutant_id="m_1", job_dir=tmp_path / "job", nusmv_timeout=60
+    )
+    assert (result.outcome, result.target) == ("counterexample", FB)
+    variables = {r.variable for r in result.rows}
+    assert {f"{FB}.In0", f"{FB}.Out1"} <= variables
+    assert not {f"{FB}.x0", f"{FB}.y1"} & variables
+
+
 def test_equivalent(tmp_path: Path) -> None:
     result = _analyse(Recorded(EQUIVALENT), tmp_path)
     assert _campaign(EQUIVALENT)["outcome"] == "equivalent"
