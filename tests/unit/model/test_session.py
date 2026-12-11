@@ -521,9 +521,12 @@ def test_schema_1_ignores_schema_2_fields() -> None:
     data["runs"][0]["plans"] = "not read"
     data["runs"][0]["override"] = 7
     data["analyses"][0]["results"]["m_3f9a1c2e"]["target"] = 7
+    data["analyses"][0]["results"]["m_3f9a1c2e"]["sources_hash"] = "sha256:not-read"
     session = session_from_json(data)
     assert (session.plan_checks, session.runs[0].plans, session.runs[0].override) == ((), {}, None)
-    assert session.analyses[0].results["m_3f9a1c2e"].target is None
+    # A schema 1 analysis is always stale: a sources hash found in it is not taken.
+    result = session.analyses[0].results["m_3f9a1c2e"]
+    assert (result.target, result.sources_hash) == (None, None)
 
 
 # ---------------------------------------------------------------------- results per target
@@ -552,6 +555,13 @@ def test_split_by_target_gives_each_target_its_own_kills() -> None:
         result.evaluated_by,
         result.killing_tests,
     )
+
+
+def test_split_by_target_without_evaluating_test_fbs_keeps_the_kills() -> None:
+    """A result with no evaluating test FB (schema 1 only) gives one part for every target, with
+    the result's status and all its kills."""
+    split = split_by_target(MutantResult(MutantStatus.DEAD, (), ("TS_A.T1",)), {"FB_A": "TS_A"})
+    assert split.by_target == (TargetResult(None, MutantStatus.DEAD, None, ("TS_A.T1",)),)
 
 
 def test_split_by_target_only_names_the_evaluating_targets() -> None:
