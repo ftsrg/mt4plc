@@ -315,3 +315,15 @@ after the first `.`), take `var_types` and `in_out_vars` from the FB's declarati
 the suite FB with the recorded file (LF/CRLF aside). The recorded suite is called `<FB>_Tests` and
 has the same `sut` declaration. No recorded fixture has an in-out variable or an array input: those
 branches are tested with values worked out by hand from the rules above.
+
+## Mutation triage clauses (checkpoint 3)
+
+Written by the triager from the clean-up mutation run of 2026-12-11
+(`docs/phase-reports/cleanup-checkpoint3.md`, "Mutation gate (triager)"); checked against the
+copied code. No code change.
+
+- **CU-U1 (`sanitize_iec_identifier` strips only `_`).** Only underscores are removed from the
+  two ends; letters stay, also `X`: `sanitize_iec_identifier("X_aX")` is `"X_aX"`, and
+  `sanitize_iec_identifier("_X_")` is `"X"`. Pin it with fixed examples: the Hypothesis test of
+  alphanumeric names finds such a name only by chance, so this mutant was killed in phase 4 and
+  survived the clean-up run.

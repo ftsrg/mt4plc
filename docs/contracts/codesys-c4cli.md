@@ -81,3 +81,17 @@ block). The module has no such function any more, and this contract has no claus
 tests and its section of this contract are removed. `compile`, `Codesys4ValidationResult` and
 `Codesys4CliError` are unchanged. The text encoding names are now the constants of
 `mt4plc.textfile` (same values).
+
+## Mutation triage clauses (checkpoint 3)
+
+Written by the triager from the clean-up mutation run of 2026-12-11
+(`docs/phase-reports/cleanup-checkpoint3.md`, "Mutation gate (triager)"); checked against the
+copied code. No code change.
+
+- **C-U1 (c4-cli's output is decoded as UTF-8 whatever the locale).** `compile` runs c4-cli
+  through `subprocess.run(..., capture_output=True, text=True, encoding="utf-8", errors="replace", ...)`,
+  so a non-ASCII diagnostic keeps its characters also on a Windows machine, whose locale
+  encoding (cp1252) Python would use without `encoding`. Testable on any OS with a fake
+  `subprocess.run` that decodes the bytes of the tool's output with the `encoding` it is given,
+  or with cp1252 when it is given none (what Windows would do). The line
+  `error: Prüfung fehlgeschlagen` is then a diagnostic with that exact text (`ü`, not `Ã¼`).

@@ -405,3 +405,54 @@ states behaviour as found (no code change) or records simplifications that chang
   `VAR\w*`, so it cannot start with `END_VAR`). H-T10 still holds.
 - The text encoding names are the constants of `mt4plc.textfile` (same values, H-T1 still
   holds).
+
+## Mutation triage clauses (checkpoint 3)
+
+Written by the triager from the clean-up mutation run of 2026-12-11
+(`docs/phase-reports/cleanup-checkpoint3.md`, "Mutation gate (triager)"); each was checked against
+the copied code, the examples by running it. No code change: they state behaviour that the
+clauses above leave implicit, or inputs that the existing tests do not use.
+
+- **H-U8 (text encoding: the files that H-T1's tests do not reach).** Under
+  `windows_text_defaults`, each file below is UTF-8 with `\n` line endings: a non-ASCII character
+  of the input is in the file as its UTF-8 bytes, and the file holds no `\r`.
+  1. The interface's `<I>.itf^/<v>.prop` of an interface variable whose type text holds a
+     non-ASCII character. `  a : INT (* Prüfung *);` in `T`'s `VAR_INPUT` gives `ITF_T.itf^/a.prop`
+     = `PROPERTY_GET a : INT (* Prüfung *)\nEND_PROPERTY\n\nPROPERTY_SET a : INT (* Prüfung *)\nEND_PROPERTY\n`.
+     The same type text is in the wrapper's and every mutant copy's `<v>.prop.st`
+     (`FB_T_Wrapper.fb.st^/a.prop.st` = `PROPERTY_GET a : INT (* Prüfung *)\n  a := fbReal.a;\nEND_PROPERTY\n\nPROPERTY_SET a : INT (* Prüfung *)\n  fbReal.a := a;\nEND_PROPERTY\n`).
+  2. The interface's `<I>.itf^/<m>.meth` of a user METHOD whose **declaration part** holds a
+     non-ASCII character: `METHOD Open : BOOL\nVAR_INPUT\n  x : INT; // Prüfung\nEND_VAR\n  Open := TRUE;\nEND_METHOD\n`
+     gives `ITF_T.itf^/Open.meth` = `METHOD Open : BOOL\nVAR_INPUT\n  x : INT; // Prüfung\nEND_VAR\nEND_METHOD\n`.
+     A non-ASCII character only in the METHOD's body does not reach this file.
+  3. The interface's `<I>.itf^/<p>.prop` of a user PROPERTY of `T`: `PROPERTY_GET P : INT (* ä *)\n  P := 1;\nEND_PROPERTY\n\nPROPERTY_SET P : INT (* ä *)\nEND_PROPERTY\n`
+     gives `ITF_T.itf^/P.prop` = `PROPERTY_GET P : INT (* ä *)\nEND_PROPERTY\n\nPROPERTY_SET P : INT (* ä *)\nEND_PROPERTY\n`
+     (no `\r` also when the text is ASCII only).
+  4. The interface file `<I>.itf` = `INTERFACE <I>\nEND_INTERFACE\n`, when the target's name holds
+     a non-ASCII letter (`FB_Prüf` gives `ITF_Prüf.itf`). Discovery accepts only ASCII names, so
+     this needs a hand-built `Codesys4ProjectLayout`, as in H-U4.
+  5. The METHOD and PROPERTY files of a helper copy (`Mutants/<H>_HMut_<id>.fb.st^/<file>`, or
+     `.fn.st^`) when the helper's METHOD holds a non-ASCII character, for a mutant in the helper's
+     main text and for one in that METHOD (no `\r` also when the text is ASCII only).
+  6. `MUT_RUNNER.prg.st`, when a name in a `RunnerTarget` given to `write_runner` holds a
+     non-ASCII letter (wrapper name `FB_Prüf_Wrapper` gives the line `    fbReal_T1 : FB_Prüf_Wrapper;`).
+
+  Not in the list, because no input changes their bytes under any locale: the interface's
+  `Call.meth` and `FB_Init.meth` and the copies' `FB_Init.meth.st` are fixed ASCII texts, and the
+  rewritten `TaskConfiguration.json` is `json.dumps(..., indent=2)` output (a non-ASCII character
+  is written as `\uXXXX`, H-T1).
+- **H-U9 (generated children of the interface, H-T5, exact names).** A user METHOD of `T` named
+  `Call` or `FB_Init`, in any case, never replaces the interface's generated file. With
+  `Call.meth.st` = `METHOD Call\nVAR_INPUT\n  y : INT;\nEND_VAR\nEND_METHOD\n`, `ITF_T.itf^/Call.meth`
+  is the generated `METHOD Call\nVAR_INPUT\nEND_VAR\nEND_METHOD\n`. With `fb_init.meth.st` or
+  `call.meth.st`, `ITF_T.itf^` holds no file named `fb_init.meth` or `call.meth`. Compare the
+  names in the folder's listing exactly, and the contents of `Call.meth` and `FB_Init.meth`: on
+  Windows a differently cased name would overwrite the generated file, on Linux it would add a
+  second file.
+- **H-U10 (the token search looks only where the whole token fits).** When the token is not at
+  the mutant's column, it is looked for (upper-cased) only at the start positions where a slice of
+  the token's length fits into the line. `ß` upper-cases to `SS`, but a slice that starts at a
+  final `ß` is one character long. Example: `T` = `FUNCTION_BLOCK FB_T\nVAR\n  s : INT;\nEND_VAR\n  s := 1; // aß`
+  (no line break after the last line) and a mutant of `T` at line 5, column 20, with
+  `original="SS"`. Generating the harness raises `Codesys4MutationError("Mutation token mismatch
+  in FB_T at 5:20: expected 'SS', found ''")`.
