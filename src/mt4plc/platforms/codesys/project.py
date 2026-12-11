@@ -165,8 +165,9 @@ def _source_files(path: Path, root: Path, app: str) -> dict[str, bytes]:
             f"(supported: {SUPPORTED})"
         )
     files = {application.name: application.read_bytes()}
-    for relative in sorted(present, key=str):
-        files[f"{app}/{relative.as_posix()}"] = found[relative].read_bytes()
+    # In walk order: every reader of ``files`` sorts its keys (source_hash, declarations, ...).
+    for relative, file in found.items():
+        files[f"{app}/{relative.as_posix()}"] = file.read_bytes()
     return files
 
 
