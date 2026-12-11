@@ -189,18 +189,21 @@ def _codesys_project(project: Project) -> CodesysProject:
     return project
 
 
-def refuse_unbuilt(project: CodesysProject) -> None:
+def refuse_unbuilt(project: Project) -> None:
     """Raise :class:`PlatformNotSupported` (exit 5) if the project holds a GVL or a non-alias DUT.
 
     The CODESYS 3.5 build (materialize) does not carry these objects yet, so a check or run of
     such a project cannot work; reading it, its source hash and ``mutants generate`` can.
+    ``verify`` refuses it too (``Platform.refuse_unsupported``, phase 4b code review,
+    provisional): PLCverif would get the GVL and DUT texts with their CODESYS 4 attributes.
     """
-    found = [path for path in sorted(project.files) if path.lower().endswith(NOT_BUILT)]
+    codesys = _codesys_project(project)
+    found = [path for path in sorted(codesys.files) if path.lower().endswith(NOT_BUILT)]
     if found:
         raise PlatformNotSupported(
-            f"{project.root} holds objects that the CODESYS 3.5 build does not carry yet: "
-            f"{', '.join(found)} (GVLs *.gvl and DUTs *.enum, *.struct, *.union); check and run "
-            "refuse such a project for now, reading it and `mutants generate` do not"
+            f"{codesys.root} holds objects that the CODESYS 3.5 build does not carry yet: "
+            f"{', '.join(found)} (GVLs *.gvl and DUTs *.enum, *.struct, *.union); check, run "
+            "and verify refuse such a project for now, reading it and `mutants generate` do not"
         )
 
 

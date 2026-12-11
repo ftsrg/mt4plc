@@ -26,6 +26,10 @@ Adaptations of the §3.2 sketch, each needed to make the types concrete:
   instance of ``fb``). It raises ``ConfigError``; the default checks nothing.
 * ``Project.declarations`` (phase 5, provisional): the texts of the source objects that are not
   POUs (data types, global variables), which PLCverif needs next to the POUs it analyses.
+* ``Platform.refuse_unsupported`` (phase 4b code review, provisional): raises
+  ``PlatformNotSupported`` for a project the platform can read but not yet check, run or verify
+  (on ``codesys``: GVLs and non-alias DUTs, which the CODESYS 3.5 build does not carry yet).
+  ``verify`` calls it; the default refuses nothing.
 """
 
 from __future__ import annotations
@@ -210,6 +214,10 @@ def no_extra_rules(project: Project, target: Target) -> None:
     """The default :attr:`Platform.validate_target`: the platform adds no config rule."""
 
 
+def refuses_nothing(project: Project) -> None:
+    """The default :attr:`Platform.refuse_unsupported`: every project the platform reads is fine."""
+
+
 @dataclass(frozen=True)
 class Platform:
     name: str  # "codesys" | "matiec"
@@ -219,6 +227,8 @@ class Platform:
     runner: Runner  # check / prepare / execute
     # The platform's part of config rule 3 for one target; raises ConfigError (plan §3.1).
     validate_target: Callable[[Project, Target], None] = no_extra_rules
+    # Refuses (PlatformNotSupported, exit 5) a project it can read but not yet verify (provisional).
+    refuse_unsupported: Callable[[Project], None] = refuses_nothing
 
 
 class PlatformRegistry(Mapping[str, Platform]):

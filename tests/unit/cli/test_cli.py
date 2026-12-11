@@ -171,6 +171,28 @@ def test_check_of_a_codesys_project_with_a_gvl_exits_5_before_any_tool_is_needed
     assert result.out == ""
 
 
+def test_verify_of_a_codesys_project_with_a_gvl_exits_5_before_plcverif_is_needed(
+    cli: Cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Phase 4b code review (provisional): verify refuses what check and run refuse.
+    for key in ("MT4PLC_PLCVERIF", "MT4PLC_NUSMV"):
+        monkeypatch.delenv(key, raising=False)
+    r6 = Path(__file__).parents[2] / "fixtures" / "reference" / "R6_handmade"
+    root = Path(shutil.copytree(r6, tmp_path / "R6", ignore=shutil.ignore_patterns(".mt4plc")))
+    struct = root / "R6_handmade.fbsdev" / "Application.iecapp^" / "Pair.struct"
+    struct.write_bytes(b"TYPE Pair :\nSTRUCT\n    a : INT;\nEND_STRUCT\nEND_TYPE\n")
+    config = str(root / "mt4plc.toml")
+    assert cli("init", "--config", config).code == 0
+    result = cli("verify", "plcverif", "--config", config)
+    assert result.code == 5
+    assert (
+        "holds objects that the CODESYS 3.5 build does not carry yet: "
+        "Application.iecapp^/Pair.struct (GVLs *.gvl and DUTs *.enum, *.struct, *.union); check, "
+        "run and verify refuse such a project for now"
+    ) in result.err
+    assert result.out == ""
+
+
 def test_a_codesys_project_folder_that_is_missing_exit_2(cli: Cli, tmp_path: Path) -> None:
     config = tmp_path / "mt4plc.toml"
     config.write_text(

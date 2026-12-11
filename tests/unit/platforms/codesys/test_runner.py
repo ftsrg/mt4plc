@@ -1437,8 +1437,8 @@ def test_check_refuses_a_project_with_a_gvl_or_a_dut_other_than_an_alias(
         _refusing_runner(tmp_path, factory).check(_both(r6), copy)
     assert str(error.value) == (
         f"{copy.root} holds objects that the CODESYS 3.5 build does not carry yet: "
-        f"Application.iecapp^/{name} (GVLs *.gvl and DUTs *.enum, *.struct, *.union); check and "
-        "run refuse such a project for now, reading it and `mutants generate` do not"
+        f"Application.iecapp^/{name} (GVLs *.gvl and DUTs *.enum, *.struct, *.union); check, "
+        "run and verify refuse such a project for now, reading it and `mutants generate` do not"
     )
     assert factory.called is False
     assert not (tmp_path / "local").exists()
@@ -1487,3 +1487,36 @@ def test_prepare_asks_for_a_check_before_it_refuses_the_objects(r6: Config, tmp_
     run = RunPlan(copy, tmp_path / "w", None, (), (), {})
     with pytest.raises(CheckRequired):
         _refusing_runner(tmp_path, _NoBackend()).prepare(run)
+
+
+# Finding 1 (provisional): verify refuses what check and run refuse, through the platform.
+def test_the_codesys_platform_refuses_a_gvl_for_verify_with_the_same_message(
+    r6: Config, tmp_path: Path
+) -> None:
+    from mt4plc.platforms.codesys import CODESYS
+
+    copy = _with_objects(r6, tmp_path, "Limits.gvl", "Speed.alias")
+    with pytest.raises(PlatformNotSupported) as error:
+        CODESYS.refuse_unsupported(copy)
+    assert str(error.value) == (
+        f"{copy.root} holds objects that the CODESYS 3.5 build does not carry yet: "
+        "Application.iecapp^/Limits.gvl (GVLs *.gvl and DUTs *.enum, *.struct, *.union); check, "
+        "run and verify refuse such a project for now, reading it and `mutants generate` do not"
+    )
+
+
+def test_the_codesys_platform_refuses_nothing_in_a_project_without_them(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    from mt4plc.platforms.codesys import CODESYS
+
+    CODESYS.refuse_unsupported(project)  # R6: POUs only
+    CODESYS.refuse_unsupported(_with_objects(r6, tmp_path, "Speed.alias"))  # an alias is carried
+
+
+def test_the_refusal_needs_a_codesys_project(r6: Config, tmp_path: Path) -> None:
+    from mt4plc.platforms.codesys import CODESYS
+    from tests.platforms.fake import FakeProject
+
+    with pytest.raises(TypeError, match="needs a CODESYS project, not FakeProject"):
+        CODESYS.refuse_unsupported(FakeProject({}))

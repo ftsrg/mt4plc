@@ -445,6 +445,17 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       is skipped: not refused, not read, not hashed (as before the allow-list). Question: confirm,
       or name other files to skip (e.g. `*.bak`, `*~`, `*.orig`). Recommendation: confirm as is;
       add names when a user meets one.
+- [ ] **`verify` on a project with GVLs or non-alias DUTs** (provisional, phase 4b code review).
+      `Project.declarations()` returns the GVL, enum, struct and union texts as stored, and
+      `plcverif/sources._declarations` includes every text without a `TYPE` match, so a GVL
+      (`{attribute 'qualified_only'}`, `NAMESPACE`) and an attributed enum would go into every
+      PLCverif job. For now `verify` refuses such a project like `check` and `run` (exit 5, the
+      same message), through a new provisional hook `Platform.refuse_unsupported` (codesys:
+      `runner.refuse_unbuilt`; default: refuses nothing). `declarations()` is unchanged. Revisit
+      with the item "Carry GVLs and DUTs in the CODESYS 3.5 build" and the work package C item on
+      the GVL text: options (a) PLCverif rewrites GVLs (plain `VAR_GLOBAL`, unqualified names)
+      and strips CODESYS 4 attributes; (b) PLCverif gets only the declarations the analysed POUs
+      use. Recommendation: (a), with (b) if jobs get slow.
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE
