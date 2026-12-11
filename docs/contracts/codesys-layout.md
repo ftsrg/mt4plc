@@ -186,3 +186,19 @@ behaviour).
   unchanged.
 - **L-U4 (encoding constants).** The text encoding names are the constants of `mt4plc.textfile`
   (same values).
+
+## Mutation triage clauses (checkpoint 3)
+
+Written by the triager from the clean-up mutation run of 2026-12-11
+(`docs/phase-reports/cleanup-checkpoint3.md`, "Mutation gate (triager)"); checked against the
+copied code. No code change.
+
+- **L-U5 (the JSON metadata files are read as UTF-8).** `Devices/DeviceTree.json`,
+  `Libraries.json` and `TaskConfiguration.json` are read as UTF-8, also under
+  `windows_text_defaults`. A non-ASCII value comes out unchanged: a `deviceName` `Łódź`, a
+  `ManagedLibrary` `libraryId` `Łódź, 1.0 (x)`, a task named `Łódź`. A `Placeholder`
+  reference is read from the same `Libraries.json`, so a file with a known placeholder and a
+  second reference holding `Łódź` gives that placeholder's resolution. Read as cp1252, the
+  same bytes do not decode (`Ł` is `C5 81` in UTF-8, and `81` is undefined in cp1252), and the
+  layout would raise `Codesys4ProjectError`. The existing test with non-ASCII text covers only the
+  `.st` sources.
