@@ -234,3 +234,45 @@ Coverage lines of the changed files: `app/reporting.py` 99 %, `app/run.py` 99 %,
 ## CODESYS runs
 
 None (phase 6 runs no CODESYS).
+
+## Code review (round 2, 2026-12-11)
+
+Three findings, each fixed with a test that fails on the old code. This was checked by running the
+new tests against the previous `app/run.py` and `app/reporting.py`: all 8 new test cases failed.
+
+| Finding | Fix | Tests |
+|---|---|---|
+| `app/run.py`: `run --plan` ended in a bare `StopIteration` when several `--target` and the filters left no mutant of the plan's target (`--pou` of another target's POU, or `--status live` with the plan target's mutants all dead) | Nothing is run, exit 0, with the log line `no selected mutant is owned by <FB>, the target of the plan; nothing to run`, also under `--dry-run`. The other targets' mutants are not run either: the run exists for the plan. This uses the same exit as an empty selection. It is added to the provisional `run --plan` rule (TODO.md "Phase 6") and the module docstring | `test_run_plan.py::test_run_plan_without_a_mutant_of_the_plans_target_runs_nothing[False, True]`, `::test_run_plan_when_the_status_filter_leaves_no_mutant_of_the_plans_target` |
+| `app/reporting.py` `_analyses`: a schema 1 analysis (target `None`) stayed listed after a later analysis against a target, so `outcome_counts` counted the mutant twice | A later analysis (in scope) drops the older target-less entry, as the docstring says | `test_reporting.py::test_a_schema_1_analysis_is_superseded_by_a_later_one_against_a_target` (a session written as schema 1 and migrated on read) |
+| `app/reporting.py` `_sources`: lines were numbered with `str.splitlines()`, which also splits at FF, VT, FS/GS/RS, NEL, U+2028, U+2029 and a lone CR, while mutant lines count LF only | Split at `"\n"` and remove one trailing `"\r"`, as `model.source.line_at` does | `test_reporting.py::test_source_lines_are_numbered_as_mutant_lines_are[FF, U+2028, NEL, CR]` |
+
+No snapshot changed: none of the recorded sources holds such a character, and no snapshot has a
+schema 1 analysis.
+
+| Commit | What |
+|---|---|
+| c61ad0e | `run --plan` with no mutant of the plan's target |
+| ac38f30 | `_analyses` and `_sources` |
+| (this) | this section |
+
+### `nox -s tests` after the code review
+
+Run on ac38f30, Windows, 2026-12-11:
+
+```
+Required test coverage of 90% reached. Total coverage: 99.22%
+20 snapshots passed.
+========== 3728 passed, 4 skipped, 1 deselected in 282.03s (0:04:42) ==========
+branch coverage per package (gate 95 %)
+ok    config      99.52 %
+ok    model       99.85 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.87 %
+ok    report      98.84 %
+ok    plcverif   100.00 %
+ok    core       100.00 %
+gate passed
+nox > Session tests was successful in 5 minutes.
+```
