@@ -766,3 +766,12 @@ The flaky process tests item (Phase 4b) gets the S-4b4 case and its cause.
   purpose, under the pragma rule; the `"SC.EXE"` argument rests on Windows' case-insensitive
   program lookup (say if you want the spelling pinned instead).
 - The S-4b4 timing flake (TODO): the clean-room tester could widen the stand-in's margin.
+
+### Round 3 re-check (codesys-runner, 2026-12-11)
+
+| Label | Duration | Exit | Result | As expected? |
+|---|---|---|---|---|
+| `phase4b round3 plc_restart smoke` (`tools/smoke/plc_restart.py`) | 36 s | 1 | FAILED (ToolFailure): "did not stop (status STOP_PENDING)"; the service read STOPPED shortly after (checked with `sc query`) | No: expected STOPPED and RESULT OK |
+| R6 `check` | not run | - | Not run: the smoke test failed, and the instructions forbid retrying with changes | - |
+
+The stop polling gave up while the service was still STOP_PENDING; it was STOPPED a moment later.
