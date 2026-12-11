@@ -11,13 +11,14 @@ the accepted e2e snapshot recorded for the same plan text.
 from __future__ import annotations
 
 import dataclasses
+import importlib
 import json
 from typing import TYPE_CHECKING
 
 import pytest
 
 from mt4plc import app
-from mt4plc.app.events import LOG, Event
+from mt4plc.app.events import LOG, STAGE_STARTED, Event
 from mt4plc.app.selection import Selection
 from mt4plc.errors import BaselineFailed, ToolFailure, UsageError
 from mt4plc.model import CheckRecord, MutantStatus
@@ -31,6 +32,9 @@ if TYPE_CHECKING:
     from mt4plc.config import Target
     from mt4plc.model import Session
     from mt4plc.platforms.base import Project, TestRef
+
+# The module: mt4plc.app.run is also the name of the use case function.
+run_module = importlib.import_module("mt4plc.app.run")
 
 PLAN_ID = "sha256:807e84cf8213fbc9be878ca9cf654f1877bff3eac7ffe32f8414be99cb46b5ee"
 PLAN_FB = "TS_FB_Conveyor_807e84cf"
@@ -280,3 +284,103 @@ def test_run_plan_whose_baseline_fails(env: Env) -> None:
     assert session.runs == ()
     (record,) = session.plan_checks
     assert record.baseline_ok is False
+
+
+# ====================================================================== mutation triage (phase 6)
+
+
+def test_the_report_scores_a_plan_on_the_runs_of_the_plan(env: Env) -> None:
+    """Only a run --plan evaluated FB_Conveyor: the plan's entry has its verdicts (see the module
+    docstring), the target's own score has none (its configured tests never ran)."""
+    _ready(env)
+    app.run(env.config, env.services, selection=Selection(), plan=PLAN_FILE)
+    report = app.report(
+        env.config,
+        env.services,
+        selection=Selection(targets=("FB_Conveyor",)),
+        mode=ScoreMode.CURRENT,
+    )
+    (plan,) = report.tests
+    assert (plan.tests, plan.configured) == (PLAN_ID, False)
+    assert (plan.score.total, plan.score.dead, plan.score.live) == (8, 4, 2)
+    assert plan.score.compile_error == 2
+    (target,) = report.targets
+    assert (target.score.total, target.score.never_run) == (8, 8)
+
+
+def test_run_plan_names_every_target_it_was_not_among(env: Env) -> None:
+    _ready(env)
+    message = (
+        "--plan: the plan is for FB_Conveyor, which is not among the --target targets "
+        "(FB_Pump, fb_pump)"
+    )
+    selection = Selection(targets=("FB_Pump", "fb_pump"))
+    with pytest.raises(UsageError, match=exact(message)):
+        app.run(env.config, env.services, selection=selection, plan=PLAN_FILE)
+
+
+def test_the_check_of_a_plan_is_a_stage_with_the_baseline_and_is_recorded(env: Env) -> None:
+    """The check asks the runner for the baseline run explicitly (here a runner whose default is
+    no baseline), runs as the stage ``check <target> (--plan)``, and is recorded with the sources
+    hash of the check of the same sources and the time of the run (NOW of the test services)."""
+    _ready(env)
+    asked: list[bool] = []
+
+    class Runner(FakeRunner):
+        def check(
+            self, target: Target, tests: TestRef, project: Project, *, baseline: bool = False
+        ) -> CheckRecord:
+            if tests.test_fb == PLAN_FB:
+                asked.append(baseline)
+                return _failed(ok=True, baseline_ok=True)  # recorded under its own source hash
+            return super().check(target, tests, project, baseline=baseline)
+
+    platforms = {**env.services.platforms, "fake": dataclasses.replace(FAKE, runner=Runner())}
+    services = dataclasses.replace(env.services, platforms=platforms)
+    app.run(env.config, services, selection=Selection(), plan=PLAN_FILE)
+    assert asked == [True]
+    assert Event(STAGE_STARTED, {"stage": "check FB_Conveyor (--plan)"}) in env.events
+    session = _session(env)
+    (record,) = session.plan_checks
+    assert record.source_hash == session.checks[-1].source_hash != "sha256:ignored"
+    assert record.started_at == "2026-12-07T10:00:00+00:00"
+
+
+@pytest.mark.parametrize(
+    ("messages", "details"), [(("first", "second"), "first; second"), ((), "no details")]
+)
+def test_a_failed_plan_check_gives_its_messages(
+    env: Env, messages: tuple[str, ...], details: str
+) -> None:
+    _ready(env)
+    record = dataclasses.replace(_failed(ok=False, baseline_ok=None), messages=messages)
+    broken = _with_check(env, record)
+    message = f"run --plan: the plan's tests do not compile: {details}"
+    with pytest.raises(ToolFailure, match=exact(message)):
+        app.run(broken.config, broken.services, selection=Selection(), plan=PLAN_FILE)
+
+
+def test_run_plan_when_the_selection_is_gone_under_the_run_lock(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The selection is worked out again under the run lock (``run``'s docstring). Here every
+    mutant is excluded in between, as a concurrent ``mutants exclude`` would: nothing is run, and
+    the outcome still names the plan."""
+    _ready(env)
+    planned: list[object] = []
+    real_plan = run_module._plan
+
+    def plan_then_exclude(*args: object, **kwargs: object) -> object:
+        result = real_plan(*args, **kwargs)
+        if not planned:
+            for mutant_id in CONVEYOR_MUTANTS:
+                app.exclude(env.config, env.services, mutant_id=mutant_id, reason="concurrent")
+        planned.append(result)
+        return result
+
+    monkeypatch.setattr(run_module, "_plan", plan_then_exclude)
+    outcome = app.run(env.config, env.services, selection=Selection(), plan=PLAN_FILE)
+    assert len(planned) == 2
+    assert (outcome.run_id, outcome.dry_run, outcome.mutants) == (None, False, ())
+    assert outcome.override == PLAN_ID
+    assert _session(env).runs == ()

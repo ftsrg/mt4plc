@@ -139,3 +139,18 @@ def test_an_equivalent_verdict_stays_fresh_when_a_pou_outside_its_job_changes(en
     pump = env.root / "src" / "pump.st"
     pump.write_bytes(pump.read_bytes().replace(b"Demand - 1;", b"Demand - 2;"))
     assert _statuses(env)[EQUIVALENT_ID] == (MutantStatus.EQUIVALENT, False)
+
+
+def test_verify_target_takes_a_mutant_live_in_its_scope_though_dead_overall(env: Env) -> None:
+    """After a run of both targets, Fn_Scale's mutants are dead overall (TS_Pump.Test_Scale kills
+    them) and live in FB_Conveyor's scope (TS_Conveyor does not check Fn_Scale); FB_Conveyor's own
+    mutants are dead (LINE10) or do not compile (LINE11)."""
+    app.init(env.config, env.services)
+    app.check(env.config, env.services)
+    app.generate_mutants(env.config, env.services)
+    app.run(env.config, env.services, selection=Selection())
+    outcome = app.verify_plcverif(
+        env.config, env.services, targets=("FB_Conveyor",), tool=Scripted()
+    )
+    assert sorted(r.mutant_id for r in outcome.results) == sorted(ids(SCALE18))
+    assert {r.target for r in outcome.results} == {"FB_Conveyor"}

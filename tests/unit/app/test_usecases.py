@@ -479,6 +479,22 @@ def test_rechecking_one_target_keeps_the_other_verdicts(env: Env) -> None:
     assert _statuses(env)[ids(SCALE18)[0]] is MutantStatus.DEAD
 
 
+def test_status_selects_by_the_verdict_in_the_scope_of_the_targets(env: Env) -> None:
+    """After r0001, Fn_Scale's mutants are dead overall (TS_Pump kills them) and live in
+    FB_Conveyor's scope (TS_Conveyor does not check Fn_Scale): ``--target FB_Conveyor --status
+    live`` selects them, and only them (LINE10 is dead for TS_Conveyor, LINE11 does not compile).
+    """
+    _ready(env)
+    app.run(env.config, env.services, selection=Selection())
+    selection = Selection(targets=("FB_Conveyor",), statuses=("live",))
+    outcome = app.run(env.config, env.services, selection=selection, dry_run=True)
+    assert outcome.mutants == tuple(ids(SCALE18))
+    everywhere = app.run(
+        env.config, env.services, selection=Selection(statuses=("live",)), dry_run=True
+    )
+    assert everywhere.mutants == tuple(ids(PUMP9))
+
+
 def test_dry_run_records_nothing(env: Env) -> None:
     _ready(env)
     outcome = app.run(

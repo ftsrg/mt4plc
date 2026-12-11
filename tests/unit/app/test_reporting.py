@@ -11,12 +11,21 @@ from typing import TYPE_CHECKING
 import pytest
 
 from mt4plc import app
+from mt4plc.app.reporting import _analyses
 from mt4plc.app.selection import Selection
 from mt4plc.app.workspace import open_workspace
-from mt4plc.model import AnalysisRecord, AnalysisResult, MutantStatus
-from mt4plc.report import AnalysisInfo, ScoreMode
+from mt4plc.model import (
+    AnalysisRecord,
+    AnalysisResult,
+    Mutant,
+    MutantStatus,
+    Session,
+    SourceRef,
+)
+from mt4plc.report import AnalysisInfo, Score, ScoreMode
 from tests.support import CONVEYOR_ST, PLAN_TOML, mark_live, write_project
 from tests.unit.app.conftest import LINE10, SCALE18, Env, ids, make_services
+from tests.unit.app.test_run_plan import PLAN_ID
 from tests.unit.app.test_verify import Scripted
 
 if TYPE_CHECKING:
@@ -143,3 +152,80 @@ def test_source_lines_are_numbered_as_mutant_lines_are(env: Env, separator: str)
     assert conveyor.lines[7] == comment
     assert conveyor.lines[9] == "Running := Start AND Speed > 0;"
     assert len(conveyor.lines) == 12
+
+
+# ====================================================================== mutation triage (phase 6)
+
+ANALYSED = Mutant("m_1", SourceRef("Fn_S", "a.st"), 3, 7, "AOR", "*", "+")
+
+
+def _analysed(*results: AnalysisResult | None) -> Session:
+    """A session whose analyses v0001, v0002, ... hold ``results`` for ANALYSED (``None``: an
+    analysis of other mutants only)."""
+    analyses = tuple(
+        AnalysisRecord("plcverif", 60.0, {} if r is None else {ANALYSED.id: r}) for r in results
+    )
+    return Session("fake", "c", mutants=(ANALYSED,), analyses=analyses)
+
+
+def test_the_latest_analysis_per_target_in_the_order_of_the_latest_analyses() -> None:
+    session = _analysed(
+        None,
+        AnalysisResult("counterexample", 1.0, target="FB_B"),
+        AnalysisResult("equivalent", 2.0, target="FB_A"),
+        AnalysisResult("timeout", 3.0, target="fb_b"),  # FB_B again, later
+    )
+    assert _analyses(session, ANALYSED, ()) == (
+        AnalysisInfo("v0003", "FB_A", "equivalent", 2.0),
+        AnalysisInfo("v0004", "fb_b", "timeout", 3.0),
+    )
+    # In FB_A's scope, FB_B's analyses are left out (also the one before FB_A's).
+    assert _analyses(session, ANALYSED, ("fb_a",)) == (
+        AnalysisInfo("v0003", "FB_A", "equivalent", 2.0),
+    )
+
+
+def test_analysis_targets_are_folded_with_upper() -> None:
+    """As every target comparison (``AnalysisResult.is_for``): ``FB_Maß`` and ``FB_MASS`` are equal
+    upper-cased (not lower-cased), so they are one target and the later analysis is shown."""
+    session = _analysed(
+        AnalysisResult("counterexample", 1.0, target="FB_Maß"),
+        AnalysisResult("equivalent", 2.0, target="FB_MASS"),
+    )
+    assert _analyses(session, ANALYSED, ()) == (
+        AnalysisInfo("v0002", "FB_MASS", "equivalent", 2.0),
+    )
+
+
+def test_tests_scores_leave_stale_verdicts_out_in_current_mode(env: Env) -> None:
+    """After a run of both targets, FB_Pump's FB changes: every verdict of TS_Pump is stale (its
+    target changed). FB_Pump owns its 4 mutants and Fn_Scale's 2."""
+    _ready(env)
+    app.run(env.config, env.services, selection=Selection())
+    pump = env.root / "src" / "pump.st"
+    pump.write_bytes(pump.read_bytes().replace(b"Demand - 1;", b"Demand - 2;"))
+    _, pump_tests = _report(env).tests
+    assert (pump_tests.target, pump_tests.tests) == ("FB_Pump", "TS_Pump")
+    assert pump_tests.score == Score(total=6, stale=6)
+
+
+def test_a_plan_without_a_session_record_is_still_a_plan(
+    tmp_path: Path, platforms: Mapping[str, Platform]
+) -> None:
+    """The run names the plan its tests came from; with the plan's record gone from the session
+    (a session edited by hand), the tests are still shown as that plan, without an origin."""
+    events: list[Event] = []
+    env = Env(write_project(tmp_path, PLAN_TOML, plan=True), make_services(platforms, events))
+    _ready(env)
+    app.run(env.config, env.services, selection=Selection())
+    path = env.root / ".mt4plc" / "session.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["plans"] = []
+    path.write_text(json.dumps(data), encoding="utf-8")
+    (tests,) = _report(env).tests
+    assert (tests.tests, tests.plan, dict(tests.origin), tests.configured) == (
+        PLAN_ID,
+        PLAN_ID,
+        {},
+        True,
+    )
