@@ -129,32 +129,35 @@ class TestHU1StateTwelveMatchesTheEndOfTheName:
         assert text.count("CoUnit.RUN();") == 1
         assert "CoUnit.GVL_coUnit.coUnitRunner.AllTestSuitesFinished" in text
 
-    @given(
-        counts=st.lists(st.integers(min_value=0, max_value=3), min_size=1, max_size=12),
-        digits=st.integers(min_value=1, max_value=8),
-    )
-    @settings(max_examples=40, deadline=None)
-    def test_every_instance_has_exactly_one_right_condition_of_its_own_length(
-        self, tmp_path_factory: pytest.TempPathFactory, counts: list[int], digits: int
-    ) -> None:
-        targets = [
-            RunnerTarget(
-                f"FB_N{k}",
-                f"FB_N{k}_Wrapper",
-                f"TS_N{k}_Shadow",
-                tuple(f"m_{(k * 10 + m):0{digits}x}" for m in range(count)),
-            )
-            for k, count in enumerate(counts, 1)
-        ]
-        text = lines_of(runner_text(tmp_path_factory.mktemp("rt"), targets))
-        instances = []
-        for k, target in enumerate(targets, 1):
-            instances.append(f"fbTestSuiteReal_T{k}")
-            instances.extend(f"fbTestSuiteMutant_{mid}_T{k}" for mid in target.mutant_ids)
-        for instance in instances:
-            assert text.count(condition(instance, len(instance))) == 1, instance
-        assert sum("IF RIGHT(" in line for line in text) == len(instances)
-        assert not any("FIND(" in line for line in text)
+
+# H-U1, at module level: mutmut runs pytest several times in one process, and Hypothesis fails a
+# @given method called from a second instance of its class (HealthCheck.differing_executors).
+@given(
+    counts=st.lists(st.integers(min_value=0, max_value=3), min_size=1, max_size=12),
+    digits=st.integers(min_value=1, max_value=8),
+)
+@settings(max_examples=40, deadline=None)
+def test_every_instance_has_exactly_one_right_condition_of_its_own_length(
+    tmp_path_factory: pytest.TempPathFactory, counts: list[int], digits: int
+) -> None:
+    targets = [
+        RunnerTarget(
+            f"FB_N{k}",
+            f"FB_N{k}_Wrapper",
+            f"TS_N{k}_Shadow",
+            tuple(f"m_{(k * 10 + m):0{digits}x}" for m in range(count)),
+        )
+        for k, count in enumerate(counts, 1)
+    ]
+    text = lines_of(runner_text(tmp_path_factory.mktemp("rt"), targets))
+    instances = []
+    for k, target in enumerate(targets, 1):
+        instances.append(f"fbTestSuiteReal_T{k}")
+        instances.extend(f"fbTestSuiteMutant_{mid}_T{k}" for mid in target.mutant_ids)
+    for instance in instances:
+        assert text.count(condition(instance, len(instance))) == 1, instance
+    assert sum("IF RIGHT(" in line for line in text) == len(instances)
+    assert not any("FIND(" in line for line in text)
 
 
 # ============================================================================== H-U2 Call body
