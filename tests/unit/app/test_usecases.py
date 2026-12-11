@@ -875,6 +875,37 @@ def test_check_refuses_a_timeout_that_is_not_a_positive_number(env: Env, timeout
     assert env.events == []  # refused before the project is validated
 
 
+@pytest.mark.parametrize("timeout_s", [0.001, 0.5, 1.0])
+def test_check_and_run_take_any_positive_timeout_also_up_to_one_second(
+    env: Env, timeout_s: float
+) -> None:
+    # "a positive finite number" (decisions 2026-12-10/11): there is no lower bound above 0.
+    seen: list[float | None] = []
+
+    class Spy(FakeRunner):
+        def check(
+            self,
+            suites: Sequence[Suite],
+            project: Project,
+            *,
+            baseline: bool = True,
+            timeout_s: float | None = None,
+        ) -> CheckRecord:
+            seen.append(timeout_s)
+            return super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
+
+        def prepare(self, run: RunPlan) -> PreparedRun:
+            seen.append(run.timeout_s)
+            return super().prepare(run)
+
+    spy = _with_runner(env, Spy())
+    app.init(spy.config, spy.services)
+    app.check(spy.config, spy.services, timeout_s=timeout_s)
+    app.generate_mutants(spy.config, spy.services)
+    app.run(spy.config, spy.services, selection=Selection(), timeout_s=timeout_s)
+    assert seen == [timeout_s, timeout_s]
+
+
 def test_check_gives_its_timeout_to_the_runner_and_a_reused_check_ignores_it(env: Env) -> None:
     seen: list[tuple[bool, float | None]] = []
 
