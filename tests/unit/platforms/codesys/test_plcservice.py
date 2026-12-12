@@ -10,10 +10,11 @@ depend on how many times the code asks for the status.
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import subprocess
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from hypothesis import given, settings
@@ -22,6 +23,9 @@ from hypothesis import strategies as st
 from mt4plc.errors import ToolFailure
 from mt4plc.platforms.codesys import plcservice
 from mt4plc.platforms.codesys.plcservice import PlcService
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 NAME = "CODESYS Control Win V3"
 
@@ -1230,3 +1234,517 @@ def test_the_stop_wait_never_depends_on_timeout(timeout: float) -> None:
         result = PlcService(NAME, None).restart_codesys_control_service(timeout=timeout)
     assert result is True
     assert w.sc_verbs() == ["stop", "start"]
+
+
+# ---- phase 4b mutation triage clauses (P-V1)
+# docs/contracts/codesys-plcservice.md, "Mutation triage clauses (phase 4b)": how the commands are
+# run. The fake below behaves like the real ``subprocess.run`` where the clause depends on it:
+# no output unless it is captured, text only when asked for, and the ``errors`` handler decides
+# what an undecodable byte does.
+
+COMMAND_KINDS = ["query", "sc-stop", "sc-start", "systray-stop", "systray-start"]
+
+
+def is_not_utf8(data: bytes) -> bool:
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return True
+    return False
+
+
+class StrictWorld(World):
+    """A ``World`` whose ``subprocess.run`` hands out output like the real one."""
+
+    def __init__(self, state: str = "RUNNING") -> None:
+        super().__init__(state)
+        self.kwargs_seen: list[dict[str, Any]] = []  # aligned with ``calls``
+        self.garbled: set[str] = set()  # command kinds whose output holds undecodable bytes
+        self.junk = b"\xff"
+
+    @staticmethod
+    def kind_of(argv: list[str]) -> str:
+        if Path(argv[0]).name.lower() == "sc.exe":
+            return "query" if argv[1] == "query" else f"sc-{argv[1]}"
+        return "systray-stop" if argv[1:] == ["stop"] else "systray-start"
+
+    def run(self, args: Any, *positional: Any, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        assert isinstance(args, (list, tuple)), "commands are run as argument lists"
+        assert not positional
+        argv = [str(a) for a in args]
+        self.calls.append(argv)
+        self.kwargs_seen.append(dict(kwargs))
+        if Path(argv[0]).name.lower() == "sc.exe":
+            code, out = self._sc(argv[1:])
+        else:
+            code, out = self._systray(argv[1:])
+        raw = out.encode("utf-8")
+        if self.kind_of(argv) in self.garbled:
+            marker = b"SERVICE_NAME: "
+            raw = raw.replace(marker, marker + self.junk, 1) if marker in raw else self.junk + raw
+        if kwargs.get("check") and code != 0:
+            raise subprocess.CalledProcessError(code, argv)
+        capture = bool(kwargs.get("capture_output"))
+        out_piped = capture or kwargs.get("stdout") == subprocess.PIPE
+        err_piped = capture or kwargs.get("stderr") == subprocess.PIPE
+        text_mode = bool(
+            kwargs.get("encoding")
+            or kwargs.get("errors")
+            or kwargs.get("text")
+            or kwargs.get("universal_newlines")
+        )
+
+        def deliver(data: bytes, piped: bool) -> Any:
+            if not piped:
+                return None
+            if not text_mode:
+                return data
+            return data.decode(kwargs.get("encoding") or "utf-8", kwargs.get("errors") or "strict")
+
+        return subprocess.CompletedProcess(
+            argv, code, deliver(raw, out_piped), deliver(b"", err_piped)
+        )
+
+
+def install(world_: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(subprocess, "run", world_.run)
+    monkeypatch.setattr(time, "sleep", world_.sleep)
+    monkeypatch.setattr(time, "monotonic", world_.clock)
+    monkeypatch.setattr(time, "time", world_.clock)
+    monkeypatch.setattr(time, "perf_counter", world_.clock)
+
+
+@pytest.fixture
+def strict(monkeypatch: pytest.MonkeyPatch) -> StrictWorld:
+    w = StrictWorld()
+    install(w, monkeypatch)
+    return w
+
+
+def all_five_commands(w: StrictWorld, systray_bin: Path) -> None:
+    """Run a restart in which every kind of command runs: sc denied, so the systray is used."""
+    w.sc_denied = True
+    w.stop_delay = 1.0
+    w.start_delay = 1.0
+    assert service(systray_bin).restart_codesys_control_service() is True
+    assert {StrictWorld.kind_of(c) for c in w.calls} == set(COMMAND_KINDS)
+
+
+class TestHowTheCommandsAreRun:
+    """P-V1: captured, as text, undecodable bytes replaced."""
+
+    @pytest.mark.parametrize("kind", COMMAND_KINDS)
+    def test_every_command_captures_its_output_as_text_with_replace(
+        self, strict: StrictWorld, systray: Path, kind: str
+    ) -> None:
+        all_five_commands(strict, systray)
+        seen = [
+            kw
+            for c, kw in zip(strict.calls, strict.kwargs_seen, strict=True)
+            if strict.kind_of(c) == kind
+        ]
+        assert seen
+        for kw in seen:
+            assert kw.get("capture_output") is True
+            assert kw.get("text") is True
+            assert kw.get("errors") == "replace"
+            assert not kw.get("check")
+
+    @pytest.mark.parametrize("state", ["RUNNING", "STOPPED", "STOP_PENDING", "START_PENDING"])
+    def test_the_status_is_read_from_captured_text(self, strict: StrictWorld, state: str) -> None:
+        strict.state = state
+        assert service().get_codesys_service_status() == state
+
+    @pytest.mark.parametrize("state", ["RUNNING", "STOPPED", "STOP_PENDING", "PAUSED"])
+    def test_a_status_output_with_an_undecodable_byte_still_gives_the_state(
+        self, strict: StrictWorld, state: str
+    ) -> None:
+        strict.state = state
+        strict.garbled = {"query"}
+        assert service().get_codesys_service_status() == state
+
+    def test_a_plain_restart_with_exit_0_commands_does_not_raise(self, strict: StrictWorld) -> None:
+        """Output that is not captured would be ``None`` and raise ``TypeError`` on exit 0."""
+        strict.stop_delay = 1.0
+        strict.start_delay = 1.0
+        assert service().restart_codesys_control_service() is True
+        assert strict.sc_verbs() == ["stop", "start"]
+
+    @pytest.mark.parametrize("kind", ["sc-stop", "sc-start"])
+    def test_an_sc_command_with_an_undecodable_byte_in_its_output_goes_on(
+        self, strict: StrictWorld, kind: str
+    ) -> None:
+        strict.garbled = {kind}
+        strict.stop_delay = 1.0
+        strict.start_delay = 1.0
+        assert service().restart_codesys_control_service() is True
+        assert strict.sc_verbs() == ["stop", "start"]
+        assert strict.systray_calls() == []
+
+    def test_every_status_query_of_a_restart_may_hold_an_undecodable_byte(
+        self, strict: StrictWorld
+    ) -> None:
+        strict.garbled = {"query"}
+        strict.stop_delay = 2.0
+        strict.start_delay = 2.0
+        assert service().restart_codesys_control_service() is True
+        assert strict.sc_verbs() == ["stop", "start"]
+
+    @pytest.mark.parametrize("kind", ["systray-stop", "systray-start"])
+    def test_a_systray_command_with_an_undecodable_byte_in_its_output_goes_on(
+        self, strict: StrictWorld, systray: Path, kind: str
+    ) -> None:
+        strict.sc_denied = True
+        strict.garbled = {kind}
+        strict.stop_delay = 1.0
+        strict.start_delay = 1.0
+        assert service(systray).restart_codesys_control_service() is True
+        assert strict.systray_calls() == [["stop"], ["start:"]]
+
+    def test_a_denied_sc_with_an_undecodable_byte_still_means_failed_5(
+        self, strict: StrictWorld, systray: Path
+    ) -> None:
+        """Exit 0 with ``FAILED 5`` in the output: the byte must not hide the text."""
+        strict.sc_denied_exit0 = True
+        strict.garbled = {"sc-stop", "sc-start"}
+        strict.stop_delay = 1.0
+        strict.start_delay = 1.0
+        assert service(systray).restart_codesys_control_service() is True
+        assert strict.systray_calls() == [["stop"], ["start:"]]
+
+
+@settings(deadline=None, max_examples=40)
+@given(
+    junk=st.lists(st.integers(min_value=0x80, max_value=0xFF), min_size=1, max_size=6)
+    .map(bytes)
+    .filter(is_not_utf8),
+    state=st.sampled_from(["RUNNING", "STOPPED", "STOP_PENDING", "START_PENDING", "PAUSED"]),
+)
+def test_any_undecodable_bytes_in_the_service_name_line_leave_the_state_readable(
+    junk: bytes, state: str
+) -> None:
+    """P-V1 invariant: the state on the ``STATE`` line is found whatever bytes precede it."""
+    w = StrictWorld(state)
+    w.garbled = {"query"}
+    w.junk = junk
+    with pytest.MonkeyPatch.context() as mp:
+        install(w, mp)
+        assert PlcService(NAME, None).get_codesys_service_status() == state
+
+
+# ---- phase 4b mutation triage clauses (P-V2)
+# docs/contracts/codesys-plcservice.md: the exact progress lines and the warnings.
+
+RESTARTING = f"[Virtual PLC] Restarting service '{NAME}' before execution..."
+STOPPING = "   [Virtual PLC] Stopping service..."
+STARTING = "   [Virtual PLC] Starting service..."
+
+
+def initial(status: str) -> str:
+    return f"   [Virtual PLC] Initial service status: {status}"
+
+
+def after_stop(status: str) -> str:
+    return f"   [Virtual PLC] Status after stop attempt: {status}"
+
+
+def after_start(status: str) -> str:
+    return f"   [Virtual PLC] Status after start attempt: {status}"
+
+
+def settling(delay: str) -> str:
+    return f"   [Virtual PLC] Service '{NAME}' is running. Settling for {delay}s..."
+
+
+def not_running(status: str) -> str:
+    return f"   [!] [Virtual PLC] Warning: Service '{NAME}' status is {status} (expected RUNNING)."
+
+
+def could_not_run(program: str, error: str) -> str:
+    return f"   [Virtual PLC] Warning: could not run {program}: {error}"
+
+
+class TestTheProgressLines:
+    """P-V2."""
+
+    def test_a_running_service_logs_the_whole_sequence_in_order(self, world: World) -> None:
+        world.stop_delay = 1.2
+        world.start_delay = 1.7
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service() is True
+        assert logs == [
+            RESTARTING,
+            initial("RUNNING"),
+            STOPPING,
+            after_stop("STOPPED"),
+            STARTING,
+            after_start("RUNNING"),
+            settling("3.0"),
+        ]
+
+    def test_a_paused_service_is_stopped_first_and_named_in_the_initial_line(
+        self, world: World
+    ) -> None:
+        world.state = "PAUSED"
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service() is True
+        assert logs[:3] == [RESTARTING, initial("PAUSED"), STOPPING]
+
+    def test_a_stopped_service_has_no_stop_lines(self, world: World) -> None:
+        world.state = "STOPPED"
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service() is True
+        assert logs == [
+            RESTARTING,
+            initial("STOPPED"),
+            STARTING,
+            after_start("RUNNING"),
+            settling("3.0"),
+        ]
+
+    @pytest.mark.parametrize(("delay", "text"), [(7.5, "7.5"), (0.0, "0.0"), (12.25, "12.25")])
+    def test_the_settle_delay_is_printed_as_python_prints_it(
+        self, world: World, delay: float, text: str
+    ) -> None:
+        world.state = "STOPPED"
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service(settle_delay=delay) is True
+        assert logs[-1] == settling(text)
+
+    @pytest.mark.parametrize("pending", ["START_PENDING", "STOPPED"])
+    def test_a_start_that_does_not_reach_running_logs_the_warning(
+        self, world: World, pending: str
+    ) -> None:
+        world.state = "STOPPED"
+        if pending == "START_PENDING":
+            world.start_delay = 10_000.0
+        else:
+            world.systray_start_works = False
+            world.sc_fails_plain = True  # the start does nothing: still STOPPED
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service(timeout=2.0) is False
+        assert logs == [
+            RESTARTING,
+            initial("STOPPED"),
+            STARTING,
+            after_start(pending),
+            not_running(pending),
+        ]
+
+    def test_a_stop_that_fails_logs_the_lines_up_to_the_status_after_the_stop(
+        self, world: World
+    ) -> None:
+        world.stop_delay = 100_000.0
+        logs: list[str] = []
+        restart_fails(service(logs=logs))
+        assert logs == [RESTARTING, initial("RUNNING"), STOPPING, after_stop("STOP_PENDING")]
+
+
+class TestTheWarningsForCommandsThatCannotRun:
+    """P-V2: ``could not run <program>: <error>`` where the command runs."""
+
+    def test_sc_in_the_stop_phase_and_the_systray_fallback_name_their_program(
+        self, world: World, systray: Path
+    ) -> None:
+        world.run_error = OSError("sc broke")
+        world.systray_run_error = OSError("tray broke")
+        logs: list[str] = []
+        restart_fails(service(systray, logs))
+        assert logs == [
+            RESTARTING,
+            initial("RUNNING"),
+            STOPPING,
+            could_not_run("sc.exe", "sc broke"),
+            could_not_run(str(systray), "tray broke"),
+            after_stop("RUNNING"),
+        ]
+
+    def test_sc_in_the_start_phase_and_the_systray_fallback_name_their_program(
+        self, world: World, systray: Path
+    ) -> None:
+        world.state = "STOPPED"
+        world.run_error = OSError("sc broke")
+        world.systray_run_error = OSError("tray broke")
+        logs: list[str] = []
+        assert service(systray, logs).restart_codesys_control_service(timeout=1.0) is False
+        assert logs == [
+            RESTARTING,
+            initial("STOPPED"),
+            STARTING,
+            could_not_run("sc.exe", "sc broke"),
+            could_not_run(str(systray), "tray broke"),
+            after_start("STOPPED"),
+            not_running("STOPPED"),
+        ]
+
+    def test_the_program_is_never_the_verb(self, world: World, systray: Path) -> None:
+        world.run_error = OSError("sc broke")
+        world.systray_run_error = OSError("tray broke")
+        logs: list[str] = []
+        restart_fails(service(systray, logs))
+        warnings = [m for m in logs if "could not run" in m]
+        assert len(warnings) == 2
+        assert all(" stop:" not in m and " start:" not in m for m in warnings)
+        assert not any("could not run stop" in m or "could not run start" in m for m in logs)
+
+    def test_the_error_is_str_of_the_exception(self, world: World) -> None:
+        world.state = "STOPPED"
+        world.run_error = FileNotFoundError(2, "No such file or directory")
+        logs: list[str] = []
+        service(logs=logs).restart_codesys_control_service(timeout=1.0)
+        expected = could_not_run("sc.exe", str(FileNotFoundError(2, "No such file or directory")))
+        assert expected in logs
+
+    def test_a_status_query_that_raises_is_logged_and_gives_unknown(self, world: World) -> None:
+        world.query_error = OSError("query broke")
+        logs: list[str] = []
+        assert service(logs=logs).get_codesys_service_status() == "UNKNOWN"
+        assert logs == ["   [Virtual PLC] Warning querying service state: query broke"]
+
+    def test_the_query_warning_comes_before_the_initial_status_line(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(plcservice, "STOP_TIMEOUT_SECONDS", 1)
+        world.query_error = OSError("query broke")
+        logs: list[str] = []
+        restart_fails(service(logs=logs))
+        query_warning = "   [Virtual PLC] Warning querying service state: query broke"
+        assert logs[:4] == [RESTARTING, query_warning, initial("UNKNOWN"), STOPPING]
+        assert logs[-2:] == [query_warning, after_stop("UNKNOWN")]
+        assert set(logs[4:-1]) == {query_warning}
+
+
+# ---- phase 4b mutation triage clauses, round 2 (P-V5, P-V6)
+
+
+class ScriptedWorld(World):
+    """A ``World`` whose status answers follow the queries, not the clock.
+
+    ``answers`` is consumed one entry per ``sc query``; once it is empty every query gets
+    ``then``. An entry ``None`` is a query that cannot run (``OSError``).
+    """
+
+    def __init__(self, answers: list[str | None], then: str = "RUNNING") -> None:
+        super().__init__("RUNNING")
+        self.answers = list(answers)
+        self.then = then
+        self.queries = 0
+
+    def _sc(self, rest: list[str]) -> tuple[int, str]:
+        if rest[0] == "query":
+            self.queries += 1
+            answer = self.answers.pop(0) if self.answers else self.then
+            if answer is None:
+                raise OSError("status query failed")
+            return 0, query_output(answer)
+        if self.sc_denied:
+            return 5, ACCESS_DENIED
+        return 0, query_output("STOP_PENDING" if rest[0] == "stop" else "START_PENDING")
+
+
+type Scripted = Callable[..., ScriptedWorld]
+
+
+@pytest.fixture
+def scripted(monkeypatch: pytest.MonkeyPatch) -> Scripted:
+    def make(answers: list[str | None], then: str = "RUNNING") -> ScriptedWorld:
+        w = ScriptedWorld(answers, then)
+        install(w, monkeypatch)
+        return w
+
+    return make
+
+
+class TestAPollThatSawStoppedCounts:
+    """P-V5: once a poll saw STOPPED the stop phase has passed, whatever the extra query says."""
+
+    def test_the_example_of_the_contract(self, scripted: Scripted) -> None:
+        w = scripted(["RUNNING", "STOPPED", "RUNNING"], then="RUNNING")
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service() is True
+        assert w.sc_verbs() == ["stop", "start"]
+        assert after_stop("RUNNING") in logs
+        assert logs.index(after_stop("RUNNING")) < logs.index(STARTING)
+
+    @pytest.mark.parametrize("extra", ["RUNNING", "START_PENDING", None])
+    def test_the_extra_query_may_say_anything_but_stopped(
+        self,
+        scripted: Scripted,
+        extra: str | None,
+    ) -> None:
+        w = scripted(["RUNNING", "STOPPED", extra], then="RUNNING")
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service() is True
+        assert w.sc_verbs() == ["stop", "start"]
+        shown = "UNKNOWN" if extra is None else extra
+        assert after_stop(shown) in logs
+
+    @pytest.mark.parametrize("extra", ["RUNNING", "START_PENDING", "PAUSED"])
+    def test_the_result_still_comes_from_the_final_status(
+        self,
+        scripted: Scripted,
+        extra: str,
+    ) -> None:
+        w = scripted(["RUNNING", "STOPPED", extra], then="START_PENDING")
+        assert service().restart_codesys_control_service(timeout=2.0) is False
+        assert w.sc_verbs() == ["stop", "start"]
+
+    def test_a_later_poll_that_saw_stopped_counts_too(self, scripted: Scripted) -> None:
+        w = scripted(
+            ["RUNNING", "STOP_PENDING", "STOP_PENDING", "STOPPED", "RUNNING"], then="RUNNING"
+        )
+        assert service().restart_codesys_control_service() is True
+        assert w.sc_verbs() == ["stop", "start"]
+
+    def test_the_systray_fallback_passes_the_same_way(
+        self,
+        scripted: Scripted,
+        systray: Path,
+    ) -> None:
+        w = scripted(["RUNNING", "STOPPED", "RUNNING"], then="RUNNING")
+        w.sc_denied = True
+        assert service(systray).restart_codesys_control_service() is True
+        assert w.systray_calls() == [["stop"], ["start:"]]
+
+
+# ---- P-V6: the default timeout bounds the start phase
+
+
+class TestTheDefaultTimeoutOfTheStartPhase:
+    """P-V6: 20.0 s, 40 sleeps of 0.5 s, the final query at 20.0 s."""
+
+    def test_the_defaults_are_20_and_3_seconds(self) -> None:
+        params = inspect.signature(PlcService.restart_codesys_control_service).parameters
+        assert params["timeout"].default == 20.0
+        assert params["settle_delay"].default == 3.0
+
+    def test_a_start_that_never_comes_waits_exactly_40_half_seconds(self, world: World) -> None:
+        world.state = "STOPPED"
+        world.start_delay = 100_000.0
+        start = world.now
+        assert service().restart_codesys_control_service() is False
+        assert world.sleeps == [0.5] * 40
+        assert world.now - start == 20.0
+        assert 3.0 not in world.sleeps
+
+    @pytest.mark.parametrize(
+        ("start_delay", "expected"), [(19.75, True), (20.0, True), (20.25, False), (20.5, False)]
+    )
+    def test_the_final_query_comes_at_20_s(
+        self, world: World, start_delay: float, expected: bool
+    ) -> None:
+        world.state = "STOPPED"
+        world.start_delay = start_delay
+        assert service().restart_codesys_control_service() is expected
+        assert world.sleeps[:40] == [0.5] * 40
+        assert (world.sleeps[40:] == [3.0]) is expected
+        assert len(world.sleeps) == (41 if expected else 40)
+
+    def test_the_default_timeout_is_not_longer_after_a_stop_phase(self, world: World) -> None:
+        """The stop phase is bounded by ``STOP_TIMEOUT_SECONDS`` (P-4b5); only the start counts."""
+        world.stop_delay = 1.0
+        world.start_delay = 100_000.0
+        assert service().restart_codesys_control_service() is False
+        # 2 polling sleeps of the stop phase (STOPPED is seen after 1.0 s), then 40 for the start
+        assert world.sleeps[-40:] == [0.5] * 40
+        assert 3.0 not in world.sleeps
