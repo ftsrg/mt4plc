@@ -831,3 +831,133 @@ Change 23, contract clause **P-4b5**, provisional (`TODO.md`, Phase 4b). No CODE
 The stop took about 36 s to reach STOPPED (smoke total 41.8 s, settling 3 s). Free memory was 1.44 GB at the
 first run and 2.56 GB before the R6 check. The R6 session is in
 `build/phase4b-acceptance-sessions/R6_handmade.round3b.mt4plc`; `tests/fixtures` is clean.
+
+## Mutation gate (round 2)
+
+Run by the triager after the main merge (6098e72), the five code-review fixes and P-4b4/P-4b5
+(1094d96). Packages: `platforms`, `app`, and the two that also changed in `src/` since the round 1
+run at a3d4be6, `plcverif` and `core` (`textfile.py`; `cli/` is not mutated). One job, nothing
+else in WSL, no CODESYS run. No gate was loosened: no threshold, pragma, exclusion row, snapshot
+or `do_not_mutate` entry changed.
+
+### Runs
+
+1. **1094d96**, `nox -s mutate -- platforms app plcverif core` (2026-12-12 02:21-07:04), on the
+   clone's cache of round 1 (stats and results kept, as asked):
+
+   ```text
+   mutation score per package (gate 85 %)
+   ok    platforms   96.31 % (killed 5888, no tests 4, survived 223, timeout 30)
+   ok    app        100.00 % (killed 1920)
+   ok    plcverif    99.82 % (killed 1690, survived 3, timeout 19)
+   ok    core       100.00 % (killed 14)
+   gate passed
+   ```
+
+   The 4 "no tests" were `results._local_name` 1-4: a helper new from the merge (the clean-up's
+   change), reached by test files that did not change, and mutmut collects stats again only for
+   changed test files. So the kept stats file could also leave undetected mutants that fresh
+   stats would kill.
+2. **00b724e** (after my runner test below), a rerun of the 230 undetected mutants of run 1 by
+   name, with the stats file moved aside so that mutmut collected fresh stats; the same steps as
+   `tools/mutate_wsl.sh` (fetch, checkout, clean, `prlimit`, one job), then the same gate script.
+   Final result:
+
+   ```text
+   mutation score per package (gate 85 %)
+   ok    platforms   96.42 % (killed 5895, survived 220, timeout 30)
+   ok    app        100.00 % (killed 1920)
+   ok    plcverif    99.82 % (killed 1690, survived 3, timeout 19)
+   ok    core       100.00 % (killed 14)
+   gate passed
+   ```
+
+   Killed with fresh stats: the 4 `_local_name` mutants, one `counit` and one `scriptengine`
+   survivor (stale-stats survivors), and `runner._incomplete` 16 (my test). Kept: run 1's stats
+   and results in `~/mt4plc-mutate/stale-stats/`. `TODO.md` item: stale mutmut stats.
+
+Undetected `platforms` mutants by module: scriptengine 96, harness 46, plcservice 32, c4cli 12,
+layout 9, results 7, materializer 5, conversion 4, counit 4, project 2, base 1, runner 1,
+outcomes 1. Timeouts (counted as detected): source 20, outcomes 5, scriptengine 5; plcverif:
+step7 12, sources 7.
+
+**Which survivors are new.** Matched by function and diff text, as in round 1, against main's
+triaged runs: the clean-up's clone (7e46601, in main; `platforms`, `core`), phase 5b's
+(17fc86c; `plcverif`) and phase 4's run 7 (f1acbfd; `app` and the older `platforms`
+survivors). 34 are new: `plcservice` 32 and `project` 2. Every other survivor is one that main
+already triaged: the copied modules' rows and clauses of phase 4 and checkpoint 3, the clean-up's
+survivors left on purpose (e.g. `base.PlatformRegistry.__getitem__` 5, `rpartition`), phase 5b's
+three `plcverif` survivors (`harness` 2, `outcomes.classify` 75), and this phase's two survivors
+left on purpose (`runner._original` 42, `outcomes.diagnostics` 7, both still surviving, their
+arguments unchanged). The review fixes' new code (`refuse_unsupported`, `refuses_nothing`,
+`verify`'s refusal, the dot-file and OS-file skip, `no_baseline`, the fault states) has no other
+survivor.
+
+### New code: what was done
+
+| Mutant | Done | Commit |
+| --- | --- | --- |
+| `runner._incomplete` 16: `', '.join(no_baseline)` -> `'XX, XX'.join` | killed: a run of both R6 targets whose report has every mutant suite and neither baseline suite names `TS_Valve, TS_Pump` (expected text from finding 3's message, target order); checked by applying the mutant locally | 00b724e |
+| `project._ends_with` 6, `project._suffix` 8: `len(name) > len(s)` -> `>=` | **survivors left on purpose** (equivalent at this HEAD, no pragma: the line also holds killable mutants) | - |
+
+The `project` argument: the guard differs only for a name that is exactly a suffix (`.gvl`,
+`.fb.st`, ...). Every suffix starts with `.`, and since review finding 4 every file and folder
+whose name starts with `.` is skipped before `_known` or the POU scan sees it (`owner.name`
+comes from a `^` folder, and dot-folders are pruned too); `declarations()` passes paths, which are
+always longer. So no input reaches the guard with such a name. It is kept rather than removed
+because the dot-file skip is provisional (`TODO.md`): if the author reverts it, the guard is what
+keeps a file named `.gvl` refused instead of read as a GVL without a name.
+
+### `plcservice.py`: clauses (copied code)
+
+The 32 survivors: 30 are round 1's (P-V1 14, P-V2 9, P-V4 1, the 6 equivalents) and 2 are new
+since P-4b4 (`stopped = True` in the polling loop -> `False` / `None`). The two P-V3 mutants of
+round 1 (`<` -> `<=` in both loops) are now killed (the realigned P-4b5 tests pin the stop
+boundary; the start one too). New clauses in `docs/contracts/codesys-plcservice.md`, section
+"Mutation triage clauses (phase 4b, round 2)" (6e003bc):
+
+| Clause | Mutants |
+| --- | --- |
+| **P-V5** a poll that saw `STOPPED` passes the stop phase whatever the extra query returns (needs a fake whose answers follow the queries) | `restart_codesys_control_service`, `stopped = True` -> `False`, -> `None` (2) |
+| **P-V6** the default `timeout` (20 s), restated for the start phase, the only one it bounds since P-4b5 (P-V4's examples were all stop-phase ones) | the `timeout=21.0` default (1) |
+
+Still open for the clean-room tester: P-V1 (14), P-V2 (9), P-V5 (2), P-V6 (1): 26 mutants. The
+6 equivalents are unchanged; the `stopped = None` argument still holds with P-4b4
+(`stopped = stopped or st == "STOPPED"`: `None or x` is `x`, and `not None` is `True`).
+
+### `nox -s tests` (6e003bc)
+
+```text
+Contracts: 3 kept, 0 broken.
+Required test coverage of 90% reached. Total coverage: 99.28%
+9 snapshots passed.
+========== 3855 passed, 4 skipped, 2 deselected in 280.17s (0:04:40) ==========
+branch coverage per package (gate 95 %)
+ok    config      99.52 %
+ok    model      100.00 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.92 %
+ok    report     100.00 %
+ok    plcverif   100.00 %
+ok    core       100.00 %
+gate passed
+```
+
+Incremental, not from scratch: run 1 reran the mutants of changed functions and those covered by
+changed test files; the killed results of unchanged functions are round 1's (and, for `plcverif`
+and `core`, new in this clone, they all ran). `nox -s gates` over every package was not run.
+
+### Commits (round 2)
+
+- 00b724e tests/codesys/runner: a run without both baseline suites names both test FBs
+- 6e003bc docs/contracts/plcservice: triage clauses P-V5 and P-V6 (phase 4b, round 2)
+- (this commit) this section and the `TODO.md` item on stale mutmut stats
+
+### For the author
+
+- `project._ends_with` / `_suffix` guard: left as two survivors because it only matters if the
+  provisional dot-file skip is reverted; say if you would rather have it removed now.
+- The stale-stats item (`TODO.md`): recommendation, `mutate_wsl.sh` always collects fresh stats.
+- 26 `plcservice` mutants wait for the clean-room tests of P-V1, P-V2, P-V5, P-V6.

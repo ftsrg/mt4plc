@@ -478,6 +478,19 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       (b) 90 s (the coordinator's first figure, little margin over 80 s); (c) make it a `.env`
       setting; (d) on a stop that hangs, kill the runtime process instead of failing.
       Recommendation: (a); revisit with (c) if a slower machine needs more.
+- [ ] **Stale mutmut stats after a merge** (gate tooling; phase 4b triage, round 2). `nox -s mutate`
+      keeps the clone's `mutants/mutmut-stats.json` (which tests reach which function), and
+      mutmut collects stats again only for test files that changed. After the main merge, the
+      run on 1094d96 reported 4 `results._local_name` mutants as "no tests" (a function new from
+      the merge, reached by unchanged tests) and 3 more undetected mutants that fresh stats
+      killed (one in `counit`, one in `scriptengine`, besides the one my new test killed); the
+      gate still passed, so nothing was hidden this time, but a score could be too low or a
+      survivor false. Any commit can cause it (a new helper called from code that unchanged
+      tests reach), not only a merge. Options: (a) `tools/mutate_wsl.sh` always moves the stats
+      file aside, so mutmut collects fresh stats (one traced test run, a few minutes; the cached
+      results stay); (b) only when `src/` changed since the clone's previous commit; (c) keep,
+      and let the triager rerun the undetected mutants with fresh stats (done here).
+      Recommendation: (a).
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE
