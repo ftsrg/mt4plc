@@ -142,3 +142,139 @@ The same counts as on checkpoint 6 (4186 passed, 4 skipped). The branch count is
    principle raise `ValueError: I/O operation on closed file` in one of the two closers. It was
    not seen in any run here. It is test code, for the clean-room tester to judge (the test's
    close is no longer needed).
+
+## Mutation rerun (triager)
+
+A targeted run, as asked: only the mutants of `Codesys35Adapter._run_script` and of `_Drain`
+(`__init__`, `_read`, `collect`; the fix changed only `_Drain`), on 8d49c67, one job, in WSL. No
+CODESYS run. No threshold, pragma, exclusion row or snapshot changed.
+
+### WSL steps
+
+The worktree guard refuses `git fetch` inside WSL, so the tree came in by `tar`:
+
+1. `git archive HEAD` of this worktree (8d49c67) to a tar file (committed files only, so
+   `docs/schemas` is included).
+2. `~/mt4plc-mutate/fix-drain-flake`: a copy of `~/mt4plc-mutate/checkpoint6-gates` (its
+   `mutants/` cache), with everything but `mutants/` deleted (the copied `.venv` pointed at the
+   old clone), then the tar extracted.
+3. `uv sync --frozen --group mutation`; `tools/gates.py fresh-stats mutants` (`4118 tests
+   forgotten`); mutmut then printed `Found 4124 new or changed tests, rerunning stats
+   collection` and traced every test again.
+4. `prlimit --core=1:1 mutmut run --max-children 1` with the globs
+   `mt4plc.platforms.codesys.scriptengine.xǁCodesys35Adapterǁ_run_script__mutmut_*` and
+   `mt4plc.platforms.codesys.scriptengine.xǁ_Drainǁ*`. I stopped this run once by mistake after
+   1824 s (218 mutants decided) and ran the 199 still unchecked by exact name (5991 s; the
+   `_Drain` mutants that break a reader are slow). Each mutant was run once in all.
+5. `tools/gates.py suspicious` and one rerun of those 17 by name (98 s), as `tools/mutate_wsl.sh`
+   does; `mutmut results --all true`.
+
+Before the first run, no mutmut or pytest process was alive in WSL.
+
+### The unmutated code in mutmut's order
+
+mutmut's stats map 109 tests to `_run_script`. In mutmut's order (by duration, `--rootdir=.
+--tb=native -x -q -p no:randomly -p no:random-order ... --snapshot-warn-unused`, from `mutants/`,
+`MUTANT_UNDER_TEST` empty):
+
+| Setup | Runs | Failed |
+|---|---:|---:|
+| 1 process | 1 | 0 |
+| 4 processes in parallel (as before the fix, 7 of 8 failed) | 20 (5 rounds) | 0 |
+
+Each run: `109 passed` in 70-76 s. mutmut's own clean-test run and stats collection also passed.
+The flake is gone in this setup.
+
+### Result
+
+417 mutants: **381 killed, 19 survived, 17 suspicious** (the suspicious ones again on rerun).
+
+| Function | Killed | Survived | Suspicious |
+|---|---:|---:|---:|
+| `Codesys35Adapter._run_script` | 350 | 13 | 3 |
+| `_Drain.__init__` | 4 | 3 | 5 |
+| `_Drain._read` | 22 | 3 | 9 |
+| `_Drain.collect` | 5 | 0 | 0 |
+
+### False kills
+
+- **Mutant 317 (S-U6 item 6) now survives**, as expected (author decision 2026-12-12). It was the
+  one false kill seen: the checkpoint6-gates run counted it as killed.
+- **No other false kill can be seen in the old results.** `~/mt4plc-mutate/checkpoint6-gates`
+  holds a `_run_script` result only for 317 (the other 365 were not run there). The last results
+  for all `_run_script` and `_Drain` mutants are in `~/mt4plc-mutate/phase-4b-codesys` (meta file
+  of 2026-12-12 08:36; `_run_script`'s hash is the same as now, so the numbers match). Compared
+  with them, no mutant went from killed to survived. 66 went from survived to killed (the later
+  clean-room tests), 4 from timeout to killed, and 17 from killed to suspicious (below). The 13
+  `_run_script` survivors of now were survivors there too.
+
+### Survivors (19)
+
+**Left on purpose (1).** `_run_script` 317: marker `read_text(encoding=ENCODING)` -> `None`
+(S-U6 item 6, not tested by author decision 2026-12-12).
+
+**Equivalent, argued before (10).** The same mutants as in `docs/phase-reports/cleanup-checkpoint3.md`
+(their numbers there are 4 lower for `_run_script`) and `docs/phase-reports/phase-4.md`. Copied
+code: no pragma, no exclusion row, as before.
+
+| Mutant | Change | Why no input tells it apart |
+|---|---|---|
+| `_run_script` 16 | `("_", "-")` -> `("XX_XX", "-")` | A `_` that is not kept is replaced by `_`. |
+| `_run_script` 131 | `splitlines()[:2]` -> `[:3]` | The third line is always the error hook's `def` line, which holds neither `coding` nor `utf-8` (S-U4). |
+| `_run_script` 219 | `... if headless else cmd` -> `if headless or True` | `headless` is always true: `--noUI` is always appended. |
+| `_run_script` 221 | `headless and profile_name` -> `or` | As 219. |
+| `_run_script` 270 | internal `CalledProcessError(..., command, ...)` -> `None` | The error is turned into a `RuntimeError` built from its code and streams only. |
+| `_run_script` 338 | as 270, on the marker path | As 270. |
+| `_run_script` 325 | `script_error = ""` -> `None` | Only tested for truth, and replaced when the file exists. |
+| `_Drain._read` 2 | `cast(io.TextIOWrapper, ...)` -> `cast(None, ...)` | `cast` returns its argument unchanged at run time. |
+| `_Drain._read` 7 | `cast(io.BufferedReader, ...)` -> `cast(None, ...)` | As 2. |
+| `_Drain._read` 24 | `read1(8192)` -> `read1(8193)` | Only the chunk size; the incremental decoder gives the same text for any split (contract: "Equivalent (no clause)"). |
+
+**Killable, copied code: new contract clauses (8)**, in `docs/contracts/codesys-scriptengine.md`,
+section "Mutation triage clauses (fix-drain-flake rerun)", for the clean-room tester:
+
+| Clause | Mutants | Why they survive |
+|---|---|---|
+| **S-U11** the result after a marker with code 0 | `_run_script` 345 (`args` -> `None`), 347 (`stdout` -> `None`), 348 (`stderr` -> `None`), 351, 352 (an argument dropped) | `_run_script` has two `return CompletedProcess(...)`. S-U6 item 1's test checks the one for "exit 0 without a marker". The one after a `0` marker is checked only by Windows-only tests (and those check only `returncode`). Checked: S-U6 item 1's test passes with each of the five active. |
+| **S-U12** S-T10 must be seen by mutmut | `_Drain.__init__` 7 (`daemon=None`), 10 (`daemon` dropped), 11 (`daemon=False`) | `test_reader_threads_do_not_keep_python_alive` fails with each of the three active (checked, `1 failed in 20.4 s` each). But it calls `_Drain` only in its child process, so mutmut's stats never map it to `_Drain` and mutmut does not run it for them. |
+
+### Suspicious (17): killed, but the fix makes mutmut's worker crash
+
+`_Drain.__init__` 5, 6, 8, 9, 12 (thread `target`/`args` broken, no readers), `_Drain._read` 1, 3,
+4, 5, 9, 10, 14, 15, 16 (`text`, `pipe` or the decoder broken) and `_run_script` 234, 240, 243
+(`text=True` -> `None`/dropped/`False`: byte streams, which have no `.buffer`). Each makes the
+reader fail **before** the `try` whose `finally` now closes the stream. I emulated mutmut's worker
+for `_Drain._read` 16: the first test fails (a kill), pytest stops (`-x`), and then the unclosed
+streams raise `ResourceWarning`s in pytest's own `pytest_unconfigure`
+(`ExceptionGroup: multiple unraisable exception warnings`); the worker exits 35 ("suspicious").
+In the old results all 17 were killed, because `collect` then closed the stream of an ended
+reader. Run directly, the tests fail for these mutants (checked for `_read` 16 and `_run_script`
+240). `tools/gates.py` counts `suspicious` as undetected, so the next full run will count 17
+more undetected `platforms` mutants (about 0.3 points; the gate is 85 %).
+
+Not changed (copied module). **Proposal** (TODO.md, new item): start the `try` at the top of
+`_read`, so that the stream is also closed when the setup fails. Then these 17 are killed again.
+
+### The schema-test note
+
+The clean-room tester's 9 failures in `tests/unit/report/test_report_schema.py` come from the
+copy only. The test reads `docs/schemas/report-1.schema.json` relative to the repository, and
+`~/mt4plc-mutate/fix-drain-flake-repro` has no `docs/` folder: there the file fails 9 of 9. In
+this rerun's clone (`git archive`, with `docs/schemas`) it passes 9 of 9. mutmut copies the folder
+into `mutants/` (`also_copy = ["docs/schemas"]`).
+
+### Commits (triager)
+
+| Commit | What |
+|---|---|
+| 1463a7e | contract S-U11 and S-U12 |
+| (this) | TODO.md: the flake item ticked, two new items; this section |
+
+### For the author
+
+1. The flake is fixed: 0 of 21 ordered runs failed, and 317 shows as a survivor.
+2. 17 mutants that the tests kill now show as suspicious, because a reader that fails before its
+   `try` leaves its stream open (TODO.md item; proposal: move the `try` up, copied code).
+3. 8 killable survivors go to the clean-room tester: S-U11 (5) and S-U12 (3).
+4. The `platforms` score of 96.42 % stays the gate evidence until the next full run. These results
+   suggest it held no `_run_script` false kills.

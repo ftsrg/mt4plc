@@ -517,7 +517,7 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       stays emptied, and the next `fresh-stats` ("0 tests forgotten") copies that empty file
       over `mutmut-stats.json.prev`, losing the last good stats (the run itself is still right).
       Fix proposal: `fresh-stats` leaves `.prev` alone when the file has no durations.
-- [ ] **A `ResourceWarning` flake gives false kills in `scriptengine._run_script`** (triager,
+- [x] **A `ResourceWarning` flake gives false kills in `scriptengine._run_script`** (triager,
       checkpoint6-gates, 2026-12-12). `_Drain.collect` leaves a stream to its daemon reader
       thread when the thread is still blocked (a grandchild holds the pipe, the S-U6 timeout
       tests with `_short_drain_join`). When that thread ends later, the unclosed stream is
@@ -537,9 +537,31 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       (timeout 0: the kill can land before the stand-in reads its parent, so it hangs its full
       60 s holding the pipes). WSL, mutmut's `_run_script` test order, 4 parallel runs: 7 of 8
       runs failed before, 0 of 40 failed with the `TextIOWrapper` warning after (1 of 40 failed
-      once on an unrelated `unclosed scandir iterator` warning, not reproduced). **Still open:**
+      once on an unrelated `unclosed scandir iterator` warning, not reproduced). Then open:
       the clean-room test of S-U10, then a triager rerun of the `_run_script` mutants (mutant
       317 should then show as a survivor, decision 3).
+      **Resolved (triager rerun, 2026-12-12, `docs/phase-reports/fix-drain-flake.md`, "Mutation
+      rerun (triager)"):** S-U10 tested (056f065, 8d49c67); in WSL, mutmut's `_run_script` test
+      order on the unmutated code passed 21 of 21 runs (1 alone, 20 as 4 in parallel); mutant 317
+      is now a survivor. The two follow-ups below are new.
+- [ ] **A `_Drain` reader that fails before its `try` leaves its stream open** (triager,
+      fix-drain-flake rerun, 2026-12-12; copied code, proposal only). `_Drain._read` sets up
+      `text`, `pipe` and the decoder before the `try`/`finally` that closes the stream. The real
+      code never fails there, but 17 mutants do (`_Drain.__init__` 5, 6, 8, 9, 12, `_Drain._read`
+      1, 3, 4, 5, 9, 10, 14, 15, 16, `_run_script` 234, 240, 243): a test fails first (a kill),
+      then the unclosed streams raise `ResourceWarning`s in pytest's own `unconfigure`, mutmut's
+      worker exits 35 and the mutant counts as **suspicious** (undetected in the gate), twice in a
+      row. Before the fix `collect` closed these streams and they were killed. Options: (a) start
+      the `try` at the top of `_read` (and close the stream in the `finally` also when the setup
+      fails; S-U10 item 1 "also when reading fails" would then cover the setup), a further change
+      of the copied module beyond §9.0; (b) keep, and accept 17 undetected `platforms` mutants
+      (about 0.3 points). Recommendation: (a), then rerun these 17 by name.
+- [ ] **mutmut never runs the S-T10 test for the `daemon` mutants** (triager, fix-drain-flake
+      rerun, 2026-12-12). `_Drain.__init__` 7, 10, 11 (`daemon=None`, dropped, `False`) fail
+      `test_reader_threads_do_not_keep_python_alive` when it runs with them active, but that test
+      calls `_Drain` only in its child process, so mutmut's stats do not map it to `_Drain` and
+      the mutants survive. Contract clause S-U12 asks the clean-room tester to also construct a
+      `_Drain` in the test process. Then rerun these 3 by name.
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE
