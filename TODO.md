@@ -286,7 +286,7 @@ Phase 4 code review (open; see "Review fixes" in `docs/phase-reports/phase-4.md`
       to `backend.tool_backend` (no cover, with `ToolBackend`); (2) is gate clean-up work.
 
 Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-reports/phase-4.md`):
-- [ ] **Older exclusion rows hide killable mutants** (found 2026-12-10 while applying the author's
+- [ ] **Older exclusion rows hide killable mutants** **(decided 2026-12-12, checkpoint 6: (a) drop the pragmas, survivors left on purpose; to do)** (found 2026-12-10 while applying the author's
       rule "no pragma hides a mutant a test kills", round 2 of the checkpoint 3 clean-up). Rows 11
       (fixed), and 50-52 of the first version (fixed) were removed. The same check (a static
       comparison of mutmut's mutants with and without pragmas) shows collateral in rows 1-8, 10 and 13:
@@ -297,7 +297,7 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
       `Session(..., None)` and the dropped arguments (row 10). Options: (a) drop each pragma and
       list the equivalent as a survivor left on purpose (as done for row 11); (b) keep. Recommendation:
       (a), by the owners of those files (`app/`: package A). Not changed here.
-- [ ] **Rows 53-55 now hide mutants that WSL tests can kill** (triager, checkpoint 3 clean-up,
+- [ ] **Rows 53-55 now hide mutants that WSL tests can kill** **(decided 2026-12-12, checkpoint 6: (a) drop the three pragmas and rows; to do)** (triager, checkpoint 3 clean-up,
       2026-12-11). The three rows rest on "runs only on Windows; mutmut runs in WSL, where the
       block is never executed". That is no longer true. The H-U6 tests (`test_harness_checkpoint3.py`)
       run the `robocopy` block in WSL, with the module's `os` replaced (row 53). The lock tests of
@@ -305,7 +305,7 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
       same for `taskkill` (row 54). Options: (a) drop the three pragmas and rows, and let those
       tests kill the mutants; (b) keep (the author's earlier decision). Recommendation: (a), once
       the S-U2 tests exist. Not changed here: the brief says to leave rows 53-55.
-- [ ] **Redundant code in copied modules, shown by equivalent mutants** (triager, checkpoint 3
+- [ ] **Redundant code in copied modules, shown by equivalent mutants** **(decided 2026-12-12, checkpoint 6: kept for release 1; revisit after release 1)** (triager, checkpoint 3
       clean-up; proposals only, the code is copied). (1) `scriptengine._run_script`: `--noUI` is
       always appended, so `headless` is always true. The `else cmd` of `command = ... if headless
       else cmd` and the `headless and` of `if headless and profile_name` are dead (mutants 215,
@@ -324,18 +324,18 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
       `index == len(lines)` `_locations` finds nothing and the loop ends. A pragma would also hide
       `len(None)`, so it stays a survivor. Recommendation: (1) and (2) in phase 4b or the next
       `runner.py` change; (3) keep.
-- [ ] **Two contrived triage clauses** (checkpoint 3 clean-up): S-U6 item 6 (a marker holding
+- [ ] **Two contrived triage clauses** **(decided 2026-12-12, checkpoint 6: (b) drop the two tests, accept the two survivors; to do)** (checkpoint 3 clean-up): S-U6 item 6 (a marker holding
       `٣`, U+0663) and the read half of M-U2 (a manifest holding `Łódź`). Each kills one
       encoding mutant of a file that mt4plc itself writes in ASCII. Options: (a) the clean-room
       tester writes them; (b) the author accepts the two as survivors left on purpose.
       Recommendation: (a), they are cheap. The author may choose (b).
-- [ ] **The `MUT_RUNNER` state-12 fix is not compiled yet** (checkpoint 3 clean-up, 2026-12-10):
+- [x] **The `MUT_RUNNER` state-12 fix is not compiled yet** **(decided 2026-12-12, checkpoint 6: compiled and confirmed on R6 in the phase 4b acceptance batch, 2026-12-11)** (checkpoint 3 clean-up, 2026-12-10):
       state 12 now uses `RIGHT(<name>, <n>) = '<instance>'` instead of `FIND(...) > 0` (clause H-U1).
       The unit tests pin the text only. Whether CODESYS compiles it and the suite names end with the
       instance name as assumed is for the phase 4b R6 `check`/`run` to show. If a suite name does
       not end with its instance name, the fallback is `FIND(...) > 0` with a following-character
       test. Recommendation: confirm on R6 before the next release.
-- [ ] **Build leftovers in a fixture break the R6 tests.** After the phase 4 merge, `nox -s tests`
+- [ ] **Build leftovers in a fixture break the R6 tests.** **(decided 2026-12-12, checkpoint 6: (b) a test with a clear message and (c) a rule in AGENTS.md; to do)** After the phase 4 merge, `nox -s tests`
       on main failed (18 failed, 6 errors in `test_harness.py`, `test_harness_triage.py`,
       `test_runner.py`): `tests/fixtures/reference/R6_handmade/R6_handmade.fbsdev` held git-ignored
       `.library-cache/` and `Application.iecapp^/.compileContexts/` from a c4-cli build run on the
@@ -388,7 +388,7 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       `check` and `prepare` before any tool step), naming the objects and saying that the 3.5 build
       does not carry them yet. An alias is carried and not refused. Reading, the source hash,
       `declarations()` and `init` are unchanged.
-- [ ] **Carry GVLs and DUTs in the CODESYS 3.5 build** (for later; the refusal above holds until
+- [ ] **Carry GVLs and DUTs in the CODESYS 3.5 build** **(decided 2026-12-12, checkpoint 6: after release 1)** (for later; the refusal above holds until
       then). The copied layout reads only `.st`, `.itf`, `.meth`, `.prop` and `.alias`
       (`layout._SOURCE_SUFFIXES`), so the materialized 3.5 project has no GVL and no DUT other
       than aliases. Recommended fix: extend the layout (read the four suffixes), the conversion
@@ -397,7 +397,7 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       the Script Engine). This is a change to copied code (contract clauses, clean-room tests) and
       needs CODESYS runs; add a CoUnit test FB and an `mt4plc.toml` to SampleObjects so that
       `check` and `run` can be tried on it. Then drop the refusal.
-- [ ] **`mutants generate` on a refused project** (consequence of the refusal; provisional: as
+- [x] **`mutants generate` on a refused project** **(decided 2026-12-12, checkpoint 6: (a) accept)** (consequence of the refusal; provisional: as
       is). The author's answer keeps `mutants generate` as it is, but `generate` needs a passed
       check of the current sources (`CheckRequired`, exit 2: "run `mt4plc check` first"), and
       `check` now refuses such a project, so `generate` cannot run on it either
@@ -423,7 +423,7 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       and its variables are used qualified (`sampleGVL.step`). PLCverif needs plain
       `VAR_GLOBAL` and unqualified names, or a struct instance. `declarations()` returns the text
       as stored. Recommendation: the PLCverif step rewrites it (C decides how).
-- [ ] **Flaky clean-room process tests under load**: `test_scriptengine.py::TestKillingTheTree`
+- [ ] **Flaky clean-room process tests under load** **(decided 2026-12-12, checkpoint 6: the clean-room tester widens the stand-in margins; to do)**: `test_scriptengine.py::TestKillingTheTree`
       cases (taskkill stand-ins with 2 s timeouts) failed in several runs during phase 4b (one
       case per run, most often `test_a_taskkill_that_cannot_start_leaves_run_script_as_an_os_error`
       with a missing `rec.json`; once `test_a_timeout_kills_only_the_started_process_tree`, a
@@ -437,14 +437,14 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       deadline, so a stall of the test process of about 1 s past the deadline makes it return the
       finished job normally. Same recommendation: a wider margin (e.g. a stand-in that ends after
       10 s), by the clean-room tester.
-- [ ] **OS and version-control files in the application folder** (provisional, phase 4b code
+- [x] **OS and version-control files in the application folder** **(decided 2026-12-12, checkpoint 6: confirmed as is)** (provisional, phase 4b code
       review; author to confirm). The object-kind allow-list refused `Thumbs.db`, `desktop.ini`,
       `.gitkeep` and other dot-files as unknown kinds, so every command exited 5. Now every file
       or folder whose name starts with `.`, and `Thumbs.db` / `desktop.ini` (case-insensitive),
       is skipped: not refused, not read, not hashed (as before the allow-list). Question: confirm,
       or name other files to skip (e.g. `*.bak`, `*~`, `*.orig`). Recommendation: confirm as is;
       add names when a user meets one.
-- [ ] **`verify` on a project with GVLs or non-alias DUTs** (provisional, phase 4b code review).
+- [x] **`verify` on a project with GVLs or non-alias DUTs** **(decided 2026-12-12, checkpoint 6: refuse for now; later (a), the PLCverif step rewrites GVLs and strips attributes)** (provisional, phase 4b code review).
       `Project.declarations()` returns the GVL, enum, struct and union texts as stored, and
       `plcverif/sources._declarations` includes every text without a `TYPE` match, so a GVL
       (`{attribute 'qualified_only'}`, `NAMESPACE`) and an attributed enum would go into every
@@ -455,7 +455,7 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       the GVL text: options (a) PLCverif rewrites GVLs (plain `VAR_GLOBAL`, unqualified names)
       and strips CODESYS 4 attributes; (b) PLCverif gets only the declarations the analysed POUs
       use. Recommendation: (a), with (b) if jobs get slow.
-- [ ] **A `RUNTIME ERROR` without a readable `OperatingState`** (provisional, phase 4b code review).
+- [x] **A `RUNTIME ERROR` without a readable `OperatingState`** **(decided 2026-12-12, checkpoint 6: keep: fail and blame no one)** (provisional, phase 4b code review).
       The run job writes `RUNTIME ERROR` for the exception state (bit 32) and also for an online
       call that timed out in any other nonzero state; the runner now counts only bit 32 as a
       runtime fault (failed baseline in `check`, exclude advice in `run`) and fails any other
@@ -466,7 +466,7 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       apart and also fails with a `ToolFailure` that blames no one. Options: keep that; or treat
       it as a runtime fault, as before. Recommendation: keep it (a rerun is cheap; a wrong
       "exclude this mutant" is not), and revisit if a recorded log ever shows such a line.
-- [ ] **How long the restart waits for the virtual PLC to stop** (provisional, phase 4b round
+- [x] **How long the restart waits for the virtual PLC to stop** **(decided 2026-12-12, checkpoint 6: (a) keep 120 s)** (provisional, phase 4b round
       3b; author to confirm the value). Since the restart must reach `STOPPED` (decided
       2026-12-10), a slow stop is fatal. In the round 3 re-check the stop phase gave up after
       the 20 s `timeout` while the service was `STOP_PENDING`; it was `STOPPED` about a minute
@@ -477,7 +477,7 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       (b) 90 s (the coordinator's first figure, little margin over 80 s); (c) make it a `.env`
       setting; (d) on a stop that hangs, kill the runtime process instead of failing.
       Recommendation: (a); revisit with (c) if a slower machine needs more.
-- [ ] **Stale mutmut stats after a merge** (gate tooling; phase 4b triage, round 2). `nox -s mutate`
+- [ ] **Stale mutmut stats after a merge** **(decided 2026-12-12, checkpoint 6: (a) always fresh stats; to do)** (gate tooling; phase 4b triage, round 2). `nox -s mutate`
       keeps the clone's `mutants/mutmut-stats.json` (which tests reach which function), and
       mutmut collects stats again only for test files that changed. After the main merge, the
       run on 1094d96 reported 4 `results._local_name` mutants as "no tests" (a function new from
@@ -563,7 +563,7 @@ Phase 5 (open; see `docs/phase-reports/phase-5.md`):
       `normalize`. Recommendation: leave it for after release 1; it is a normalization change to
       copied behaviour.
 Phase 5b (open; see `docs/phase-reports/phase-5b.md`):
-- [ ] **The phase 5 R3 diagnosis was wrong: `N` is not reserved; positional calls are the cause**
+- [x] **The phase 5 R3 diagnosis was wrong: `N` is not reserved; positional calls are the cause** **(decided 2026-12-12, checkpoint 6: (a) keep the rewrite)**
       (provisional fix). PLCverif's STEP 7 grammar (`Step7Language.xtext` in the PLCverif jar)
       takes a call's parameters either as one unnamed expression or as a list of named ones, so
       `INC1(i, N)` and `LIMIT(0, N, 32)` give `missing ';' at 'N'` and `mismatched input ','`.
@@ -573,7 +573,7 @@ Phase 5b (open; see `docs/phase-reports/phase-5b.md`):
       they are. Options: (a) keep; (b) drop the rewrite and accept `parse_error` for such calls.
       Recommendation: (a): CODESYS assigns positional arguments to the inputs in declaration
       order, which is what the named form says.
-- [ ] **PLCverif's CLI does not resolve standard functions** (`LIMIT`, `INT_TO_REAL`; found on R3,
+- [x] **PLCverif's CLI does not resolve standard functions** **(decided 2026-12-12, checkpoint 6: (a) leave for release 1; ask the PLCverif authors (item under "Author"))** (`LIMIT`, `INT_TO_REAL`; found on R3,
       phase 5b). With the alias inlined and `INC1` called by name, all 23 R3 jobs still fail, now
       only on the positional `LIMIT(0, N, 32)` (FT_AVG line 21, DELAY line 22). Test jobs showed
       that the named form fails too ("The called unit '' is not a valid function or function
@@ -585,7 +585,7 @@ Phase 5b (open; see `docs/phase-reports/phase-5b.md`):
       conversion rounding must match CODESYS); (c) fix or configure PLCverif's builtin library
       loading (outside mt4plc). Recommendation: (a) for release 1, and ask the PLCverif authors
       about (c).
-- [ ] **Reserved STEP 7 names** (provisional; `plcverif/step7.py` `RESERVED_WORDS` and the shape
+- [x] **Reserved STEP 7 names** **(decided 2026-12-12, checkpoint 6: (a) keep the derived set)** (provisional; `plcverif/step7.py` `RESERVED_WORDS` and the shape
       pattern). The set is derived from PLCverif's own grammar files (keywords of the lexer that
       the `IdLike` rule does not accept as names, and the address / timer / counter shapes the
       lexer turns into other tokens), minus IEC/CODESYS keywords a CODESYS project cannot use as
@@ -599,7 +599,7 @@ Phase 5b (open; see `docs/phase-reports/phase-5b.md`):
       rewrites them from clauses HAR-B1 and HAR-B2. *Done: the tester rewrote them in 33f2826; no
       `xfail` is left in `tests/unit/plcverif/` (checked by the triager).*
 - [ ] **Timing flake in `tests/unit/platforms/codesys/test_scriptengine.py::
-      test_a_timeout_kills_only_the_started_process_tree`** (seen once in phase 5b's commit hook
+      test_a_timeout_kills_only_the_started_process_tree`** **(decided 2026-12-12, checkpoint 6: with the item on flaky process tests; to do)** (seen once in phase 5b's commit hook
       while a PLCverif job loaded the machine; it passed on the retry). Not phase 5b's code.
       Recommendation: the codesys package's owner looks at its timing margin.
 - [x] **mutmut and `plcverif/cli.py`**: plan §6.3 excludes the subprocess wrapper from mutation.
@@ -607,7 +607,7 @@ Phase 5b (open; see `docs/phase-reports/phase-5b.md`):
       triager adds `src/mt4plc/plcverif/cli.py` with this reason. *Closed by the triager: already
       decided by the author on 2026-12-10 (checkpoint 3-5, "Phase 5": `plcverif/cli.py` is not
       added to `do_not_mutate`). Left as it is.*
-- [ ] **`END_VAR` inside a string or comment ends the PLCverif interface block** (copied
+- [x] **`END_VAR` inside a string or comment ends the PLCverif interface block** **(decided 2026-12-12, checkpoint 6: (a) keep)** (copied
       `plcverif/harness.py` `_interface_variables`; found by the phase 5b triager while settling
       the clean-room tester's HAR-B2 question). The block is read up to the first whole word
       `END_VAR`, also inside `'...'` or `(* ... *)`, so `s : STRING := 'END_VAR';` in a
@@ -624,7 +624,7 @@ Later:
 
 #### Phase 6 (reports, scoped verdicts, `run --plan`)
 
-- [ ] **Session schema 2: old sessions are migrated, not refused** (provisional). `mt4plc.session/1`
+- [x] **Session schema 2: old sessions are migrated, not refused** **(decided 2026-12-12, checkpoint 6: (a) migrate)** (provisional). `mt4plc.session/1`
       is read and written back as `/2`: each run result is split per target by the test FB that
       qualifies each killing test (`<TestFB>.<test>`) and the run's `targets` map; a result whose
       test FB no recorded target names gets target `null` and counts for every target. Schema 1
@@ -632,14 +632,14 @@ Later:
       always stale (verify again to refresh them). Options: (a) migrate (done; most reversible:
       a v1 file is only rewritten when the session is next saved); (b) refuse with "re-run";
       (c) keep both schemas. Recommendation: (a).
-- [ ] **`run --plan` verdicts are not the target's own verdicts** (provisional). The run records
+- [x] **`run --plan` verdicts are not the target's own verdicts** **(decided 2026-12-12, checkpoint 6: (a) as built)** (provisional). The run records
       `override` and `plans`; `model/status.target_verdict` skips the target's part of such a run,
       so a plan tried with `run --plan` changes neither the target's verdict nor the scores, and
       the target's configured tests keep their last verdict. The report's "tests and plans" table
       scores every test FB and plan that evaluated a target, side by side. Options: (a) as built
       (compare plans without changing the verdicts); (b) the latest run wins, whatever its tests.
       Recommendation: (a); a plan that should count goes into the config (`plan = ...`).
-- [ ] **`run --plan`: which targets run** (provisional). Without `--target`, only the plan's
+- [x] **`run --plan`: which targets run** **(decided 2026-12-12, checkpoint 6: confirmed as built)** (provisional). Without `--target`, only the plan's
       target is evaluated; with `--target`, the plan's target must be among them (else exit 2) and
       the others keep their configured tests. When the filters (`--pou`, `--status`, ...) leave no
       mutant of the plan's target, nothing is run, not even the other targets' mutants: exit 0 with
@@ -649,7 +649,7 @@ Later:
       The check of the plan's tests (`Runner.check` with the rendered suite, baseline on) is kept
       in `session.plan_checks` per (sources, config, plan); a failed one is not reused. On the
       codesys platform that check is one more CODESYS job per new plan.
-- [ ] **`run --plan`: what the plan check builds** (provisional, merge with phase 4b, 2026-12-12).
+- [x] **`run --plan`: what the plan check builds** **(decided 2026-12-12, checkpoint 6: (a) only the plan's suite)** (provisional, merge with phase 4b, 2026-12-12).
       Phase 4b's `Runner.check(suites, project, *, baseline, timeout_s)` builds one harness for
       the suites it is given. `app/run.check_override` gives it the plan's suite only, with the
       baseline and `run --timeout` (none: the platform's default); a baseline that faults on the
@@ -660,32 +660,32 @@ Later:
       the other test FBs before the run, but re-runs their baselines (R5: about 8 minutes) and
       makes the cache key depend on the selected targets. Recommendation: (a); the run's own
       baseline still reports a clash (no verdicts for that target, exit 3).
-- [ ] **The overall verdict over several targets** (provisional, see "Decided" 2026-12-11):
+- [x] **The overall verdict over several targets** **(decided 2026-12-12, checkpoint 6: confirmed)** (provisional, see "Decided" 2026-12-11):
       dead if any target's verdict is dead, else live if any is live, else compile_error if any,
       else equivalent if all are, else never-run. Stale: a dead verdict only when every dead
       target verdict is stale; any other when any target verdict is stale. Documented in
       `model/status.py`. Open only for confirmation.
-- [ ] **A stale `equivalent` verdict cannot be refreshed** when its run verdict was `dead` or the
+- [ ] **A stale `equivalent` verdict cannot be refreshed** **(decided 2026-12-12, checkpoint 6: (a) verify also takes stale equivalents; to do)** when its run verdict was `dead` or the
       mutant is not live: `verify --mutants` takes only `live` (author 2026-12-10), and the stale
       equivalent hides the live run verdict. A stale equivalent of a live mutant still counts as
       `equivalent (stale)`, not `live`, so verify does not select it. Options: (a) verify also takes
       the mutants whose verdict in scope is a stale `equivalent`; (b) a stale equivalent falls back
       to the run verdict (then verify selects it as live). Recommendation: (a).
-- [ ] **`report --html` prints to stdout** (provisional): redirect it to a file
+- [x] **`report --html` prints to stdout** **(decided 2026-12-12, checkpoint 6: stdout, as built)** (provisional): redirect it to a file
       (`mt4plc report --html > report.html`). The page is ASCII (other characters as references),
       so the console code page does not matter. `--json` wins over `--html`. Option: `-o <file>`.
-- [ ] **A target's score in the report** uses that target's own verdicts on every mutant it owns,
+- [x] **A target's score in the report** **(decided 2026-12-12, checkpoint 6: confirmed)** uses that target's own verdicts on every mutant it owns,
       the project score each mutant's combined verdict (so a shared helper mutant killed only by
       another target's tests counts as live for this target). Line scores and the kill matrix use
       the combined verdict in the report's scope. Confirm.
 - [ ] **Runs list ages** are coarse (`<1 min`, `12 min`, `5 h`, `3 d`) in the console and HTML;
       the JSON has `age_s`. The report lists every run that evaluated a reported mutant, `run --plan`
       ones too.
-- [ ] **`split_by_target` and a `dead` result without killing tests**: a part is dead only when it
+- [x] **`split_by_target` and a `dead` result without killing tests** **(decided 2026-12-12, checkpoint 6: keep)**: a part is dead only when it
       has a kill qualified by its test FB. A runner that reports `dead` without test names (none
       does today) would be recorded as `live` per target. Recommendation: keep; every runner
       reports the failing tests.
-- [ ] **Case-folding tests with non-ASCII target names** (phase 6 triager). Five `.upper()` ->
+- [ ] **Case-folding tests with non-ASCII target names** **(decided 2026-12-12, checkpoint 6: (b) drop the five tests, survivors left on purpose; to do)** (phase 6 triager). Five `.upper()` ->
       `.lower()` mutants (`status.history_targets` 2, `status.recorded_tests`,
       `reporting._analyses`, `JobHashes.__call__`) differ only for names whose upper and lower
       case fold differently, such as `FB_Maß` / `FB_MASS`. IEC identifiers are ASCII, but the
@@ -701,6 +701,14 @@ Later:
   2026-12-07: the harness is extended).
 
 ### From the plan (§9.4)
+- [ ] **Report the c4-cli / IDE enum and struct disagreement to CODESYS** (author, checkpoint 6):
+      the IDE saves `TYPE e : INT ( m := 0 );` and `TYPE s : INT STRUCT ... END_STRUCT`, which c4-cli
+      rejects once used (see "SampleObjects source forms" under Phase 4b).
+- [ ] **Ask the PLCverif authors about the builtin library** (author, checkpoint 6): the CLI job does
+      not resolve `LIMIT` or `INT_TO_REAL` although the jar ships `lib/builtin.scl` (all 23 R3 jobs).
+- [ ] **`plcservice` contract wording** (checkpoint 6: write the behaviour as found): P-V1's
+      `check=False` (only falsy is pinned), whether a sleep comes before the first status poll,
+      P-V2's warning per poll on a failing status query, and "decoded as UTF-8 by the fake".
 - [ ] **Licence of mt4plc itself**: TBD (author). Needed before the repo is pushed to the research
       group's GitHub org. Constraint: compatible with fixtures that include GPLv3 sources.
 - [ ] **Fixture licences** (TBD, author): G4LTL-ST examples (R1, GPLv3 per the folder name), OSCAT
@@ -728,6 +736,20 @@ Later:
       at init); conversion time on large projects (SEQUENCE_8 > 3600 s).
 
 ## Decided
+- 2026-12-12 (author, checkpoint 6 page): every provisional choice of phases 4b, 5b and 6 is
+  confirmed as built, except: **`verify` also takes mutants whose verdict in scope is a stale
+  `equivalent`**; **`tools/mutate_wsl.sh` always collects fresh mutmut stats**; **exclusion rows
+  53-55 and the pragmas of rows 1-8, 10 and 13 are dropped** (the equivalents become survivors left
+  on purpose); **the two contrived-input tests and the five `FB_Maß` tests are dropped** (seven
+  survivors left on purpose); **the clean-room tester widens the stand-in margins** of the timing
+  tests; **fixture leftovers**: a test that fails with a clear message, plus a rule in `AGENTS.md`;
+  **the four `plcservice` contract wording problems** are written as the code behaves;
+  **`.claude/hooks/guard.py`** gets formatting and line-length fixes only. Kept: the 120 s stop
+  wait, the OS-file skip, GVL/DUT refusal in `verify` (later the PLCverif step rewrites GVLs), GVLs
+  and DUTs in the 3.5 build after release 1, the `RUNTIME ERROR` rule, the `SC.EXE` and
+  `project` length-guard survivors, `_require_override_ok` as is, the redundant copied code (for
+  release 1). Reviewed: the phase 4b acceptance batch, changes 20-23, the code-review behaviour
+  changes, the HTML reports, the reference reports, the schemas, the gates.
 - 2026-12-11 (author): **`run --plan <id>` overrides the selected target's tests for one run
   only** (the config is not changed). The run records the plan id with its verdicts, so plans can
   be compared. The override suite gets its own check, through the runner's check path, tested on
