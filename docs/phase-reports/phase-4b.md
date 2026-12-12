@@ -819,3 +819,15 @@ Change 23, contract clause **P-4b5**, provisional (`TODO.md`, Phase 4b). No CODE
   the worktree for the tester to realign against; the code and the realigned tests go in together.
   Checked on the uncommitted change: `ruff check` and `mypy` pass; `test_plcservice.py` at fc6d029:
   89 passed, 27 failed (exactly the list above).
+
+### Round 3b re-check (codesys-runner, 2026-12-12, after P-4b5, 7f2663a)
+
+| Label | Duration | Exit | Result | As expected? |
+|---|---|---|---|---|
+| `phase4b round3b plc_restart smoke` (service STOPPED at start) | 6.6 s | 0 | RESULT OK (5.8 s); only the start path ran | Yes, but the stop was not exercised |
+| `phase4b round3b plc_restart smoke (service running)` | 42.4 s | 0 | "Status after stop attempt: STOPPED", then RUNNING; RESULT OK (41.8 s) | Yes |
+| `phase4b round3b acceptance check R6` (`check --json`, after `init`) | about 614 s (02:10:10 to about 02:20) | 0 (not captured directly; BaselineFailed would be 3) | `ok` true, `baseline_ok` true, one harness; `timings_s`: compile 49.4, build 213.9, harness 171.2, restart 41.8, baseline 137.5; no messages | Yes |
+
+The stop took about 36 s to reach STOPPED (smoke total 41.8 s, settling 3 s). Free memory was 1.44 GB at the
+first run and 2.56 GB before the R6 check. The R6 session is in
+`build/phase4b-acceptance-sessions/R6_handmade.round3b.mt4plc`; `tests/fixtures` is clean.
