@@ -562,6 +562,12 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       calls `_Drain` only in its child process, so mutmut's stats do not map it to `_Drain` and
       the mutants survive. Contract clause S-U12 asks the clean-room tester to also construct a
       `_Drain` in the test process. Then rerun these 3 by name.
+- [ ] **Clean-room tests for S-U11 and S-U12 are not written yet** (deferred by the author,
+      2026-12-13: "leave them in to-do and do phase 7"). S-U11 covers `_run_script` 345, 347, 348,
+      351, 352 (the `CompletedProcess` after a marker with code 0; on POSIX only the code-0 path
+      without a marker is tested). S-U12 is the item above. Next: the clean-room tester writes
+      both from `docs/contracts/codesys-scriptengine.md`, then a triager reruns those 8 mutants
+      (and the 17 of the item two above, if (a) is taken) by name.
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE
