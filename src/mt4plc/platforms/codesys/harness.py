@@ -31,8 +31,8 @@ Changes (listed in the phase 4 report):
 * approved changes after checkpoint 3 (no change of output): ``in_section = True`` in
   ``_rename_in_bodies`` (the ``startswith("END_VAR")`` test was always false there); the encoding
   names come from ``mt4plc.textfile``; ``# pragma: no mutate`` only on dead branches of
-  ``_with_terminator``, one dead ``return`` and the Windows-only ``robocopy`` block (rows in
-  ``docs/mutation-exclusions.md``);
+  ``_with_terminator`` and one dead ``return`` (rows in ``docs/mutation-exclusions.md``; the
+  pragma on the Windows-only ``robocopy`` block was dropped at checkpoint 6, 2026-12-12);
 * :func:`schedule_runner` is copied from the old ``core/manager.py``
   (``_schedule_native_runner``), as a function of the project root;
 * fix (phase 4 clean-room finding): every generated file is written with LF line endings
@@ -129,7 +129,6 @@ def _copy_library_cache(source_root: Path, destination_root: Path) -> None:
         return
     destination_cache = to_normal_path(destination_root) / ".library-cache"
     if os.name == "nt":
-        # pragma: no mutate start - runs only on Windows; mutmut runs in WSL
         try:
             result = subprocess.run(
                 [
@@ -157,7 +156,6 @@ def _copy_library_cache(source_root: Path, destination_root: Path) -> None:
                 + (result.stderr or result.stdout)
             )
         return
-        # pragma: no mutate end - runs only on Windows; mutmut runs in WSL
     shutil.copytree(to_extended_path(source_cache), to_extended_path(destination_cache))
 
 

@@ -158,11 +158,11 @@ class Workspace:
         """Write the session file. Callers hold :meth:`session_lock` (see update_session)."""
         session = session.with_config_hash(self.config.config_hash)
         self.state_dir.mkdir(exist_ok=True)  # the config folder exists: it holds the config file
-        tmp = self.session_path.with_suffix(".json.tmp")  # pragma: no mutate - temp name unseen
+        tmp = self.session_path.with_suffix(".json.tmp")
         text = json.dumps(session_to_json(session), indent=2) + "\n"
         tmp.write_text(
             text,
-            encoding=ENCODING,  # pragma: no mutate - json.dumps escapes non-ASCII: text is ASCII
+            encoding=ENCODING,
             newline="\n",
         )
         os.replace(tmp, self.session_path)
@@ -302,7 +302,7 @@ class Workspace:
                 path.write_text(text, encoding=ENCODING, newline="")
             (staging / MANIFEST_FILE).write_text(
                 json.dumps(stored.manifest.to_json(), indent=2) + "\n",
-                encoding=ENCODING,  # pragma: no mutate - json.dumps escapes non-ASCII: ASCII text
+                encoding=ENCODING,
                 newline="\n",
             )
             shutil.rmtree(final, ignore_errors=True)

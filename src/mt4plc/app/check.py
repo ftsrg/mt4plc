@@ -53,7 +53,7 @@ def init(config_path: Path, services: Services) -> InitResult:
         created = not ws.has_session()
         fresh = Session(
             ws.platform.name,
-            ws.config.config_hash,  # pragma: no mutate - save_session stores this very value
+            ws.config.config_hash,
         )
         ws.save_session(fresh if created else ws.load_session())
     return InitResult(

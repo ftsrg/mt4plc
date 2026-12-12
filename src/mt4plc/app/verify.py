@@ -351,7 +351,7 @@ def verify_plcverif(
         workdir.mkdir(parents=True, exist_ok=True)
         (workdir / SUMMARY_FILE).write_text(
             json.dumps(items, indent=2) + "\n",
-            encoding=ENCODING,  # pragma: no mutate - json.dumps escapes non-ASCII: text is ASCII
+            encoding=ENCODING,
             newline="\n",
         )
     if failure is not None:

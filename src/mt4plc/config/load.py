@@ -46,7 +46,7 @@ def parse_config(data: bytes, path: Path, platforms: Mapping[str, Platform]) -> 
     """Validate the config file contents ``data``; ``path`` locates it (relative paths)."""
     name = path.name
     try:
-        text = data.decode("utf-8")  # pragma: no mutate - "UTF-8" is utf-8
+        text = data.decode("utf-8")
         doc = tomllib.loads(text)
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ConfigError(f"{name}: not valid TOML: {error}") from None
