@@ -39,10 +39,10 @@ from tests.unit.app.conftest import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
-    from mt4plc.config import Target
-    from mt4plc.platforms.base import Project, Runner, TestRef
+    from mt4plc.platforms.base import Project, Runner, Suite
 
 ALL = LINE10 + LINE11 + SCALE18 + PUMP8 + PUMP9
 
@@ -126,13 +126,13 @@ def test_check_records_the_check(env: Env) -> None:
     assert record.baseline_ok is True
     assert record.inventory == ("FB_Conveyor", "FB_Pump", "Fn_Scale", "TS_Conveyor", "TS_Pump")
     assert record.started_at == NOW.isoformat(timespec="seconds")
-    assert record.timings_s == {"compile": 0.0, "baseline": 0.0}  # two targets, each 0.0
+    assert record.timings_s == {"compile": 0.0, "baseline": 0.0}  # the fake's one record
     assert record.versions == {"fake": "1"}
     assert record.plan_ids == ()
     assert record.config_hash == open_workspace(env.config, env.services).config.config_hash
     assert outcome.to_json()["baseline_ok"] is True
     stages = [e.data["stage"] for e in env.events if e.kind == STAGE_FINISHED]
-    assert stages == ["validate", "validate", "check FB_Conveyor", "check FB_Pump"]
+    assert stages == ["validate", "validate", "check"]
     assert not (env.root / ".mt4plc" / "run.lock").exists()
 
 
@@ -194,16 +194,21 @@ def test_a_failing_baseline_ends_with_exit_3_and_blocks_mutation_work(env: Env) 
 
 class _BrokenCheck(FakeRunner):
     def check(
-        self, target: Target, tests: TestRef, project: Project, *, baseline: bool = True
+        self,
+        suites: Sequence[Suite],
+        project: Project,
+        *,
+        baseline: bool = True,
+        timeout_s: float | None = None,
     ) -> CheckRecord:
-        record = super().check(target, tests, project, baseline=baseline)
+        record = super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
         return dataclasses.replace(record, ok=False, baseline_ok=None, messages=("no compiler",))
 
 
 def test_a_failing_check_is_a_tool_failure(env: Env) -> None:
     broken = _with_runner(env, _BrokenCheck())
     app.init(broken.config, broken.services)
-    with pytest.raises(ToolFailure, match="check failed: no compiler; no compiler") as info:
+    with pytest.raises(ToolFailure, match=exact("check failed: no compiler")) as info:
         app.check(broken.config, broken.services)
     assert info.value.exit_code == 4
     with pytest.raises(ToolFailure, match="the last check of the current sources failed"):
@@ -221,21 +226,9 @@ def test_check_takes_the_run_lock(env: Env) -> None:
         app.check(env.config, env.services)
 
 
-def test_merge_checks() -> None:
-    from mt4plc.app.check import covers, merge_checks
+def test_covers() -> None:
+    from mt4plc.app.check import covers
 
-    a = CheckRecord("h", True, True, ("B", "A"), {"compile": 1.0}, {"x": "1"}, ("m1",))
-    b = CheckRecord("h", True, False, ("A", "C"), {"compile": 2.0, "run": 3.0}, {"x": "2"}, ("m2",))
-    merged = merge_checks([a, b])
-    assert merged.ok
-    assert merged.baseline_ok is False
-    assert merged.inventory == ("A", "B", "C")
-    assert merged.timings_s == {"compile": 3.0, "run": 3.0}
-    assert merged.versions == {"x": "1"}
-    assert merged.messages == ("m1", "m2")
-    assert merge_checks([a, dataclasses.replace(b, ok=False)]).ok is False
-    assert merge_checks([a, dataclasses.replace(b, baseline_ok=None)]).baseline_ok is None
-    assert merge_checks([a, a]).baseline_ok is True
     record = CheckRecord("h", True, True, config_hash="c", plan_ids=("p",))
     assert covers(record, "h", "c", ["p"])
     assert not covers(record, "h2", "c", ["p"])
@@ -725,9 +718,14 @@ class _SilentCheck(FakeRunner):
         self.baseline_ok = baseline_ok
 
     def check(
-        self, target: Target, tests: TestRef, project: Project, *, baseline: bool = True
+        self,
+        suites: Sequence[Suite],
+        project: Project,
+        *,
+        baseline: bool = True,
+        timeout_s: float | None = None,
     ) -> CheckRecord:
-        record = super().check(target, tests, project, baseline=baseline)
+        record = super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
         return dataclasses.replace(record, ok=self.ok, baseline_ok=self.baseline_ok, messages=())
 
 
@@ -754,10 +752,15 @@ def test_check_and_run_name_themselves_in_the_lock_file(env: Env) -> None:
             held.append(json.loads(lock.read_text(encoding="utf-8")))
 
         def check(
-            self, target: Target, tests: TestRef, project: Project, *, baseline: bool = True
+            self,
+            suites: Sequence[Suite],
+            project: Project,
+            *,
+            baseline: bool = True,
+            timeout_s: float | None = None,
         ) -> CheckRecord:
             self._peek()
-            return super().check(target, tests, project, baseline=baseline)
+            return super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
 
         def prepare(self, run: RunPlan) -> PreparedRun:
             self._peek()
@@ -766,7 +769,7 @@ def test_check_and_run_name_themselves_in_the_lock_file(env: Env) -> None:
     peeking = _with_runner(env, Peek())
     _ready(peeking)
     app.run(peeking.config, peeking.services, selection=Selection())
-    assert {h["command"] for h in held[:2]} == {"check"}
+    assert [h["command"] for h in held] == ["check", "run"]  # one check call for both targets
     assert held[-1] == {
         "pid": PID,
         "command": "run",
@@ -775,13 +778,157 @@ def test_check_and_run_name_themselves_in_the_lock_file(env: Env) -> None:
     }
 
 
-def test_merged_checks_keep_the_first_source_hash() -> None:
-    from mt4plc.app.check import merge_checks
+def test_check_gives_the_runner_every_target_at_once(env: Env) -> None:
+    # Phase 4b: one runner check with every target's suite (one harness, one baseline run).
+    calls: list[tuple[tuple[str, str], ...]] = []
 
-    merged = merge_checks(
-        [CheckRecord("sha256:one", True, True), CheckRecord("sha256:two", True, True)]
+    class Spy(FakeRunner):
+        def check(
+            self,
+            suites: Sequence[Suite],
+            project: Project,
+            *,
+            baseline: bool = True,
+            timeout_s: float | None = None,
+        ) -> CheckRecord:
+            calls.append(tuple((s.target.fb, s.tests.test_fb) for s in suites))
+            return super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
+
+    spy = _with_runner(env, Spy())
+    app.init(spy.config, spy.services)
+    app.check(spy.config, spy.services)
+    assert calls == [(("FB_Conveyor", "TS_Conveyor"), ("FB_Pump", "TS_Pump"))]
+
+
+def test_the_check_record_is_the_runners_stamped_with_sources_config_plans_and_time(
+    env: Env,
+) -> None:
+    class Stamped(FakeRunner):
+        def check(
+            self,
+            suites: Sequence[Suite],
+            project: Project,
+            *,
+            baseline: bool = True,
+            timeout_s: float | None = None,
+        ) -> CheckRecord:
+            record = super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
+            return dataclasses.replace(
+                record,
+                source_hash="sha256:runner",
+                inventory=("Z", "A"),
+                timings_s={"harness": 2.5},
+                versions={"tool": "9"},
+                messages=(),
+                started_at="never",
+                config_hash="sha256:other",
+                plan_ids=("p",),
+            )
+
+    stamped = _with_runner(env, Stamped())
+    app.init(stamped.config, stamped.services)
+    record = app.check(stamped.config, stamped.services).record
+    ws = open_workspace(stamped.config, stamped.services)
+    assert record.source_hash == ws.project.source_hash()
+    assert record.started_at == NOW.isoformat(timespec="seconds")
+    assert record.config_hash == ws.config.config_hash
+    assert record.plan_ids == ()
+    # the rest as the runner gave it
+    assert record.inventory == ("Z", "A")
+    assert record.timings_s == {"harness": 2.5}
+    assert record.versions == {"tool": "9"}
+    assert record.ok is True
+    assert record.baseline_ok is True
+
+
+def test_a_failing_baseline_of_both_targets_names_both(env: Env) -> None:
+    failing = PUMP_ST.replace("TEST Test_Run", "BASELINE FAIL;\nTEST Test_Run").replace(
+        "TEST Test_On", "BASELINE FAIL;\nTEST Test_On"
     )
-    assert merged.source_hash == "sha256:one"
+    (env.root / "src" / "pump.st").write_text(failing, "utf-8", newline="\n")
+    app.init(env.config, env.services)
+    with pytest.raises(BaselineFailed) as info:
+        app.check(env.config, env.services)
+    assert str(info.value) == (
+        "the unmutated tests failed: TS_Conveyor: the baseline failed; TS_Pump: the baseline failed"
+    )
+
+
+@pytest.mark.parametrize("timeout_s", [0.0, -1.0, float("nan"), float("inf")])
+def test_run_refuses_a_timeout_that_is_not_a_positive_number(env: Env, timeout_s: float) -> None:
+    _ready(env)
+    message = f"--timeout must be a positive number of seconds, not {timeout_s}"
+    with pytest.raises(UsageError, match=exact(message)) as info:
+        app.run(env.config, env.services, selection=Selection(), timeout_s=timeout_s)
+    assert info.value.exit_code == 2
+
+
+@pytest.mark.parametrize("timeout_s", [0.0, -1.0, float("nan"), float("inf")])
+def test_check_refuses_a_timeout_that_is_not_a_positive_number(env: Env, timeout_s: float) -> None:
+    # check --timeout (author decision 2026-12-11): the same rule as run --timeout.
+    app.init(env.config, env.services)
+    env.events.clear()
+    message = f"--timeout must be a positive number of seconds, not {timeout_s}"
+    with pytest.raises(UsageError, match=exact(message)) as info:
+        app.check(env.config, env.services, timeout_s=timeout_s)
+    assert info.value.exit_code == 2
+    assert env.events == []  # refused before the project is validated
+
+
+@pytest.mark.parametrize("timeout_s", [0.001, 0.5, 1.0])
+def test_check_and_run_take_any_positive_timeout_also_up_to_one_second(
+    env: Env, timeout_s: float
+) -> None:
+    # "a positive finite number" (decisions 2026-12-10/11): there is no lower bound above 0.
+    seen: list[float | None] = []
+
+    class Spy(FakeRunner):
+        def check(
+            self,
+            suites: Sequence[Suite],
+            project: Project,
+            *,
+            baseline: bool = True,
+            timeout_s: float | None = None,
+        ) -> CheckRecord:
+            seen.append(timeout_s)
+            return super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
+
+        def prepare(self, run: RunPlan) -> PreparedRun:
+            seen.append(run.timeout_s)
+            return super().prepare(run)
+
+    spy = _with_runner(env, Spy())
+    app.init(spy.config, spy.services)
+    app.check(spy.config, spy.services, timeout_s=timeout_s)
+    app.generate_mutants(spy.config, spy.services)
+    app.run(spy.config, spy.services, selection=Selection(), timeout_s=timeout_s)
+    assert seen == [timeout_s, timeout_s]
+
+
+def test_check_gives_its_timeout_to_the_runner_and_a_reused_check_ignores_it(env: Env) -> None:
+    seen: list[tuple[bool, float | None]] = []
+
+    class Spy(FakeRunner):
+        def check(
+            self,
+            suites: Sequence[Suite],
+            project: Project,
+            *,
+            baseline: bool = True,
+            timeout_s: float | None = None,
+        ) -> CheckRecord:
+            seen.append((baseline, timeout_s))
+            return super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
+
+    spy = _with_runner(env, Spy())
+    app.init(spy.config, spy.services)
+    app.check(spy.config, spy.services, baseline=False, timeout_s=90.5)
+    app.check(spy.config, spy.services, timeout_s=30)  # a baseline is asked for: checked again
+    reused = app.check(spy.config, spy.services, timeout_s=5)
+    app.check(spy.config, spy.services)
+    assert seen == [(False, 90.5), (True, 30)]
+    assert reused.cached is True
 
 
 def test_generate_and_run_report_their_stages(env: Env) -> None:
@@ -974,12 +1121,17 @@ def test_an_exclusion_saved_during_a_check_is_kept(env: Env) -> None:
 
     class ExcludesWhileChecking(FakeRunner):
         def check(
-            self, target_: Target, tests: TestRef, project: Project, *, baseline: bool = True
+            self,
+            suites: Sequence[Suite],
+            project: Project,
+            *,
+            baseline: bool = True,
+            timeout_s: float | None = None,
         ) -> CheckRecord:
             if baseline and not calls:
-                calls.append(target_.fb)
+                calls.append(suites[0].target.fb)
                 _exclude_meanwhile(env, target)
-            return super().check(target_, tests, project, baseline=baseline)
+            return super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
 
     checking = _with_runner(env, ExcludesWhileChecking())
     app.init(checking.config, checking.services)

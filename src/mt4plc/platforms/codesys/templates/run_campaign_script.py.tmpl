@@ -192,7 +192,7 @@ try:
     # OperatingState.exception means the application stopped because of a
     # runtime exception and requires a reset.
     write_phase('running tests')
-    for _ in range(60):
+    for _ in range(__RUN_SECONDS__):
         if _operation_state() & 32:
             raise RuntimeError(
                 'CODESYS application entered the exception state'

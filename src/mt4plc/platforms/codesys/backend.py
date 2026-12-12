@@ -2,7 +2,9 @@
 
 A subprocess wrapper (plan §6.3: not mutated, listed in ``[tool.mutmut] do_not_mutate``): the
 runner's decisions are in ``runner.py`` and tested with a fake :class:`~.runner.Backend`; this
-module is exercised by the ``pytest -m codesys`` tests and the phase 4 runs. The two parts that
+module is exercised by the ``pytest -m codesys`` tests and the phase 4 runs. :func:`tool_backend`
+is the factory the ``codesys`` platform gives its runner (moved here from ``runner.py`` in phase
+4b, so that the mutated runner holds no code that only the real tools reach). The two parts that
 decide something without a tool, :func:`run_logged` (a failing tool command, a timeout or a
 command that cannot start is a :class:`ToolFailure`) and :func:`installation_versions`, are unit
 tested.
@@ -10,6 +12,7 @@ tested.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -22,7 +25,7 @@ from mt4plc.platforms.codesys.materializer import Codesys4Materializer
 from mt4plc.platforms.codesys.outcomes import code_generator, inventory
 from mt4plc.platforms.codesys.plcservice import PlcService
 from mt4plc.platforms.codesys.project import CodesysProject
-from mt4plc.platforms.codesys.runner import APPLICATION, Compiled
+from mt4plc.platforms.codesys.runner import APPLICATION, Backend, Compiled
 from mt4plc.platforms.codesys.scriptengine import Codesys35Adapter
 from mt4plc.platforms.codesys.tools import codesys_tools
 
@@ -80,7 +83,7 @@ class ToolBackend:  # pragma: no cover - drives the real tools; exercised by `py
         if not service.restart_codesys_control_service():
             raise ToolFailure(f"the virtual PLC service {self.tools.plc_service} did not start")
 
-    def execute(self, project35: Path, result: Path, messages: Path) -> None:
+    def execute(self, project35: Path, result: Path, messages: Path, run_s: int) -> None:
         adapter = self._adapter()
         try:
             adapter.run_campaign_in_project(
@@ -91,6 +94,7 @@ class ToolBackend:  # pragma: no cover - drives the real tools; exercised by `py
                 str(result),
                 with_credentials=self.tools.login,
                 messages_path=str(messages),
+                run_seconds=run_s,
             )
         except (RuntimeError, ValueError, OSError) as error:
             raise ToolFailure(self.tools.redact(f"the PLC run failed: {error}")) from None
@@ -101,6 +105,11 @@ class ToolBackend:  # pragma: no cover - drives the real tools; exercised by `py
         if generator:
             found["c4cli_code_generator"] = generator
         return found
+
+
+def tool_backend(project: CodesysProject) -> Backend:  # pragma: no cover - the real tools
+    """The runner's backend factory: the real tools, configured from this process's environment."""
+    return ToolBackend(project, os.environ)
 
 
 def run_logged(

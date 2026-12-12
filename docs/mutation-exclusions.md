@@ -59,6 +59,16 @@ phase 4: the stub is replaced by `platforms/codesys/runner.py`, whose `check` re
 `tests/unit/platforms/codesys/test_runner.py` calls it without the argument and expects the baseline
 run, so the `False` mutant is killed. No pragma is left there. Row 13 keeps its number.
 
+Rows 14 (`runner.py` `_original`, the `folder` argument of `_Original(...)` when the original does
+not compile) and 15 (`outcomes.py` `diagnostics`, `while index < len(lines)`) were added in phase 4b
+and removed in its second round, under the author's rule of 2026-12-10: no pragma may hide a mutant
+that a test kills or could kill. The pragma on the `folder,` line also hid `original = None` (the
+assignment contains that line) and the dropped `folder` argument, and the one on the `while` line
+hid `len(None)` and `len()`; each of these four raises (`None.ok`, a missing argument, `len` of
+nothing or of `None`) where tests reach it. The two mutants the rows were about (`folder` ->
+`None`, `<` -> `<=`) are now survivors left on purpose, listed with their argument in
+`docs/phase-reports/phase-4b.md`. Later rows keep their numbers.
+
 ## Not a pragma: the `ENCODING` constant
 
 `mt4plc/textfile.py` holds `ENCODING = "utf-8"`. The file readers and writers of `app/` pass

@@ -6,14 +6,17 @@ Expected values are read off the fixture files by hand (tests/fixtures/reference
 from __future__ import annotations
 
 import errno
+import re
 import shutil
 from pathlib import Path
 
 import pytest
 
+from mt4plc.analysis.candidates import find_candidates
 from mt4plc.config import Target
-from mt4plc.errors import ConfigError
+from mt4plc.errors import ConfigError, PlatformNotSupported
 from mt4plc.model import Position, PouKind, SourceRef, Span, Variable
+from mt4plc.mutation.operators import OPERATOR_TEXTS
 from mt4plc.platforms.base import AmbiguousName, PlatformSettings, UnknownName
 from mt4plc.platforms.codesys import CODESYS, CodesysSettings
 from mt4plc.platforms.codesys import project as project_module
@@ -210,8 +213,6 @@ def test_the_source_hash_leaves_out_settings_and_caches(copy: Path) -> None:
     assert open_project(R6, SETTINGS).source_hash() == first  # the folder's name does not count
     for name in (
         "Communication.settings.json",  # connection settings: in the config hash ([codesys])
-        "Application.iecapp^/Communication.settings.json",
-        "Application.iecapp^/INCLUDE/Libraries.json",  # only the application folder's own count
         "Devices/DeviceTree.json",
         "ProjectInfo.json",
         ".library-cache/x.bin",
@@ -231,9 +232,13 @@ def test_the_source_hash_leaves_out_settings_and_caches(copy: Path) -> None:
         "FB_Valve.fb.st",  # a POU
         "FB_Valve.fb.st^/Open.meth.st",  # a METHOD
         "FB_Valve.fb.st^/IsOpen.prop.st",  # a PROPERTY
-        "FB_Valve.fb.st^/Step.act.st",  # another ST object (new file)
         "INCLUDE/Extra.FN.ST",  # in a folder, suffix in upper case (new file)
         "T.alias",  # a TYPE declaration (new file)
+        "S.struct",  # DUTs and GVLs (phase 4b; new files)
+        "E.ENUM",
+        "U.union",
+        "Lib/G.gvl",
+        "I_Valve.itf",  # an interface (new file)
         "../Application.iecapp",  # the application object
         "Libraries.json",  # library and task settings (author decision 2026-12-07)
         "Libraries.lock.json",
@@ -363,19 +368,110 @@ def test_a_child_file_must_hold_its_child(copy: Path) -> None:
         open_project(copy, SETTINGS).read(OPEN)
 
 
-def test_files_that_are_not_pous_or_children_are_left_out(copy: Path) -> None:
+SUPPORTED_TEXT = (
+    "(supported: POUs *.fb.st, *.fn.st, *.prg.st with their METHODs *.meth.st and PROPERTYs "
+    "*.prop.st; interfaces *.itf with their *.meth and *.prop; DUTs *.alias, *.struct, *.enum, "
+    "*.union; GVLs *.gvl; Libraries.json, Libraries.lock.json, TaskConfiguration.json)"
+)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "FB_Valve.fb.st^/Step.act.st",  # an ACTION (CODESYS 4 cannot create one)
+        "FB_Valve.fb.st^/Nested.fb.st",  # a POU inside a container
+        "Orphan.fb.st^/M.meth.st",  # a METHOD whose POU file is missing
+        "FB_Valve.fb.st^/Sub/M.meth.st",  # a folder inside a container
+        "FB_Valve.fb.st^/M.meth",  # an interface's METHOD form in a POU's container
+        "I.itf^/M.meth.st",  # an interface with a POU's METHOD form (I.itf exists, below)
+        "Fn_Clamp.fn.st^/G.gvl",  # a GVL inside a container
+        "GVL_A.gvl.st",  # not the GVL format CODESYS 4 writes
+        "notes.txt",  # a stray file
+        "Thumbs.db.txt",  # only the exact OS file names are skipped
+        "xdesktop.ini",
+        "Communication.settings.json",  # settings files count only where CODESYS writes them
+        "INCLUDE/Libraries.json",  # the library settings belong directly in the folder
+    ],
+)
+def test_an_object_of_unknown_kind_refuses_the_project(copy: Path, name: str) -> None:
     app = _app(copy)
-    (app / "FB_Valve.fb.st^" / "Step.act.st").write_bytes(b"x")  # an action: not a child yet
-    (app / "FB_Valve.fb.st^" / "Nested.fb.st").write_bytes(b"x")  # a POU inside a container
-    (app / "Orphan.fb.st^").mkdir()
-    (app / "Orphan.fb.st^" / "M.meth.st").write_bytes(b"METHOD M\r\nEND_METHOD\r\n")
-    (app / ".fb.st").write_bytes(b"x")  # no name
+    (app / "I.itf").write_bytes(b"INTERFACE I\r\nEND_INTERFACE\r\n")
+    _append(app / name)
+    with pytest.raises(PlatformNotSupported) as refused:
+        open_project(copy, SETTINGS)
+    assert str(refused.value) == (
+        f"{copy} holds objects of a kind mt4plc does not support: Application.iecapp^/{name} "
+        + SUPPORTED_TEXT
+    )
+    assert refused.value.exit_code == 5
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        ".gitkeep",
+        ".gitignore",
+        ".DS_Store",
+        ".fb.st",  # starts with "." like any hidden file: not an object without a name
+        ".gvl",
+        "Thumbs.db",
+        "THUMBS.DB",
+        "desktop.ini",
+        "Desktop.INI",
+        "INCLUDE/.gitkeep",  # in a subfolder too
+        "FB_Valve.fb.st^/Thumbs.db",  # and in a POU's ^ folder
+    ],
+)
+def test_os_and_version_control_files_are_skipped_not_refused(copy: Path, name: str) -> None:
+    # Phase 4b code review (provisional): such files are not objects; they are neither refused
+    # nor read, so the source hash and the declarations do not change.
+    before = open_project(copy, SETTINGS)
+    _append(_app(copy) / name)
+    after = open_project(copy, SETTINGS)
+    assert after.source_hash() == before.source_hash()
+    assert after.files.keys() == before.files.keys()
+    assert after.declarations() == before.declarations()
+
+
+def test_every_object_of_unknown_kind_is_named_in_path_order(copy: Path) -> None:
+    app = _app(copy)
+    _append(app / "Z.txt")
+    _append(app / "FB_Valve.fb.st^" / "Step.act.st")
+    _append(app / ".compileContexts" / "X.act.st")  # a cache folder: not looked at
+    with pytest.raises(PlatformNotSupported) as refused:
+        open_project(copy, SETTINGS)
+    named = re.search(r"support: (.*) \(supported", str(refused.value))
+    assert named is not None
+    assert named.group(1) == (
+        "Application.iecapp^/FB_Valve.fb.st^/Step.act.st, Application.iecapp^/Z.txt"
+    )
+
+
+def test_interfaces_dut_and_gvl_objects_are_read_but_not_pous(copy: Path) -> None:
+    app = _app(copy)
+    (app / "I_Valve.itf").write_bytes(b"INTERFACE I_Valve\r\nEND_INTERFACE\r\n")
+    (app / "I_Valve.itf^").mkdir()
+    (app / "I_Valve.itf^" / "Open.meth").write_bytes(b"METHOD Open : BOOL\r\nEND_METHOD\r\n")
+    (app / "I_Valve.itf^" / "IsOpen.PROP").write_bytes(b"PROPERTY IsOpen : BOOL\r\n")
+    (app / "G.gvl").write_bytes(b"NAMESPACE G\r\nVAR_GLOBAL\r\nEND_VAR\r\nEND_NAMESPACE\r\n")
     project = open_project(copy, SETTINGS)
+    for name in ("I_Valve", "Open", "IsOpen", "G"):
+        with pytest.raises(UnknownName):
+            project.resolve(name)
     assert project.children(VALVE) == (IS_OPEN, OPEN)
-    with pytest.raises(UnknownName):
-        project.resolve("Nested")
-    with pytest.raises(UnknownName):
-        project.resolve("")
+    assert "Application.iecapp^/I_Valve.itf^/Open.meth" in project.files
+    assert "Application.iecapp^/I_Valve.itf^/IsOpen.PROP" in project.files
+
+
+@pytest.mark.parametrize("name", ["I_Valve.itf^/Open.meth", "I_Valve.itf^/IsOpen.prop"])
+def test_the_source_hash_covers_an_interfaces_children(copy: Path, name: str) -> None:
+    app = _app(copy)
+    _append(app / "I_Valve.itf")
+    _append(app / "I_Valve.itf^" / "Open.meth")
+    _append(app / "I_Valve.itf^" / "IsOpen.prop")
+    first = open_project(copy, SETTINGS).source_hash()
+    _append(app / name)
+    assert open_project(copy, SETTINGS).source_hash() != first
 
 
 # ---------------------------------------------------------------------- config rule 3
@@ -471,22 +567,25 @@ def test_declarations_are_the_type_objects() -> None:
     assert open_project(R6, SETTINGS).declarations() == ()
 
 
-def test_declarations_leave_out_pous_children_and_other_files(copy: Path) -> None:
+def test_declarations_are_the_dut_and_gvl_objects_in_path_order(copy: Path) -> None:
     app = _app(copy)
     (app / "B_Types.alias").write_bytes(b"TYPE B : INT; END_TYPE")
     (app / "Lib").mkdir()
-    (app / "Lib" / "GVL_A.gvl.st").write_bytes(b"VAR_GLOBAL\r\nEND_VAR\r\n")
+    gvl = b"NAMESPACE G\r\nVAR_GLOBAL\r\nEND_VAR\r\nEND_NAMESPACE\r\n"
+    (app / "Lib" / "G.GVL").write_bytes(gvl)
     (app / "Lib" / "Nested.fn.st").write_bytes(b"FUNCTION Nested : INT\r\nEND_FUNCTION\r\n")
-    (app / "FB_Valve.fb.st^" / "Step.act.st").write_bytes(b"ACTION")  # inside a ^ folder
-    # inside a ^ folder that is not the first folder of the path
-    (app / "Lib" / "Nested.fn.st^").mkdir()
-    (app / "Lib" / "Nested.fn.st^" / "Local.alias").write_bytes(b"TYPE Z : INT; END_TYPE")
-    (app / "notes.txt").write_bytes(b"TYPE X : INT; END_TYPE")  # not a source object
+    (app / "E.enum").write_bytes(b"TYPE E : (a, b); END_TYPE")
+    (app / "S.struct").write_bytes(b"TYPE S : STRUCT x : INT; END_STRUCT END_TYPE")
+    (app / "U.union").write_bytes(b"TYPE U : UNION x : INT; END_UNION END_TYPE")
+    (app / "I.itf").write_bytes(b"INTERFACE I\r\nEND_INTERFACE\r\n")  # an interface: not one
     (copy / "Outside.alias").write_bytes(b"TYPE Y : INT; END_TYPE")  # outside the application
-    # sorted by path: "Application.iecapp^/B_Types.alias" < ".../Lib/GVL_A.gvl.st"
+    # sorted by path: B_Types.alias < E.enum < Lib/G.GVL < S.struct < U.union
     assert open_project(copy, SETTINGS).declarations() == (
         "TYPE B : INT; END_TYPE",
-        "VAR_GLOBAL\r\nEND_VAR\r\n",
+        "TYPE E : (a, b); END_TYPE",
+        "NAMESPACE G\r\nVAR_GLOBAL\r\nEND_VAR\r\nEND_NAMESPACE\r\n",
+        "TYPE S : STRUCT x : INT; END_STRUCT END_TYPE",
+        "TYPE U : UNION x : INT; END_UNION END_TYPE",
     )
 
 
@@ -494,3 +593,80 @@ def test_a_declaration_it_cannot_read_is_a_config_error(copy: Path) -> None:
     (_app(copy) / "Bad.alias").write_bytes(b"TYPE \xe9 END_TYPE")
     with pytest.raises(ConfigError, match=r"^Application\.iecapp\^/Bad\.alias: not UTF-8 text"):
         open_project(copy, SETTINGS).declarations()
+
+
+# ---------------------------------------------------------------------- SampleObjects (phase 4b)
+
+SAMPLE = REFERENCE / "SampleObjects" / "SampleObjects.fbsdev"
+SAMPLE_APP = SAMPLE / "Application.iecapp^"
+SAMPLE_DECLARATIONS = (
+    "sampleAlias.alias",
+    "sampleEnumeration.enum",
+    "sampleGVL.gvl",
+    "sampleStructure.struct",
+    "sampleUnion.union",
+)
+
+
+def test_sample_objects_has_two_pous_and_five_declarations() -> None:
+    project = open_project(SAMPLE, SETTINGS)
+    assert [p.ref for p in project.pous] == [
+        SourceRef("PLC_PRG", "PLC_PRG.prg.st"),
+        SourceRef("sampleFB", "sampleFB.fb.st"),
+    ]
+    for name in ("sampleGVL", "sampleEnumeration", "sampleStructure", "sampleUnion", "sampleAlias"):
+        with pytest.raises(UnknownName):
+            project.resolve(name)
+    # in path order, as stored (read off the fixture files)
+    assert project.declarations() == tuple(
+        (SAMPLE_APP / name).read_bytes().decode("utf-8") for name in SAMPLE_DECLARATIONS
+    )
+    assert project.declarations()[2].startswith(
+        "{attribute 'qualified_only'}\nNAMESPACE sampleGVL\nVAR_GLOBAL\n"
+    )
+
+
+@pytest.mark.parametrize("name", SAMPLE_DECLARATIONS)
+def test_the_source_hash_covers_each_declaration_of_sample_objects(
+    tmp_path: Path, name: str
+) -> None:
+    copy = Path(shutil.copytree(SAMPLE, tmp_path / "SampleObjects.fbsdev"))
+    first = open_project(copy, SETTINGS).source_hash()
+    assert first == open_project(SAMPLE, SETTINGS).source_hash()
+    _append(_app(copy) / name)
+    assert open_project(copy, SETTINGS).source_hash() != first
+
+
+def test_sample_objects_interface_uses_the_declared_types() -> None:
+    project = open_project(SAMPLE, SETTINGS)
+    interface = project.interface(project.resolve("sampleFB"))
+    assert interface.inputs == (
+        Variable("request", "INT"),
+        Variable("mode", "sampleEnumeration"),
+    )
+    assert interface.outputs == (
+        Variable("result", "sampleAlias"),
+        Variable("data", "sampleStructure"),
+    )
+
+
+def test_sample_objects_candidates_are_in_the_pous_only() -> None:
+    # Positions counted by hand in the fixture files (1-based line and column).
+    project = open_project(SAMPLE, SETTINGS)
+    found = {}
+    for name in ("sampleFB", "PLC_PRG"):
+        source = project.read(project.resolve(name))
+        found[name] = [
+            (c.text, c.line, c.col)
+            for c in find_candidates(source.text, source.body, OPERATOR_TEXTS)
+        ]
+    assert found["sampleFB"] == [
+        ("AND", 14, 22),
+        ("=", 14, 31),
+        (">", 15, 16),
+        ("+", 18, 27),
+        ("+", 20, 30),
+        ("+", 21, 30),
+        (">=", 22, 27),
+    ]
+    assert found["PLC_PRG"] == [("+", 8, 20), (">", 9, 12), ("*", 12, 23)]

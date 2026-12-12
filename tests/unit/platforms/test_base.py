@@ -18,6 +18,7 @@ from mt4plc.platforms.base import (
     PlatformRegistry,
     PreparedRun,
     RunPlan,
+    Suite,
     TestRef,
     require_check,
 )
@@ -101,7 +102,7 @@ def test_require_check() -> None:
 def test_codesys_runner_refuses_other_projects_and_unprepared_runs() -> None:
     project = FakeProject({"a.st": "FUNCTION_BLOCK A\nEND_FUNCTION_BLOCK\n"})
     with pytest.raises(TypeError, match="needs a CODESYS project"):
-        CODESYS.runner.check(Target("A", test="TS_A"), TestRef("TS_A"), project)
+        CODESYS.runner.check((Suite(Target("A", test="TS_A"), TestRef("TS_A")),), project)
     with pytest.raises(CheckRequired):
         CODESYS.runner.prepare(_plan(project, None))
     with pytest.raises(UsageError, match="prepared by the codesys runner"):

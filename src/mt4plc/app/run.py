@@ -15,7 +15,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from mt4plc.app.check import require_valid_check
+from mt4plc.app.check import require_timeout, require_valid_check
 from mt4plc.app.events import MUTANT_RESULT, Event, log, stage
 from mt4plc.app.mutants import select_targets, verdicts
 from mt4plc.app.selection import owners_of
@@ -116,6 +116,7 @@ def run(
     """
     if plan is not None:
         raise UsageError("run --plan is not available yet (test plans arrive in phase 3)")
+    require_timeout(timeout_s)
     ws = open_workspace(config_path, services)
     planned = _plan(ws, ws.load_session(), selection)
     if dry_run or not planned.chosen:

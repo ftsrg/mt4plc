@@ -1,0 +1,6 @@
+TYPE sampleUnion :
+UNION
+    asInt : INT;
+    asWord : WORD;
+END_UNION
+END_TYPE

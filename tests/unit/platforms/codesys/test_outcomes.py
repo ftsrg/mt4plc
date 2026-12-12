@@ -330,6 +330,23 @@ def test_evaluate_baseline_failures_per_target(tmp_path: Path) -> None:
         "TS_A": ("T_a", "T_b"),
         "TS_B": ("no result for the unmutated tests",),
     }
+    assert result.no_baseline == ("TS_B",)  # TS_A failed, but it has a result
+
+
+def test_evaluate_lists_every_test_fb_without_a_baseline_result_in_target_order(
+    tmp_path: Path,
+) -> None:
+    report = _write(tmp_path, _case("fbTestSuiteReal_T2", "T_a"))
+    targets = [RunTarget("TS_C", ()), RunTarget("TS_A", ()), RunTarget("TS_B", ())]
+    result = evaluate(report, targets)
+    assert result.no_baseline == ("TS_C", "TS_B")
+    assert result.baseline == {"TS_C": False, "TS_A": True, "TS_B": False}
+
+
+def test_evaluate_names_a_test_fb_once_when_two_targets_share_it(tmp_path: Path) -> None:
+    report = _write(tmp_path, _case("fbTestSuiteReal_T3", "T_a"))
+    targets = [RunTarget("TS_A", ()), RunTarget("TS_A", ()), RunTarget("TS_B", ())]
+    assert evaluate(report, targets).no_baseline == ("TS_A",)
 
 
 def test_evaluate_gives_no_verdict_when_a_suite_is_missing(tmp_path: Path) -> None:

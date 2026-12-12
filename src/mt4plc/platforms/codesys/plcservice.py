@@ -20,6 +20,23 @@ Fix (phase 4 clean-room finding): a stop/start command that cannot be started at
 e.g. ``sc.exe`` or the systray binary missing) counts as a failed command instead of raising, so
 ``restart_codesys_control_service`` falls back to the systray and returns ``False`` when the
 service does not run.
+
+Change (phase 4b, author decision 2026-12-10 on review L3): the service must go through
+``STOPPED``. When the stop phase never sees ``STOPPED``, ``restart_codesys_control_service`` raises
+:class:`~mt4plc.errors.ToolFailure` instead of starting (and returning ``True`` for a service that
+was never stopped). When ``sc.exe stop`` failed and no systray binary is usable, the message says
+that a user without administrator rights needs ``MT4PLC_PLC_SYSTRAY``. The two systray checks use
+one helper (``_systray_usable``).
+
+Fix (phase 4b code review): the status read once more after the polling ("Status after stop
+attempt") counts too. A service that reached ``STOPPED`` just after the last poll was refused with
+"did not stop (status STOPPED)".
+
+Change (phase 4b round 3b, provisional, TODO.md): the wait for ``STOPPED`` has its own bound,
+:data:`STOP_TIMEOUT_SECONDS`, instead of ``timeout``. On a loaded machine the service took about a
+minute to stop, after the 20 s ``timeout`` had already given up; since the stop must now reach
+``STOPPED``, that slow stop was fatal. The wait for ``RUNNING`` still uses ``timeout``. The
+message names the seconds waited.
 """
 
 from __future__ import annotations
@@ -29,6 +46,14 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from mt4plc.errors import ToolFailure
+from mt4plc.platforms.codesys.tools import PLC_SYSTRAY as PLC_SYSTRAY_VARIABLE
+
+# mt4plc (phase 4b round 3b, provisional): how long the stop phase waits for STOPPED, in seconds.
+# The start phase keeps ``timeout``. 120 s is 1.5 times the slowest stop seen (about 60-80 s on a
+# machine short of memory); a normal stop ends the wait as soon as STOPPED is seen.
+STOP_TIMEOUT_SECONDS = 120
 
 
 def _ignore(message: str) -> None:
@@ -69,6 +94,23 @@ class PlcService:
             self.on_log(f"   [Virtual PLC] Warning: could not run {args[0]}: {ex}")
             return None
 
+    def _systray_usable(self) -> bool:
+        """Whether the systray binary is configured and exists (the non-admin path)."""
+        return bool(self.plc_systray_bin and self.plc_systray_bin.exists())
+
+    def _not_stopped_message(self, status: str, sc_failed: bool) -> str:
+        """Why the restart stopped: the service never reached STOPPED (phase 4b)."""
+        message = (
+            f"the virtual PLC service '{self.plc_service_name}' did not stop within "
+            f"{STOP_TIMEOUT_SECONDS} s (status {status}), so it cannot be restarted"
+        )
+        if sc_failed and not self._systray_usable():
+            message += (
+                f"; sc.exe could not stop it, and a user without administrator rights needs "
+                f"{PLC_SYSTRAY_VARIABLE} (the path of CODESYSControlSysTray.exe) to restart it"
+            )
+        return message
+
     def restart_codesys_control_service(self, timeout: float = 20.0, settle_delay: float = 3.0) -> bool:
         """
         Restarts the CODESYS Control Win V3 - x64 virtual PLC service before test execution.
@@ -84,25 +126,35 @@ class PlcService:
             self.on_log("   [Virtual PLC] Stopping service...")
             res = self._command(["sc.exe", "stop", self.plc_service_name])
             # If access denied (error 5) or failed, fall back to CODESYSControlSysTray.exe
-            if res is None or res.returncode != 0 or "FAILED 5" in (res.stdout + res.stderr):
-                if self.plc_systray_bin and self.plc_systray_bin.exists():
+            sc_failed = res is None or res.returncode != 0 or "FAILED 5" in (res.stdout + res.stderr)
+            if sc_failed:
+                if self._systray_usable():
                     self._command([str(self.plc_systray_bin), "stop"])
 
             # Wait for STOPPED status
+            # mt4plc (phase 4b round 3b): the stop has its own, longer wait (STOP_TIMEOUT_SECONDS).
+            stopped = False
             start_t = time.time()
-            while time.time() - start_t < timeout:
+            while time.time() - start_t < STOP_TIMEOUT_SECONDS:
                 if self.get_codesys_service_status() == "STOPPED":
+                    stopped = True
                     break
                 time.sleep(0.5)
 
             st = self.get_codesys_service_status()
             self.on_log(f"   [Virtual PLC] Status after stop attempt: {st}")
+            # mt4plc (phase 4b code review): STOPPED in this last query counts as a stop too.
+            stopped = stopped or st == "STOPPED"
+            # mt4plc (phase 4b, review L3): a service that never went through STOPPED was not
+            # restarted; going on would run against the old runtime as if it had been.
+            if not stopped:
+                raise ToolFailure(self._not_stopped_message(st, sc_failed))
 
         # Start service
         self.on_log("   [Virtual PLC] Starting service...")
         res = self._command(["sc.exe", "start", self.plc_service_name])
         if res is None or res.returncode != 0 or "FAILED 5" in (res.stdout + res.stderr):
-            if self.plc_systray_bin and self.plc_systray_bin.exists():
+            if self._systray_usable():
                 self._command([str(self.plc_systray_bin), "start:"])
 
         # Wait for RUNNING status

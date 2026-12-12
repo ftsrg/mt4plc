@@ -18,11 +18,10 @@ from tests.platforms.fake import FAKE, FakeRunner
 from tests.support import CONVEYOR_ST, PUMP_ST, mark_live, write_project
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
-    from mt4plc.config import Target
     from mt4plc.model import CheckRecord
-    from mt4plc.platforms.base import Platform, Project, TestRef
+    from mt4plc.platforms.base import Platform, Project, Suite
     from tests.conftest import Cli
 
 MATIEC = "MatIEC projects are not supported yet (planned for release 2)."
@@ -128,6 +127,70 @@ def test_codesys_check_without_the_tools_configured_exit_2(
     result = cli("check", "--config", config)
     assert result.code == 2
     assert "mt4plc: error: c4-cli (CODESYS 4 compiler): set MT4PLC_C4CLI" in result.err
+
+
+def test_a_codesys_project_with_an_object_of_unknown_kind_exits_5(cli: Cli, tmp_path: Path) -> None:
+    # Phase 4b (author decision 2026-12-10): CODESYS 4 has no ACTIONs; such a project is refused.
+    r6 = Path(__file__).parents[2] / "fixtures" / "reference" / "R6_handmade"
+    root = Path(shutil.copytree(r6, tmp_path / "R6", ignore=shutil.ignore_patterns(".mt4plc")))
+    action = root / "R6_handmade.fbsdev" / "Application.iecapp^" / "FB_Valve.fb.st^" / "Step.act.st"
+    action.write_text("ACTION Step\n", encoding="utf-8")
+    result = cli("init", "--config", str(root / "mt4plc.toml"))
+    assert result.code == 5
+    assert "FAILED validate" in result.err  # the project is read when init validates
+    assert "does not support: Application.iecapp^/FB_Valve.fb.st^/Step.act.st (supported:" in (
+        result.err
+    )
+    assert result.out == ""
+
+
+def test_check_of_a_codesys_project_with_a_gvl_exits_5_before_any_tool_is_needed(
+    cli: Cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Author decision 2026-12-10: the CODESYS 3.5 build does not carry GVLs and non-alias DUTs
+    # yet; init reads such a project, check refuses it (exit 5).
+    for key in ("MT4PLC_C4CLI", "MT4PLC_CODESYS35", "MT4PLC_PLC_SERVICE"):
+        monkeypatch.delenv(key, raising=False)
+    r6 = Path(__file__).parents[2] / "fixtures" / "reference" / "R6_handmade"
+    root = Path(shutil.copytree(r6, tmp_path / "R6", ignore=shutil.ignore_patterns(".mt4plc")))
+    gvl = root / "R6_handmade.fbsdev" / "Application.iecapp^" / "Limits.gvl"
+    gvl.write_bytes(b"NAMESPACE Limits\nVAR_GLOBAL\n    top : INT := 9;\nEND_VAR\nEND_NAMESPACE\n")
+    config = str(root / "mt4plc.toml")
+    assert cli("init", "--config", config).code == 0
+    # mutants generate needs a passed check, so it is not reachable on such a project (TODO.md)
+    generate = cli("mutants", "generate", "--config", config)
+    assert generate.code == 2
+    assert "run `mt4plc check` first" in generate.err
+    result = cli("check", "--config", config)
+    assert result.code == 5
+    assert (
+        "holds objects that the CODESYS 3.5 build does not carry yet: "
+        "Application.iecapp^/Limits.gvl (GVLs *.gvl and DUTs *.enum, *.struct, *.union)"
+    ) in result.err
+    assert "MT4PLC_C4CLI" not in result.err
+    assert result.out == ""
+
+
+def test_verify_of_a_codesys_project_with_a_gvl_exits_5_before_plcverif_is_needed(
+    cli: Cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Phase 4b code review (provisional): verify refuses what check and run refuse.
+    for key in ("MT4PLC_PLCVERIF", "MT4PLC_NUSMV"):
+        monkeypatch.delenv(key, raising=False)
+    r6 = Path(__file__).parents[2] / "fixtures" / "reference" / "R6_handmade"
+    root = Path(shutil.copytree(r6, tmp_path / "R6", ignore=shutil.ignore_patterns(".mt4plc")))
+    struct = root / "R6_handmade.fbsdev" / "Application.iecapp^" / "Pair.struct"
+    struct.write_bytes(b"TYPE Pair :\nSTRUCT\n    a : INT;\nEND_STRUCT\nEND_TYPE\n")
+    config = str(root / "mt4plc.toml")
+    assert cli("init", "--config", config).code == 0
+    result = cli("verify", "plcverif", "--config", config)
+    assert result.code == 5
+    assert (
+        "holds objects that the CODESYS 3.5 build does not carry yet: "
+        "Application.iecapp^/Pair.struct (GVLs *.gvl and DUTs *.enum, *.struct, *.union); check, "
+        "run and verify refuse such a project for now"
+    ) in result.err
+    assert result.out == ""
 
 
 def test_a_codesys_project_folder_that_is_missing_exit_2(cli: Cli, tmp_path: Path) -> None:
@@ -236,7 +299,7 @@ def test_json_mode_prints_one_document_and_nothing_else(cli: Cli, config: str) -
     assert data["ok"] is True
     assert data["baseline_ok"] is True
     assert data["cached"] is False
-    assert "... check FB_Conveyor" in result.err
+    assert "... check\n" in result.err
 
 
 def test_json_events_streams_events_then_the_result(cli: Cli, config: str) -> None:
@@ -326,7 +389,12 @@ def test_list_with_source_json_after_a_pou_is_gone(cli: Cli, config: str, tmp_pa
 
 class _Crash(FakeRunner):
     def check(
-        self, target: Target, tests: TestRef, project: Project, *, baseline: bool = True
+        self,
+        suites: Sequence[Suite],
+        project: Project,
+        *,
+        baseline: bool = True,
+        timeout_s: float | None = None,
     ) -> CheckRecord:
         raise RuntimeError("boom")
 
@@ -388,6 +456,29 @@ def test_run_text(cli: Cli, config: str) -> None:
     none = cli("run", "--status", "never-run", "--config", config)
     assert none.out == "no mutant matches the selection\n"
     assert cli("run", "--timeout", "abc", "--config", config).code == 2
+
+
+def test_run_refuses_a_timeout_that_is_not_positive(cli: Cli, config: str) -> None:
+    _ready(cli, config)
+    refused = cli("run", "--timeout", "0", "--config", config)
+    assert refused.code == 2
+    assert "mt4plc: error: --timeout must be a positive number of seconds, not 0.0" in refused.err
+    assert refused.out == ""
+
+
+def test_check_refuses_a_timeout_that_is_not_positive(cli: Cli, config: str) -> None:
+    assert cli("init", "--config", config).code == 0
+    refused = cli("check", "--timeout", "-5", "--config", config)
+    assert refused.code == 2
+    assert "mt4plc: error: --timeout must be a positive number of seconds, not -5.0" in refused.err
+    assert refused.out == ""
+
+
+def test_check_takes_a_timeout(cli: Cli, config: str) -> None:
+    assert cli("init", "--config", config).code == 0
+    result = cli("check", "--timeout", "90.5", "--config", config)
+    assert result.code == 0
+    assert result.out.startswith("check ok: baseline passed")
 
 
 def test_report_text_and_json(cli: Cli, config: str) -> None:

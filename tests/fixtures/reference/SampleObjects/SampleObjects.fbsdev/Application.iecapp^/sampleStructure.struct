@@ -1,0 +1,7 @@
+TYPE sampleStructure :
+STRUCT
+    count : INT;
+    total : DINT;
+    active : BOOL;
+END_STRUCT
+END_TYPE
