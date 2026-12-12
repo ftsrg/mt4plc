@@ -10,10 +10,11 @@ depend on how many times the code asks for the status.
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import subprocess
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from hypothesis import given, settings
@@ -22,6 +23,9 @@ from hypothesis import strategies as st
 from mt4plc.errors import ToolFailure
 from mt4plc.platforms.codesys import plcservice
 from mt4plc.platforms.codesys.plcservice import PlcService
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 NAME = "CODESYS Control Win V3"
 
@@ -1608,3 +1612,139 @@ class TestTheWarningsForCommandsThatCannotRun:
         assert logs[:4] == [RESTARTING, query_warning, initial("UNKNOWN"), STOPPING]
         assert logs[-2:] == [query_warning, after_stop("UNKNOWN")]
         assert set(logs[4:-1]) == {query_warning}
+
+
+# ---- phase 4b mutation triage clauses, round 2 (P-V5, P-V6)
+
+
+class ScriptedWorld(World):
+    """A ``World`` whose status answers follow the queries, not the clock.
+
+    ``answers`` is consumed one entry per ``sc query``; once it is empty every query gets
+    ``then``. An entry ``None`` is a query that cannot run (``OSError``).
+    """
+
+    def __init__(self, answers: list[str | None], then: str = "RUNNING") -> None:
+        super().__init__("RUNNING")
+        self.answers = list(answers)
+        self.then = then
+        self.queries = 0
+
+    def _sc(self, rest: list[str]) -> tuple[int, str]:
+        if rest[0] == "query":
+            self.queries += 1
+            answer = self.answers.pop(0) if self.answers else self.then
+            if answer is None:
+                raise OSError("status query failed")
+            return 0, query_output(answer)
+        if self.sc_denied:
+            return 5, ACCESS_DENIED
+        return 0, query_output("STOP_PENDING" if rest[0] == "stop" else "START_PENDING")
+
+
+type Scripted = Callable[..., ScriptedWorld]
+
+
+@pytest.fixture
+def scripted(monkeypatch: pytest.MonkeyPatch) -> Scripted:
+    def make(answers: list[str | None], then: str = "RUNNING") -> ScriptedWorld:
+        w = ScriptedWorld(answers, then)
+        install(w, monkeypatch)
+        return w
+
+    return make
+
+
+class TestAPollThatSawStoppedCounts:
+    """P-V5: once a poll saw STOPPED the stop phase has passed, whatever the extra query says."""
+
+    def test_the_example_of_the_contract(self, scripted: Scripted) -> None:
+        w = scripted(["RUNNING", "STOPPED", "RUNNING"], then="RUNNING")
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service() is True
+        assert w.sc_verbs() == ["stop", "start"]
+        assert after_stop("RUNNING") in logs
+        assert logs.index(after_stop("RUNNING")) < logs.index(STARTING)
+
+    @pytest.mark.parametrize("extra", ["RUNNING", "START_PENDING", None])
+    def test_the_extra_query_may_say_anything_but_stopped(
+        self,
+        scripted: Scripted,
+        extra: str | None,
+    ) -> None:
+        w = scripted(["RUNNING", "STOPPED", extra], then="RUNNING")
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service() is True
+        assert w.sc_verbs() == ["stop", "start"]
+        shown = "UNKNOWN" if extra is None else extra
+        assert after_stop(shown) in logs
+
+    @pytest.mark.parametrize("extra", ["RUNNING", "START_PENDING", "PAUSED"])
+    def test_the_result_still_comes_from_the_final_status(
+        self,
+        scripted: Scripted,
+        extra: str,
+    ) -> None:
+        w = scripted(["RUNNING", "STOPPED", extra], then="START_PENDING")
+        assert service().restart_codesys_control_service(timeout=2.0) is False
+        assert w.sc_verbs() == ["stop", "start"]
+
+    def test_a_later_poll_that_saw_stopped_counts_too(self, scripted: Scripted) -> None:
+        w = scripted(
+            ["RUNNING", "STOP_PENDING", "STOP_PENDING", "STOPPED", "RUNNING"], then="RUNNING"
+        )
+        assert service().restart_codesys_control_service() is True
+        assert w.sc_verbs() == ["stop", "start"]
+
+    def test_the_systray_fallback_passes_the_same_way(
+        self,
+        scripted: Scripted,
+        systray: Path,
+    ) -> None:
+        w = scripted(["RUNNING", "STOPPED", "RUNNING"], then="RUNNING")
+        w.sc_denied = True
+        assert service(systray).restart_codesys_control_service() is True
+        assert w.systray_calls() == [["stop"], ["start:"]]
+
+
+# ---- P-V6: the default timeout bounds the start phase
+
+
+class TestTheDefaultTimeoutOfTheStartPhase:
+    """P-V6: 20.0 s, 40 sleeps of 0.5 s, the final query at 20.0 s."""
+
+    def test_the_defaults_are_20_and_3_seconds(self) -> None:
+        params = inspect.signature(PlcService.restart_codesys_control_service).parameters
+        assert params["timeout"].default == 20.0
+        assert params["settle_delay"].default == 3.0
+
+    def test_a_start_that_never_comes_waits_exactly_40_half_seconds(self, world: World) -> None:
+        world.state = "STOPPED"
+        world.start_delay = 100_000.0
+        start = world.now
+        assert service().restart_codesys_control_service() is False
+        assert world.sleeps == [0.5] * 40
+        assert world.now - start == 20.0
+        assert 3.0 not in world.sleeps
+
+    @pytest.mark.parametrize(
+        ("start_delay", "expected"), [(19.75, True), (20.0, True), (20.25, False), (20.5, False)]
+    )
+    def test_the_final_query_comes_at_20_s(
+        self, world: World, start_delay: float, expected: bool
+    ) -> None:
+        world.state = "STOPPED"
+        world.start_delay = start_delay
+        assert service().restart_codesys_control_service() is expected
+        assert world.sleeps[:40] == [0.5] * 40
+        assert (world.sleeps[40:] == [3.0]) is expected
+        assert len(world.sleeps) == (41 if expected else 40)
+
+    def test_the_default_timeout_is_not_longer_after_a_stop_phase(self, world: World) -> None:
+        """The stop phase is bounded by ``STOP_TIMEOUT_SECONDS`` (P-4b5); only the start counts."""
+        world.stop_delay = 1.0
+        world.start_delay = 100_000.0
+        assert service().restart_codesys_control_service() is False
+        # 2 polling sleeps of the stop phase (STOPPED is seen after 1.0 s), then 40 for the start
+        assert world.sleeps[-40:] == [0.5] * 40
+        assert 3.0 not in world.sleeps
