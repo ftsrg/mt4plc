@@ -1230,3 +1230,199 @@ def test_the_stop_wait_never_depends_on_timeout(timeout: float) -> None:
         result = PlcService(NAME, None).restart_codesys_control_service(timeout=timeout)
     assert result is True
     assert w.sc_verbs() == ["stop", "start"]
+
+
+# ---- phase 4b mutation triage clauses (P-V1)
+# docs/contracts/codesys-plcservice.md, "Mutation triage clauses (phase 4b)": how the commands are
+# run. The fake below behaves like the real ``subprocess.run`` where the clause depends on it:
+# no output unless it is captured, text only when asked for, and the ``errors`` handler decides
+# what an undecodable byte does.
+
+COMMAND_KINDS = ["query", "sc-stop", "sc-start", "systray-stop", "systray-start"]
+
+
+def is_not_utf8(data: bytes) -> bool:
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return True
+    return False
+
+
+class StrictWorld(World):
+    """A ``World`` whose ``subprocess.run`` hands out output like the real one."""
+
+    def __init__(self, state: str = "RUNNING") -> None:
+        super().__init__(state)
+        self.kwargs_seen: list[dict[str, Any]] = []  # aligned with ``calls``
+        self.garbled: set[str] = set()  # command kinds whose output holds undecodable bytes
+        self.junk = b"\xff"
+
+    @staticmethod
+    def kind_of(argv: list[str]) -> str:
+        if Path(argv[0]).name.lower() == "sc.exe":
+            return "query" if argv[1] == "query" else f"sc-{argv[1]}"
+        return "systray-stop" if argv[1:] == ["stop"] else "systray-start"
+
+    def run(self, args: Any, *positional: Any, **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        assert isinstance(args, (list, tuple)), "commands are run as argument lists"
+        assert not positional
+        argv = [str(a) for a in args]
+        self.calls.append(argv)
+        self.kwargs_seen.append(dict(kwargs))
+        if Path(argv[0]).name.lower() == "sc.exe":
+            code, out = self._sc(argv[1:])
+        else:
+            code, out = self._systray(argv[1:])
+        raw = out.encode("utf-8")
+        if self.kind_of(argv) in self.garbled:
+            marker = b"SERVICE_NAME: "
+            raw = raw.replace(marker, marker + self.junk, 1) if marker in raw else self.junk + raw
+        if kwargs.get("check") and code != 0:
+            raise subprocess.CalledProcessError(code, argv)
+        capture = bool(kwargs.get("capture_output"))
+        out_piped = capture or kwargs.get("stdout") == subprocess.PIPE
+        err_piped = capture or kwargs.get("stderr") == subprocess.PIPE
+        text_mode = bool(
+            kwargs.get("encoding")
+            or kwargs.get("errors")
+            or kwargs.get("text")
+            or kwargs.get("universal_newlines")
+        )
+
+        def deliver(data: bytes, piped: bool) -> Any:
+            if not piped:
+                return None
+            if not text_mode:
+                return data
+            return data.decode(kwargs.get("encoding") or "utf-8", kwargs.get("errors") or "strict")
+
+        return subprocess.CompletedProcess(
+            argv, code, deliver(raw, out_piped), deliver(b"", err_piped)
+        )
+
+
+def install(world_: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(subprocess, "run", world_.run)
+    monkeypatch.setattr(time, "sleep", world_.sleep)
+    monkeypatch.setattr(time, "monotonic", world_.clock)
+    monkeypatch.setattr(time, "time", world_.clock)
+    monkeypatch.setattr(time, "perf_counter", world_.clock)
+
+
+@pytest.fixture
+def strict(monkeypatch: pytest.MonkeyPatch) -> StrictWorld:
+    w = StrictWorld()
+    install(w, monkeypatch)
+    return w
+
+
+def all_five_commands(w: StrictWorld, systray_bin: Path) -> None:
+    """Run a restart in which every kind of command runs: sc denied, so the systray is used."""
+    w.sc_denied = True
+    w.stop_delay = 1.0
+    w.start_delay = 1.0
+    assert service(systray_bin).restart_codesys_control_service() is True
+    assert {StrictWorld.kind_of(c) for c in w.calls} == set(COMMAND_KINDS)
+
+
+class TestHowTheCommandsAreRun:
+    """P-V1: captured, as text, undecodable bytes replaced."""
+
+    @pytest.mark.parametrize("kind", COMMAND_KINDS)
+    def test_every_command_captures_its_output_as_text_with_replace(
+        self, strict: StrictWorld, systray: Path, kind: str
+    ) -> None:
+        all_five_commands(strict, systray)
+        seen = [
+            kw
+            for c, kw in zip(strict.calls, strict.kwargs_seen, strict=True)
+            if strict.kind_of(c) == kind
+        ]
+        assert seen
+        for kw in seen:
+            assert kw.get("capture_output") is True
+            assert kw.get("text") is True
+            assert kw.get("errors") == "replace"
+            assert not kw.get("check")
+
+    @pytest.mark.parametrize("state", ["RUNNING", "STOPPED", "STOP_PENDING", "START_PENDING"])
+    def test_the_status_is_read_from_captured_text(self, strict: StrictWorld, state: str) -> None:
+        strict.state = state
+        assert service().get_codesys_service_status() == state
+
+    @pytest.mark.parametrize("state", ["RUNNING", "STOPPED", "STOP_PENDING", "PAUSED"])
+    def test_a_status_output_with_an_undecodable_byte_still_gives_the_state(
+        self, strict: StrictWorld, state: str
+    ) -> None:
+        strict.state = state
+        strict.garbled = {"query"}
+        assert service().get_codesys_service_status() == state
+
+    def test_a_plain_restart_with_exit_0_commands_does_not_raise(self, strict: StrictWorld) -> None:
+        """Output that is not captured would be ``None`` and raise ``TypeError`` on exit 0."""
+        strict.stop_delay = 1.0
+        strict.start_delay = 1.0
+        assert service().restart_codesys_control_service() is True
+        assert strict.sc_verbs() == ["stop", "start"]
+
+    @pytest.mark.parametrize("kind", ["sc-stop", "sc-start"])
+    def test_an_sc_command_with_an_undecodable_byte_in_its_output_goes_on(
+        self, strict: StrictWorld, kind: str
+    ) -> None:
+        strict.garbled = {kind}
+        strict.stop_delay = 1.0
+        strict.start_delay = 1.0
+        assert service().restart_codesys_control_service() is True
+        assert strict.sc_verbs() == ["stop", "start"]
+        assert strict.systray_calls() == []
+
+    def test_every_status_query_of_a_restart_may_hold_an_undecodable_byte(
+        self, strict: StrictWorld
+    ) -> None:
+        strict.garbled = {"query"}
+        strict.stop_delay = 2.0
+        strict.start_delay = 2.0
+        assert service().restart_codesys_control_service() is True
+        assert strict.sc_verbs() == ["stop", "start"]
+
+    @pytest.mark.parametrize("kind", ["systray-stop", "systray-start"])
+    def test_a_systray_command_with_an_undecodable_byte_in_its_output_goes_on(
+        self, strict: StrictWorld, systray: Path, kind: str
+    ) -> None:
+        strict.sc_denied = True
+        strict.garbled = {kind}
+        strict.stop_delay = 1.0
+        strict.start_delay = 1.0
+        assert service(systray).restart_codesys_control_service() is True
+        assert strict.systray_calls() == [["stop"], ["start:"]]
+
+    def test_a_denied_sc_with_an_undecodable_byte_still_means_failed_5(
+        self, strict: StrictWorld, systray: Path
+    ) -> None:
+        """Exit 0 with ``FAILED 5`` in the output: the byte must not hide the text."""
+        strict.sc_denied_exit0 = True
+        strict.garbled = {"sc-stop", "sc-start"}
+        strict.stop_delay = 1.0
+        strict.start_delay = 1.0
+        assert service(systray).restart_codesys_control_service() is True
+        assert strict.systray_calls() == [["stop"], ["start:"]]
+
+
+@settings(deadline=None, max_examples=40)
+@given(
+    junk=st.lists(st.integers(min_value=0x80, max_value=0xFF), min_size=1, max_size=6)
+    .map(bytes)
+    .filter(is_not_utf8),
+    state=st.sampled_from(["RUNNING", "STOPPED", "STOP_PENDING", "START_PENDING", "PAUSED"]),
+)
+def test_any_undecodable_bytes_in_the_service_name_line_leave_the_state_readable(
+    junk: bytes, state: str
+) -> None:
+    """P-V1 invariant: the state on the ``STATE`` line is found whatever bytes precede it."""
+    w = StrictWorld(state)
+    w.garbled = {"query"}
+    w.junk = junk
+    with pytest.MonkeyPatch.context() as mp:
+        install(w, mp)
+        assert PlcService(NAME, None).get_codesys_service_status() == state
