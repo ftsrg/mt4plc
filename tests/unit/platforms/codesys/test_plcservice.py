@@ -989,3 +989,90 @@ class TestTheSystrayIsUsableExactlyWhenSetAndExisting:
         world._sc = sc  # type: ignore[method-assign]
         assert service(systray).restart_codesys_control_service(timeout=3.0) is True
         assert world.systray_calls() == [["start:"]]
+
+
+# ---- phase 4b code review fix (P-4b4)
+# docs/contracts/codesys-plcservice.md, "Code review fix (phase 4b, round 3)": a STOPPED from the
+# one status query after the polling counts as stopped. The boundary is P-V3: with timeout=5.0 the
+# polls cover the first 4.5 s, the extra query comes at 5.0 s.
+
+
+class TestTheStatusAfterThePollingCounts:
+    """P-4b4."""
+
+    def test_stopped_only_in_the_query_after_the_last_poll_goes_on_to_the_start(
+        self, world: World
+    ) -> None:
+        world.stop_delay = 5.0  # exactly timeout: no poll sees it, the extra query does
+        world.start_delay = 1.0
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service(timeout=5.0) is True
+        assert world.sc_verbs() == ["stop", "start"]
+        assert world.state == "RUNNING"
+        lines = [m for m in logs if "Status after stop attempt" in m]
+        assert len(lines) == 1
+        assert "STOPPED" in lines[0]
+
+    def test_the_result_after_such_a_stop_is_still_decided_by_the_final_status(
+        self, world: World
+    ) -> None:
+        world.stop_delay = 5.0
+        world.start_delay = 10_000.0
+        result = service().restart_codesys_control_service(timeout=5.0)
+        assert result is False
+        assert world.sc_verbs() == ["stop", "start"]
+
+    def test_the_systray_fallback_also_goes_on_when_only_the_extra_query_saw_stopped(
+        self, world: World, systray: Path
+    ) -> None:
+        world.sc_denied = True
+        world.stop_delay = 5.0
+        assert service(systray).restart_codesys_control_service(timeout=5.0) is True
+        assert world.systray_calls() == [["stop"], ["start:"]]
+
+    def test_a_stop_one_poll_step_later_than_the_extra_query_is_still_a_failure(
+        self, world: World
+    ) -> None:
+        world.stop_delay = 5.5  # after the extra query too
+        error = restart_fails(service(), timeout=5.0)
+        assert str(error) == not_stopped("STOP_PENDING")
+        assert world.sc_verbs() == ["stop"]
+
+    def test_control_never_stopped_keeps_the_documented_message_and_no_start(
+        self, world: World
+    ) -> None:
+        world.stop_delay = 10_000.0
+        logs: list[str] = []
+        error = restart_fails(service(logs=logs), timeout=5.0)
+        assert error.exit_code == 4
+        assert str(error) == not_stopped("STOP_PENDING")
+        assert "(status STOPPED)" not in str(error)
+        assert world.sc_verbs() == ["stop"]
+        assert any("Status after stop attempt" in m for m in logs)
+
+    def test_control_a_service_that_stays_running_names_running_not_stopped(
+        self, world: World
+    ) -> None:
+        world.sc_fails_plain = True  # the stop does nothing
+        error = restart_fails(service(), timeout=5.0)
+        assert str(error) == not_stopped("RUNNING", hint=True)  # P-4b2: sc failed, no systray
+        assert world.sc_verbs() == ["stop"]
+
+
+@settings(deadline=None, max_examples=30)
+@given(stop_delay=st.floats(min_value=4.6, max_value=5.0))
+def test_a_stop_between_the_last_poll_and_the_extra_query_always_passes(
+    stop_delay: float,
+) -> None:
+    """P-4b4 (part of TestTheStatusAfterThePollingCounts); the last poll is at 4.5 s."""
+    w = World()
+    w.stop_delay = stop_delay
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(subprocess, "run", w.run)
+        mp.setattr(time, "sleep", w.sleep)
+        mp.setattr(time, "monotonic", w.clock)
+        mp.setattr(time, "time", w.clock)
+        mp.setattr(time, "perf_counter", w.clock)
+        result = PlcService(NAME, None).restart_codesys_control_service(timeout=5.0)
+    assert result is True
+    assert w.sc_verbs() == ["stop", "start"]
