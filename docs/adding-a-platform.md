@@ -72,7 +72,8 @@ In `src/mt4plc/platforms/base.py`, one line each:
 - [ ] **The release 1 rejection tests** go: `tests/unit/config/test_load.py` (the two
       `test_matiec_is_rejected_...` tests), `tests/unit/cli/test_cli.py`
       (`test_matiec_exits_5...`, `test_matiec_with_json`), `tests/unit/platforms/test_base.py`
-      (`test_matiec_is_planned_with_the_plan_message`), `tests/e2e/test_pipeline.py`
+      (`test_matiec_is_planned_with_the_plan_message`; `test_release_1_registry` lists only
+      `codesys`), `tests/e2e/test_pipeline.py`
       (`test_python_m_mt4plc_matiec_exits_5`). Keep the `PLANNED` mechanism tested with a test-only
       entry.
 - [ ] **Unit tests** for every new module under `tests/unit/platforms/matiec/`, with expected
