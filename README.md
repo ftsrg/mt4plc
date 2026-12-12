@@ -218,7 +218,7 @@ sources is instant: `check ok (cached): baseline passed, 26 objects`. Options: `
 ```powershell
 uv run mt4plc mutants generate
 uv run mt4plc mutants list --pou Fn_Clamp --with-source
-uv run mt4plc mutants exclude m_212cbc36 --reason "equivalent: Cmd never exceeds 100 here"
+uv run mt4plc mutants exclude m_212cbc36 --reason "walkthrough example"
 ```
 
 ```
@@ -235,7 +235,9 @@ excluded m_212cbc36
   total.
 - Ids are deterministic: generating again on unchanged sources gives the same ids and adds none.
 - `mutants generate --target FB` generates for some targets only.
-- An excluded mutant is never run and not scored. (The reason above is only an example.)
+- An excluded mutant is never run and not scored. Exclude mutants you have shown to be
+  equivalent, or that fault the PLC, and give the reason; `m_212cbc36` above is only an example
+  (it is live in the recorded R6 run: no test uses `Cmd = 100`).
 
 ### 4. `run`
 
@@ -411,8 +413,8 @@ Example: `uv run mt4plc mutants generate --json-events`
 | `%LOCALAPPDATA%\mt4plc\w\` | CODESYS build folders (short paths); emptied when reused, never deleted |
 | `%LOCALAPPDATA%\mt4plc\codesys.lock` | the machine-wide CODESYS lock: one CODESYS job at a time |
 
-mt4plc never writes into your project; every build works on a copy. Delete `.mt4plc/` to start
-over. Add `.mt4plc/` to your project's `.gitignore`.
+mt4plc never writes into the project's sources (the `.fbsdev` folder); every build works on a copy.
+Delete `.mt4plc/` to start over. Add `.mt4plc/` to your project's `.gitignore`.
 
 ## Known limitations (release 1)
 
