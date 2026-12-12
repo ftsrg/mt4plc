@@ -55,7 +55,7 @@ def norm(p: str) -> str:
 
 def strings_of(tool_input: dict) -> list[str]:
     keys = ("command", "file_path", "path", "pattern", "glob", "notebook_path")
-    return [str(tool_input[k]) for k in keys if k in tool_input and tool_input[k]]
+    return [str(tool_input[k]) for k in keys if tool_input.get(k)]
 
 
 def project_dir() -> Path:
@@ -97,10 +97,15 @@ def main() -> None:
     # 2. CODESYS mutex
     if tool in ("Bash", "PowerShell"):
         cmd = str(tool_input.get("command", ""))
-        if CODESYS_RE.search(cmd) and "codesys_lock.py" not in cmd and not READ_ONLY_PREFIX.match(cmd):
+        if (
+            CODESYS_RE.search(cmd)
+            and "codesys_lock.py" not in cmd
+            and not READ_ONLY_PREFIX.match(cmd)
+        ):
             block(
                 "CODESYS runs must hold the machine-wide lock. Re-run as:\n"
-                "  python tools/codesys_lock.py run --label '<phase/project/what>' -- <your command>\n"
+                "  python tools/codesys_lock.py run --label '<phase/project/what>' "
+                "-- <your command>\n"
                 "Check who holds it with: python tools/codesys_lock.py status"
             )
 
@@ -110,7 +115,10 @@ def main() -> None:
         for t in texts:
             n = norm(t)
             if any(s.replace("\\", "/").lower() in n for s in OLD_SOURCES):
-                block("Clean-room tester: the old repo and campaign code are off limits (plan section 6.0).")
+                block(
+                    "Clean-room tester: the old repo and campaign code are off limits "
+                    "(plan section 6.0)."
+                )
             for g in forbidden:
                 if fnmatch.fnmatch(n, g) or fnmatch.fnmatch(n, "*/" + g) or g in n:
                     block(
