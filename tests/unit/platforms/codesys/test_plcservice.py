@@ -1426,3 +1426,185 @@ def test_any_undecodable_bytes_in_the_service_name_line_leave_the_state_readable
     with pytest.MonkeyPatch.context() as mp:
         install(w, mp)
         assert PlcService(NAME, None).get_codesys_service_status() == state
+
+
+# ---- phase 4b mutation triage clauses (P-V2)
+# docs/contracts/codesys-plcservice.md: the exact progress lines and the warnings.
+
+RESTARTING = f"[Virtual PLC] Restarting service '{NAME}' before execution..."
+STOPPING = "   [Virtual PLC] Stopping service..."
+STARTING = "   [Virtual PLC] Starting service..."
+
+
+def initial(status: str) -> str:
+    return f"   [Virtual PLC] Initial service status: {status}"
+
+
+def after_stop(status: str) -> str:
+    return f"   [Virtual PLC] Status after stop attempt: {status}"
+
+
+def after_start(status: str) -> str:
+    return f"   [Virtual PLC] Status after start attempt: {status}"
+
+
+def settling(delay: str) -> str:
+    return f"   [Virtual PLC] Service '{NAME}' is running. Settling for {delay}s..."
+
+
+def not_running(status: str) -> str:
+    return f"   [!] [Virtual PLC] Warning: Service '{NAME}' status is {status} (expected RUNNING)."
+
+
+def could_not_run(program: str, error: str) -> str:
+    return f"   [Virtual PLC] Warning: could not run {program}: {error}"
+
+
+class TestTheProgressLines:
+    """P-V2."""
+
+    def test_a_running_service_logs_the_whole_sequence_in_order(self, world: World) -> None:
+        world.stop_delay = 1.2
+        world.start_delay = 1.7
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service() is True
+        assert logs == [
+            RESTARTING,
+            initial("RUNNING"),
+            STOPPING,
+            after_stop("STOPPED"),
+            STARTING,
+            after_start("RUNNING"),
+            settling("3.0"),
+        ]
+
+    def test_a_paused_service_is_stopped_first_and_named_in_the_initial_line(
+        self, world: World
+    ) -> None:
+        world.state = "PAUSED"
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service() is True
+        assert logs[:3] == [RESTARTING, initial("PAUSED"), STOPPING]
+
+    def test_a_stopped_service_has_no_stop_lines(self, world: World) -> None:
+        world.state = "STOPPED"
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service() is True
+        assert logs == [
+            RESTARTING,
+            initial("STOPPED"),
+            STARTING,
+            after_start("RUNNING"),
+            settling("3.0"),
+        ]
+
+    @pytest.mark.parametrize(("delay", "text"), [(7.5, "7.5"), (0.0, "0.0"), (12.25, "12.25")])
+    def test_the_settle_delay_is_printed_as_python_prints_it(
+        self, world: World, delay: float, text: str
+    ) -> None:
+        world.state = "STOPPED"
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service(settle_delay=delay) is True
+        assert logs[-1] == settling(text)
+
+    @pytest.mark.parametrize("pending", ["START_PENDING", "STOPPED"])
+    def test_a_start_that_does_not_reach_running_logs_the_warning(
+        self, world: World, pending: str
+    ) -> None:
+        world.state = "STOPPED"
+        if pending == "START_PENDING":
+            world.start_delay = 10_000.0
+        else:
+            world.systray_start_works = False
+            world.sc_fails_plain = True  # the start does nothing: still STOPPED
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service(timeout=2.0) is False
+        assert logs == [
+            RESTARTING,
+            initial("STOPPED"),
+            STARTING,
+            after_start(pending),
+            not_running(pending),
+        ]
+
+    def test_a_stop_that_fails_logs_the_lines_up_to_the_status_after_the_stop(
+        self, world: World
+    ) -> None:
+        world.stop_delay = 100_000.0
+        logs: list[str] = []
+        restart_fails(service(logs=logs))
+        assert logs == [RESTARTING, initial("RUNNING"), STOPPING, after_stop("STOP_PENDING")]
+
+
+class TestTheWarningsForCommandsThatCannotRun:
+    """P-V2: ``could not run <program>: <error>`` where the command runs."""
+
+    def test_sc_in_the_stop_phase_and_the_systray_fallback_name_their_program(
+        self, world: World, systray: Path
+    ) -> None:
+        world.run_error = OSError("sc broke")
+        world.systray_run_error = OSError("tray broke")
+        logs: list[str] = []
+        restart_fails(service(systray, logs))
+        assert logs == [
+            RESTARTING,
+            initial("RUNNING"),
+            STOPPING,
+            could_not_run("sc.exe", "sc broke"),
+            could_not_run(str(systray), "tray broke"),
+            after_stop("RUNNING"),
+        ]
+
+    def test_sc_in_the_start_phase_and_the_systray_fallback_name_their_program(
+        self, world: World, systray: Path
+    ) -> None:
+        world.state = "STOPPED"
+        world.run_error = OSError("sc broke")
+        world.systray_run_error = OSError("tray broke")
+        logs: list[str] = []
+        assert service(systray, logs).restart_codesys_control_service(timeout=1.0) is False
+        assert logs == [
+            RESTARTING,
+            initial("STOPPED"),
+            STARTING,
+            could_not_run("sc.exe", "sc broke"),
+            could_not_run(str(systray), "tray broke"),
+            after_start("STOPPED"),
+            not_running("STOPPED"),
+        ]
+
+    def test_the_program_is_never_the_verb(self, world: World, systray: Path) -> None:
+        world.run_error = OSError("sc broke")
+        world.systray_run_error = OSError("tray broke")
+        logs: list[str] = []
+        restart_fails(service(systray, logs))
+        warnings = [m for m in logs if "could not run" in m]
+        assert len(warnings) == 2
+        assert all(" stop:" not in m and " start:" not in m for m in warnings)
+        assert not any("could not run stop" in m or "could not run start" in m for m in logs)
+
+    def test_the_error_is_str_of_the_exception(self, world: World) -> None:
+        world.state = "STOPPED"
+        world.run_error = FileNotFoundError(2, "No such file or directory")
+        logs: list[str] = []
+        service(logs=logs).restart_codesys_control_service(timeout=1.0)
+        expected = could_not_run("sc.exe", str(FileNotFoundError(2, "No such file or directory")))
+        assert expected in logs
+
+    def test_a_status_query_that_raises_is_logged_and_gives_unknown(self, world: World) -> None:
+        world.query_error = OSError("query broke")
+        logs: list[str] = []
+        assert service(logs=logs).get_codesys_service_status() == "UNKNOWN"
+        assert logs == ["   [Virtual PLC] Warning querying service state: query broke"]
+
+    def test_the_query_warning_comes_before_the_initial_status_line(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(plcservice, "STOP_TIMEOUT_SECONDS", 1)
+        world.query_error = OSError("query broke")
+        logs: list[str] = []
+        restart_fails(service(logs=logs))
+        query_warning = "   [Virtual PLC] Warning querying service state: query broke"
+        assert logs[:4] == [RESTARTING, query_warning, initial("UNKNOWN"), STOPPING]
+        assert logs[-2:] == [query_warning, after_stop("UNKNOWN")]
+        assert set(logs[4:-1]) == {query_warning}
