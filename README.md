@@ -120,6 +120,13 @@ gateway = "Gateway-1"           # the gateway name of your CODESYS 3.5 installat
 device  = "0001"                # the device address of the virtual PLC
 ```
 
+**Where to find `gateway` and `device`.** In the CODESYS 3.5 IDE, open a project with a CODESYS
+Control Win device, double-click the device and open "Communication Settings": the gateway's name
+is shown there, and "Scan Network" shows the virtual PLC with its address. If the machine has only
+one gateway, mt4plc uses it whatever `gateway` says; if the name matches none of several, the run
+fails and the message lists the available gateways. The reference projects' values (`Gateway-1`,
+`0001`, marked "provisional" in their `mt4plc.toml`) are the author's machine's.
+
 Rules checked by `init` (file-based; no tool is started):
 
 1. `platform` first: an unknown value lists the valid ones; `matiec` exits 5.
@@ -138,7 +145,8 @@ exact.
 The test-only `fake` platform that runs the whole pipeline in the test suite **cannot be selected
 from a config file**: `platform = "fake"` gives `unknown platform 'fake'; valid platforms: codesys`
 (exit 2). Without CODESYS you can validate a config, look at an empty report, and work with test
-plans. On a copy of the R1 reference project, from the repository root:
+plans. On a copy of the R1 reference project, from the repository root (the target folder must not
+exist yet; `Copy-Item` would copy into it, and `init` would then say `session kept`):
 
 ```powershell
 New-Item -ItemType Directory -Force build\walkthrough | Out-Null
@@ -151,7 +159,9 @@ uv run mt4plc plan render G4LTL_Example_IndustrialAutomation_Example4_simple_pas
 uv run mt4plc report
 ```
 
-Output (paths shortened):
+Output on stdout. `...` marks text left out: paths are shortened, plan ids are printed as the
+full `sha256:` hash (64 hex digits), and the report has one line per target and an empty
+`mutants:` section:
 
 ```
 config ok: codesys project ...\build\walkthrough\R1\G4LTL_Example_IndustrialAutomation_Example4_simple.fbsdev
@@ -161,6 +171,8 @@ imported plan sha256:0f696c03... for G4LTL_Example_IndustrialAutomation_Example4
 rendered plan sha256:0f696c03...: .mt4plc/rendered/0f696c03.../manifest.json
 mt4plc report (codesys), scores: current, targets: all
 project: 0 mutants, n/a | dead 0 | live 0 | ...
+target G4LTL_Example_IndustrialAutomation_Example4 (G4LTL_Example_IndustrialAutomation_Example4_Tests): 0 mutants, n/a | ...
+mutants:
 ```
 
 The rendered CoUnit suite is in `.mt4plc/rendered/<plan id>/files/`; `manifest.json` maps each
@@ -176,6 +188,15 @@ and `device` to your machine's values first.
 
 **Never build inside `tests/fixtures/`**: copy the project to a work folder first. A build in place
 leaves caches that break the tests.
+
+- **One CODESYS job at a time per machine.** mt4plc takes the machine-wide lock itself; a second
+  `check` or `run` waits and says so. Contributors working inside this repository (agents
+  included) wrap every command that starts CODESYS in
+  `python tools/codesys_lock.py run --label '<what>' -- <command>`, because the repository's
+  guard hook blocks unwrapped ones (see [Development](#development)).
+- **Output streams.** Results go to stdout; progress lines (`... check`, `done check (484.5 s)`)
+  and per-mutant lines go to stderr. In Windows PowerShell 5.1, redirecting stderr (`2>`,
+  `2>&1`) shows mt4plc's progress lines as `NativeCommandError` records; that is harmless.
 
 ### 1. Copy and `init`
 
@@ -198,17 +219,22 @@ Progress lines (`... validate`, `done validate (0.0 s)`) go to stderr; results g
 
 ### 2. `check`
 
+Optional smoke test first: `uv run mt4plc check --no-baseline` compiles with c4-cli and converts
+and builds in CODESYS 3.5 without the PLC run (about 4 minutes on R6), so a wrong tool path shows
+up early. It does not test the virtual PLC, the login or `[codesys]`, and the full `check`
+afterwards does the compile and build again.
+
 ```powershell
 uv run mt4plc check
 ```
 
 ```
-... check
-done check (515.4 s)
-check ok: baseline passed, 26 objects
+... check                                    (stderr)
+done check (484.5 s)                         (stderr)
+check ok: baseline passed, 26 objects        (stdout)
 ```
 
-About 9 minutes on the author's machine: compile, conversion to 3.5 and build, then one harness
+About 8 to 9 minutes on the author's machine: compile, conversion to 3.5 and build, then one harness
 with both baseline suites, a virtual PLC restart and one PLC run. A second `check` on unchanged
 sources is instant: `check ok (cached): baseline passed, 26 objects`. Options: `--no-baseline`
 (compile and build only), `--timeout SECONDS` (how long the PLC runs the tests; default 60).
@@ -227,7 +253,8 @@ uv run mt4plc mutants exclude m_212cbc36 --reason "walkthrough example"
 m_19fff4fb Fn_Clamp:8:7 ROR < -> >= never-run
     - IF (X < Lo) OR (Hi < Lo) THEN
     + IF (X >= Lo) OR (Hi < Lo) THEN
-...
+...                                  (7 more mutants, each with its two lines)
+8 mutants
 excluded m_212cbc36
 ```
 
@@ -236,8 +263,9 @@ excluded m_212cbc36
 - Ids are deterministic: generating again on unchanged sources gives the same ids and adds none.
 - `mutants generate --target FB` generates for some targets only.
 - An excluded mutant is never run and not scored. Exclude mutants you have shown to be
-  equivalent, or that fault the PLC, and give the reason; `m_212cbc36` above is only an example
-  (it is live in the recorded R6 run: no test uses `Cmd = 100`).
+  equivalent, or that fault the PLC, and give the reason. `m_212cbc36` is excluded here only as an
+  example (it would be live: no test uses `Cmd = 100`); the numbers in steps 4 and 5 include this
+  exclusion.
 
 ### 4. `run`
 
@@ -256,10 +284,25 @@ would run 28 mutants with FB_Valve (TS_Valve), FB_Pump (TS_Pump)
 
 `run` builds one harness with all selected mutants, gates it with c4-cli (mutants that do not
 compile become `compile_error` and the gate is retried without them), builds it in CODESYS 3.5,
-restarts the virtual PLC, runs it and reads the CoUnit report. It ends with a line
-`run r0001: <n> mutants (<status> <count>, ...) with FB_Valve (TS_Valve), FB_Pump (TS_Pump)`.
-On the author's machine the full R6 run (29 mutants, no exclusion) took about 10 minutes and gave
-22 dead, 6 live, 1 compile_error. `--timeout SECONDS` bounds the PLC run (default 60).
+restarts the virtual PLC, runs it and reads the CoUnit report. Output of `uv run mt4plc run`, in
+the order it appears (about 8 minutes on the author's machine):
+
+```
+... prepare                                  (stderr)
+done prepare (316.6 s)                       (stderr)
+... execute                                  (stderr)
+done execute (152.9 s)                       (stderr)
+m_9d835c27: dead                             (stderr, one line per mutant)
+m_0e2f416f: dead
+...
+m_c61f830b: dead
+run r0001: 28 mutants (compile_error 1, dead 22, live 5) with FB_Valve (TS_Valve), FB_Pump (TS_Pump)    (stdout)
+```
+
+The per-mutant lines come after `done execute`, all at once. When stdout and stderr go to
+different files, the summary line is the only line on stdout. Without the exclusion of step 3 the
+same run has 29 mutants: 22 dead, 6 live, 1 compile_error. `--timeout SECONDS` bounds the PLC run
+(default 60).
 
 If a mutant makes the PLC fault (for example an array index out of range), the run fails with exit
 4 and the message says how to find and exclude the mutant: with several mutants, find it with
@@ -273,25 +316,29 @@ uv run mt4plc report --json > report.json # JSON, schema mt4plc.report/1
 uv run mt4plc report --html > report.html # one self-contained HTML page
 ```
 
-The report is printed on stdout; redirect it to keep it. Excerpt of R6's console report after a
-full run (from the recorded R6 run):
+The report is printed on stdout; redirect it to keep it. Excerpt of R6's console report after
+steps 3 and 4 (`...` marks lines and fields left out):
 
 ```
 mt4plc report (codesys), scores: current, targets: all
-project: 29 mutants, 78.6 % | dead 22 | live 6 | compile_error 1 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
-target FB_Valve (TS_Valve): 25 mutants, 70.8 % | dead 17 | live 7 | compile_error 1 | ...
+project: 29 mutants, 81.5 % | dead 22 | live 5 | compile_error 1 | equivalent 0 | excluded 1 | never-run 0 | obsolete 0 | stale 0
+target FB_Valve (TS_Valve): 25 mutants, 73.9 % | dead 17 | live 6 | compile_error 1 | ... | excluded 1 | ...
 target FB_Pump (TS_Pump): 12 mutants, 66.7 % | dead 8 | live 4 | compile_error 0 | ...
 tests and plans:
-  FB_Valve TS_Valve [configured]: 25 mutants, 70.8 % | dead 17 | live 7 | never-run 0
+  FB_Valve TS_Valve [configured]: 25 mutants, 73.9 % | dead 17 | live 6 | never-run 0
   ...
 lines:
+  ...
   Fn_Clamp.fn.st:8 6 mutants, 50.0 %  IF (X < Lo) OR (Hi < Lo) THEN
   ...
 mutants:
-  m_0a43bd53 Fn_Clamp:8:13 LCR OR -> AND: dead killed by TS_Pump.Test_LowDemand [r0001, <1 min ago]
+  ...
+  m_0a43bd53 Fn_Clamp:8:13 LCR OR -> AND: dead killed by TS_Pump.Test_LowDemand [r0001, 8 min ago]
       targets: FB_Valve: live; FB_Pump: dead
   ...
 ```
+
+Without the exclusion the project score is 78.6 % (22 dead, 6 live) and FB_Valve's 70.8 %.
 
 - The score is `dead / (dead + live)`. A target's score uses its own tests' verdicts; the project
   score uses the combined verdict (dead if any target's tests kill the mutant).
