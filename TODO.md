@@ -772,6 +772,41 @@ Later:
       the tests; (b) drop them and accept the five as survivors left on purpose (no pragma: each
       line has killable mutants too). Recommendation: (a).
 
+#### Phase 7 (docs; found while writing `README.md`, `docs/architecture.md`, `docs/adding-a-platform.md`)
+
+- [ ] **Release 2 needs several test FBs per target; the core has one** (plan §3.1 shows the matiec
+      config `test = ["FB_TEST_1", "FB_TEST_2"]`, §3.4 renders one test FB per plan case). As built,
+      `Target.test` is one string (`config/schema.py`, `config/load.py`), and `TestRef.test_fb`,
+      `Manifest.test_fb`, `RunResult.baseline` keys and `split_by_target` (killing tests qualified
+      `<test FB>.<test>`) all assume one test FB per target. Options: (a) the matiec platform groups
+      its test FBs under one suite name (e.g. `TESTS_<fb>`, killing tests `TESTS_<fb>.FB_TEST_n`),
+      and the config names them in a platform setting, so the core is unchanged; (b) the core
+      takes several test FBs per target (config schema, `TestRef`, `Manifest`, status and report),
+      a change outside `platforms/matiec/`. Recommendation: decide together with the open item
+      "Release 2 (MatIEC)"; (a) keeps the release 2 done criterion, (b) is the cleaner model.
+      Written into `docs/adding-a-platform.md`, "Known gaps".
+- [ ] **"No change outside `platforms/matiec/`, the registry and the docs" (plan §5 row 8) cannot hold
+      for tests and gate config.** `tests/contract/test_platform_contract.py` lists its platforms
+      explicitly (`fake`, `codesys`) instead of taking them from `PLATFORMS`; the release 1
+      rejection tests (`tests/unit/config/test_load.py`, `tests/unit/cli/test_cli.py`,
+      `tests/unit/platforms/test_base.py`, `tests/e2e/test_pipeline.py`) must go; `pyproject.toml`
+      needs an import-linter contract and a pytest marker; `.env.example` new keys. Options: (a) read
+      the criterion as "no production code outside them" (tests, fixtures, `pyproject.toml` gate
+      config and `.env.example` allowed, each listed in the phase report); (b) make the contract
+      tests take every registered platform plus a per-platform fixture registry, so that a new
+      platform needs no test edit there. Recommendation: (a), with (b) as an optional clean-up.
+- [ ] **A missing tool setting has two exit codes.** A missing or wrong CODESYS setting
+      (`MT4PLC_C4CLI`, `MT4PLC_CODESYS35`, `MT4PLC_PLC_SERVICE`) is a `ConfigError`, exit 2
+      (`platforms/codesys/tools.py`); a missing or wrong PLCverif setting (`MT4PLC_PLCVERIF`,
+      `MT4PLC_NUSMV`) is a `ToolFailure`, exit 4 (`app/verify.tool_from_env`). Plan §3.6: 2 is
+      usage/config, 4 is tool failure. Options: (a) keep (the README documents both); (b) PLCverif's
+      becomes a `ConfigError` (exit 2); (c) both become exit 4. Recommendation: (b): an unset key is
+      a configuration problem, as for CODESYS.
+- [ ] **nox and pre-commit are not project dependencies** (`pyproject.toml` dev group has neither); on
+      the author's machine they are uv tools. The README now says `uv tool install nox` and
+      `uv tool install pre-commit`. Options: (a) keep, as documented; (b) add them to the dev group.
+      Recommendation: (a); the nox sessions build their own environments with uv anyway.
+
 ### Plan errata found in phase 0 (the plan itself stays unchanged)
 - §5.0 says R5's 8 exclusions are in `manual_exclusions.jsonl`; for `HUMAN_DEC_TO_HEX_simple` they are only
   in `campaign.db` (`status = excluded`). R5's `expected.toml` carries them.
