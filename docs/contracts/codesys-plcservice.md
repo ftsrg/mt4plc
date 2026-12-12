@@ -23,11 +23,15 @@ raising.
      logged), exits non-zero or its output contains `FAILED 5` (access denied), and the systray
      binary is set and exists, runs `<systray> stop` (an `OSError` there is logged and ignored);
      then polls the status every 0.5 s until `STOPPED` or until `timeout` seconds have passed.
+     (Superseded by P-4b5: the stop phase waits `STOP_TIMEOUT_SECONDS` (120) seconds, not
+     `timeout`.)
   2. `sc.exe start <name>`; on failure as above, `<systray> start:` (the colon is part of the
      argument).
   3. Polls every 0.5 s until `RUNNING` or until `timeout` seconds have passed. Each of the two
      polling phases has its own `timeout`, so the whole call can take about `2 * timeout` (plus
      `settle_delay`).
+     (Superseded by P-4b5: only the start phase uses `timeout`; the stop phase uses
+     `STOP_TIMEOUT_SECONDS`, so the whole call can take about `STOP_TIMEOUT_SECONDS + timeout`.)
   4. The result is decided **only by the final status** (one more status query after step 3):
      `RUNNING` -> sleep `settle_delay` seconds and return `True`; anything else (including
      `UNKNOWN`) -> return `False` at once, without the settle sleep. The exit codes and outcomes
@@ -57,7 +61,8 @@ steps 1 and 4 above that they contradict, including the quirk "a stop that never
 
 - **P-4b1 (the service must go through `STOPPED`).** When the status at the start is not
   `STOPPED`, the stop phase (step 1: `sc.exe stop`, the systray fallback, polling) must see the
-  status `STOPPED` in one of its polls within `timeout`. If it does not,
+  status `STOPPED` in one of its polls within `timeout` (superseded by P-4b5: within
+  `STOP_TIMEOUT_SECONDS` seconds). If it does not,
   `restart_codesys_control_service` raises `mt4plc.errors.ToolFailure` (exit code 4) right after
   the stop phase: no start command runs and nothing is returned. This also holds when the status
   query fails (`UNKNOWN` every time) and when the service stays `START_PENDING` or `RUNNING`.
@@ -69,7 +74,9 @@ steps 1 and 4 above that they contradict, including the quirk "a stop that never
 - **P-4b2 (the message).** The `ToolFailure` text is exactly
   `the virtual PLC service '<name>' did not stop (status <S>), so it cannot be restarted`, where
   `<S>` is the status from one more query after the polling (the value logged as "Status after
-  stop attempt"). When `sc.exe stop` failed (could not be started, exited non-zero, or its output
+  stop attempt"). (Superseded by P-4b5: the text now also names the seconds waited,
+  `did not stop within <n> s (status <S>)`; the rest of this clause, the suffix included, is
+  unchanged.) When `sc.exe stop` failed (could not be started, exited non-zero, or its output
   contains `FAILED 5`) **and** no systray binary is usable (`plc_systray_bin` is `None` or the
   file does not exist), the text continues with
   `; sc.exe could not stop it, and a user without administrator rights needs MT4PLC_PLC_SYSTRAY
@@ -110,7 +117,34 @@ A bug fix beyond plan §9.0 (phase 4b report, change 22).
   that case raised with `(status STOPPED)`. The `ToolFailure` of P-4b1 and P-4b2 is raised only
   when neither the polls nor that query saw `STOPPED`, so its `<S>` is never `STOPPED`. Example:
   the service is `STOP_PENDING` at every poll within `timeout` and `STOPPED` at the next query:
-  the start command runs.
+  the start command runs. (P-4b5: read `STOP_TIMEOUT_SECONDS` for `timeout` here.)
+
+## Stop wait (phase 4b, round 3b, provisional)
+
+A change beyond plan §9.0 (phase 4b report, change 23). Provisional: the value awaits the
+author (`TODO.md`, Phase 4b).
+
+- **P-4b5 (the stop phase has its own wait).** The module `mt4plc.platforms.codesys.plcservice`
+  has a constant `STOP_TIMEOUT_SECONDS = 120` (an `int`, seconds). The stop phase (step 1, only
+  when the status at the start is not `STOPPED`) polls while **less than**
+  `STOP_TIMEOUT_SECONDS` seconds have passed since it began, instead of `timeout`. The constant
+  is read when the call runs, so a test may patch the module attribute. The `timeout` argument
+  (default `20.0`, P-V4) now bounds **only** the start phase's wait for `RUNNING`; it has no
+  effect on the stop phase, neither shorter nor longer. Everything else is unchanged: the 0.5 s
+  poll step, the one extra status query after the polling and P-4b4 (`STOPPED` there counts),
+  the `ToolFailure` of P-4b1, the progress lines (P-V2), the start phase and the result.
+  The `ToolFailure` text is exactly
+  `the virtual PLC service '<name>' did not stop within <n> s (status <S>), so it cannot be restarted`,
+  where `<n>` is `STOP_TIMEOUT_SECONDS` as Python prints it (`120`), followed by the P-4b2 suffix
+  under the P-4b2 conditions. With a clock that advances only when the code sleeps (0.5 s steps):
+  - a service that never stops raises after exactly 120.0 s of the stop phase, 240 sleeps of
+    0.5 s, whatever `timeout` is (also with `timeout=1.0` and with `timeout=500.0`); no start
+    command runs and `settle_delay` is never slept;
+  - a stop that completes 60 s or 119.5 s after the stop command passes the stop phase, and so
+    does one at exactly 120.0 s (seen by the extra query, P-4b4); one at 120.5 s raises with
+    `(status STOP_PENDING)`;
+  - with the default arguments, a service that takes 60 s to stop and then starts at once gives
+    `True` (the case seen on the machine, phase 4b round 3 re-check).
 
 ## Mutation triage clauses (phase 4b)
 
@@ -155,7 +189,10 @@ as above; no real `sc.exe` is needed.
   (`str(plc_systray_bin)`) for the systray, never the verb (`stop`, `start:`); `<error>` is
   `str()` of the exception. A status query that raises adds
   `   [Virtual PLC] Warning querying service state: <error>`.
-- **P-V3 (the polling boundary).** Each polling phase polls only while **less than** `timeout`
+- **P-V3 (the polling boundary).** (Superseded in part by P-4b4 and P-4b5: the stop phase's bound
+  is `STOP_TIMEOUT_SECONDS`, not `timeout`, and a stop seen by the extra query passes, so the first
+  example below no longer raises; the start-phase example stands.)
+  Each polling phase polls only while **less than** `timeout`
   seconds have passed since the phase began (`time.time() - start < timeout`; the stop phase
   begins after the stop command and its systray fallback, the start phase after the start
   command and its fallback). With a clock that advances only when the code sleeps:
@@ -168,7 +205,10 @@ as above; no real `sc.exe` is needed.
     status query comes exactly `timeout` seconds after the start phase began: a service that
     reaches `RUNNING` 0.25 s after that gives `False`. (For a service that is `STOPPED` at the
     start there is no stop phase, so every sleep before the result is the start phase's.)
-- **P-V4 (the default timeout).** Without arguments, `timeout` is `20.0` seconds per phase
+- **P-V4 (the default timeout).** (Superseded in part by P-4b5: `timeout`, default `20.0`, now
+  bounds only the start phase; a service that never stops raises after `STOP_TIMEOUT_SECONDS`
+  (120) s, 240 sleeps; see P-4b5 for the stop boundary. The default values stand.)
+  Without arguments, `timeout` is `20.0` seconds per phase
   (and `settle_delay` 3.0 s, already pinned): a service that never stops raises the P-4b2
   `ToolFailure` after exactly 20.0 s of (fake) time, 40 sleeps of 0.5 s; one that stops after
   19.5 s passes the stop phase, one that stops after exactly 20.0 s does not (P-V3).

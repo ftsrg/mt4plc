@@ -467,6 +467,17 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       apart and also fails with a `ToolFailure` that blames no one. Options: keep that; or treat
       it as a runtime fault, as before. Recommendation: keep it (a rerun is cheap; a wrong
       "exclude this mutant" is not), and revisit if a recorded log ever shows such a line.
+- [ ] **How long the restart waits for the virtual PLC to stop** (provisional, phase 4b round
+      3b; author to confirm the value). Since the restart must reach `STOPPED` (decided
+      2026-12-10), a slow stop is fatal. In the round 3 re-check the stop phase gave up after
+      the 20 s `timeout` while the service was `STOP_PENDING`; it was `STOPPED` about a minute
+      later (free memory about 2.2 GB). The stop phase now has its own bound,
+      `plcservice.STOP_TIMEOUT_SECONDS = 120` (the start keeps `timeout`, 20 s); a normal stop
+      still ends the wait as soon as `STOPPED` is seen, so the value only delays the failure of
+      a stop that really hangs. Options: (a) keep 120 s (1.5 times the slowest stop seen);
+      (b) 90 s (the coordinator's first figure, little margin over 80 s); (c) make it a `.env`
+      setting; (d) on a stop that hangs, kill the runtime process instead of failing.
+      Recommendation: (a); revisit with (c) if a slower machine needs more.
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE

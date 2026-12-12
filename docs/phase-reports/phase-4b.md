@@ -237,6 +237,14 @@ Numbered after phase 4's 19.
     `stopped` was set only inside the polling loop, so a service that reached `STOPPED` just
     after the last poll was refused with "did not stop (status STOPPED)". Now the extra query
     after the polling counts too. Contract P-4b4 (supersedes the last sentence of P-4b1).
+23. **`plcservice.py`: the stop phase has its own, longer wait** (round 3b, provisional; TODO
+    item). The round 3 re-check failed: the stop phase gave up after the 20 s `timeout` with the
+    service `STOP_PENDING`, and it was `STOPPED` about a minute later. Since P-4b1 a slow stop is
+    fatal, where the campaign code went on regardless. New module constant
+    `STOP_TIMEOUT_SECONDS = 120`, used only for the wait for `STOPPED`; the start wait and the
+    `timeout` default (20 s, P-V4) are unchanged. The `ToolFailure` text names the seconds
+    waited ("did not stop within 120 s (status <S>)"). Contract P-4b5 (supersedes parts of
+    steps 1 and 3, P-4b1, P-4b2, P-V3 and P-V4; marked there).
 
 ## Interfaces changed
 
@@ -775,3 +783,39 @@ The flaky process tests item (Phase 4b) gets the S-4b4 case and its cause.
 | R6 `check` | not run | - | Not run: the smoke test failed, and the instructions forbid retrying with changes | - |
 
 The stop polling gave up while the service was still STOP_PENDING; it was STOPPED a moment later.
+
+### Round 3b: a longer stop wait (builder, 2026-12-12)
+
+Change 23, contract clause **P-4b5**, provisional (`TODO.md`, Phase 4b). No CODESYS run.
+
+- `STOP_TIMEOUT_SECONDS = 120` bounds only the wait for `STOPPED`; `timeout` (20 s) bounds only
+  the wait for `RUNNING`. The stop wait ignores `timeout` (not `max(timeout, ...)`), so the
+  contract has one rule and the constant is the single place to change.
+- Why 120 s: the slow stop took roughly 60-80 s (the smoke test gave up at 36 s and the service
+  read `STOPPED` about a minute later, on a machine with about 2.2 GB free); 120 s is 1.5 times
+  the upper estimate. 90 s would leave only about 10 s over 80 s. The cost is paid only by a stop
+  that really hangs (it fails later); a normal stop ends the wait as soon as `STOPPED` is seen,
+  as in the acceptance batch (20 s for the whole smoke test).
+- Superseded clean-room cases (they encode the 20 s / `timeout` stop bound or the old message):
+  `TestFailedRestart::test_a_stop_that_never_completes_is_a_tool_failure_after_one_timeout`,
+  `TestFailedRestart::test_a_denied_stop_without_the_tray_leaves_it_running_and_is_a_tool_failure`,
+  `TestCommandsThatCannotRun::test_a_service_that_is_still_running_when_sc_cannot_run_is_a_tool_failure`,
+  `TestFinalStatus::test_a_failing_status_query_is_a_tool_failure_not_the_raw_error`,
+  `test_a_stop_slower_than_the_timeout_is_always_a_tool_failure`,
+  `TestTheServiceMustGoThroughStopped` (4 cases: `test_the_stop_phase_is_bounded_by_the_timeout`,
+  `test_start_pending_that_stays_is_a_failure_of_the_stop_phase`,
+  `test_a_service_that_comes_up_by_itself_instead_of_stopping_is_a_failure`,
+  `test_a_failing_status_query_every_time_is_a_tool_failure`),
+  `TestTheToolFailureMessage` (14 cases, every one that checks the text),
+  `TestTheSystrayIsUsableExactlyWhenSetAndExisting::test_the_same_test_decides_the_hint`,
+  `TestTheStatusAfterThePollingCounts` (3 cases:
+  `test_a_stop_one_poll_step_later_than_the_extra_query_is_still_a_failure`,
+  `test_control_never_stopped_keeps_the_documented_message_and_no_start`,
+  `test_control_a_service_that_stays_running_names_running_not_stopped`): 27 in all, at fc6d029.
+  They fail against the new code until the clean-room tester realigns them to P-4b5.
+- Commit state: the contract, the `TODO.md` item and this note are committed first. The
+  `plcservice.py` change cannot pass the pre-commit unit tests while those 27 cases encode the old
+  bound, and tests of copied code are not the builder's to change, so it is left uncommitted in
+  the worktree for the tester to realign against; the code and the realigned tests go in together.
+  Checked on the uncommitted change: `ruff check` and `mypy` pass; `test_plcservice.py` at fc6d029:
+  89 passed, 27 failed (exactly the list above).
