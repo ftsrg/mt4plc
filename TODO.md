@@ -477,7 +477,7 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       (b) 90 s (the coordinator's first figure, little margin over 80 s); (c) make it a `.env`
       setting; (d) on a stop that hangs, kill the runtime process instead of failing.
       Recommendation: (a); revisit with (c) if a slower machine needs more.
-- [ ] **Stale mutmut stats after a merge** **(decided 2026-12-12, checkpoint 6: (a) always fresh stats; to do)** (gate tooling; phase 4b triage, round 2). `nox -s mutate`
+- [x] **Stale mutmut stats after a merge** **(decided 2026-12-12, checkpoint 6: (a) always fresh stats; done on branch checkpoint6-followups, provisional in how: see "Fresh mutmut stats" below)** (gate tooling; phase 4b triage, round 2). `nox -s mutate`
       keeps the clone's `mutants/mutmut-stats.json` (which tests reach which function), and
       mutmut collects stats again only for test files that changed. After the main merge, the
       run on 1094d96 reported 4 `results._local_name` mutants as "no tests" (a function new from
@@ -490,6 +490,26 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       results stay); (b) only when `src/` changed since the clone's previous commit; (c) keep,
       and let the triager rerun the undetected mutants with fresh stats (done here).
       Recommendation: (a).
+- [ ] **Fresh mutmut stats: emptied durations, not a moved file** (provisional, checkpoint 6
+      follow-ups; agreed with the coordinator, for the author to confirm). Moving
+      `mutants/mutmut-stats.json` aside, as answer (a) put it, makes mutmut 3.10 take its
+      full-run path (`collect_or_load_stats` with no file loaded), which skips
+      `_forget_tests_in_changed_files` (resets every cached verdict of a function an edited test
+      file covered), `_reset_results_for_test_changes` (reruns survived and no-tests mutants that
+      new tests reach) and `_apply_config_change_invalidation`. The cached verdicts would then
+      never be invalidated by test changes: a kill by a dropped test (the five `FB_Maß` tests,
+      the two contrived ones) would still count, and a triager's new killing test would not be
+      seen. Built instead: `tools/gates.py fresh-stats mutants` (called by `tools/mutate_wsl.sh`
+      before each run) copies the file to `mutmut-stats.json.prev` and empties its
+      `duration_by_test`, keeping every other key. mutmut lists the tests it has stats for as
+      the keys of `duration_by_test` (`runners/harness.collected_test_names`), so every test is
+      new and traced again, on the incremental path that keeps the three resets. Side effect:
+      every survived and no-tests mutant of a function some test reaches is rerun on each run
+      (`_reset_results_for_test_changes` with every test new); killed results stay. Not yet
+      seen in a real run (no mutation run in this package): the first `nox -s mutate` should
+      print "Found <all> new or changed tests, rerunning stats collection". Options: (a) keep
+      this; (b) the literal move, accepting the lost resets; (c) the literal move plus a reset
+      of every cached result (a full rerun each time). Recommendation: (a).
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE
