@@ -219,3 +219,28 @@ with `not`, set to `True` before it is read otherwise); `check=None` and the dro
 of `_command` (`subprocess.run`'s default is `check=False`, and it tests `check` only for truth);
 `"SC.EXE"` for `"sc.exe"` in the three service commands (Windows looks up a program name without
 regard to case, and `sc.exe` exists only on Windows).
+
+## Mutation triage clauses (phase 4b, round 2)
+
+Written by the triager from the round 2 mutation run (after P-4b4 and P-4b5); checked against the
+copied code at 1094d96.
+
+- **P-V5 (a poll that saw `STOPPED` counts, whatever the extra query says).** P-4b4 lets the
+  extra query after the polling pass the stop phase; the reverse also holds: once one of the
+  stop phase's polls has returned `STOPPED`, the stop phase has passed, even when the one extra
+  status query right after it returns something else (`RUNNING` or `START_PENDING`, because
+  the service came back up at once, or `UNKNOWN`, because that query failed). No `ToolFailure`
+  is raised; the progress line is `Status after stop attempt: <that status>`, then the start
+  command runs and the result comes from the final status (steps 2-4). Needs a fake whose
+  status answers follow the queries rather than the clock (the poll that sees `STOPPED` ends the
+  polling without a sleep, so a clock-driven service cannot change before the extra query).
+  Example: the answers `RUNNING` (initial), `STOPPED` (first poll), `RUNNING` (extra query),
+  then `RUNNING` for every later query: `sc.exe stop`, then `sc.exe start`, and the call returns
+  `True`.
+- **P-V6 (the default `timeout`, start phase).** Restates P-V4 for the start phase, the only
+  phase that `timeout` bounds since P-4b5: called without arguments, the wait for `RUNNING`
+  lasts 20.0 s. For a service that is `STOPPED` at the start (no stop phase) and never reaches
+  `RUNNING`, with a clock that advances only when the code sleeps: exactly 40 sleeps of 0.5 s,
+  the final status query at 20.0 s, the result `False`, no settle sleep. A service that reaches
+  `RUNNING` 20.25 s after the start command gives `False` as well (P-V3: the final query comes
+  at 20.0 s); one that reaches it at 19.75 s gives `True`.
