@@ -405,3 +405,26 @@ and stderr piped, a grandchild that inherits the pipes).
      runs `gc.collect()`, and exits 0 with no `ResourceWarning` and no `Exception ignored` in its
      stderr. Before the fix it printed `ResourceWarning: unclosed file <_io.TextIOWrapper
      name=... encoding=...>` there.
+
+## Mutation triage clauses (fix-drain-flake rerun)
+
+Found by the triager's targeted rerun of the `_run_script` and `_Drain` mutants after the S-U10
+fix (`docs/phase-reports/fix-drain-flake.md`, "Mutation rerun (triager)"). The behaviour is the
+one described above; these clauses only make it testable where the mutation run runs (WSL). The
+same POSIX stand-in as S-U6.
+
+- **S-U11 (the result after a marker with code 0).** The job writes `0` to the marker, writes
+  `OUT` to stdout and `ERR` to stderr (no line breaks, two different non-empty texts), and keeps
+  running (so `_run_script` ends it, as in S-U6 item 2). The result is a
+  `subprocess.CompletedProcess` with `returncode == 0`, `stdout == "OUT"`, `stderr == "ERR"`, and
+  `args` the command that was started, exactly as in S-U6 item 1 (the `list2cmdline` text with
+  `--profile="<profile>"`). The same holds for an empty marker (code 0, S-U6 "empty -> 0"). S-U6
+  item 1 covers the other code-0 path (the job exits 0 without a marker); this path returns its
+  own `CompletedProcess` and is not tested on POSIX today.
+- **S-U12 (S-T10 must be seen by the mutation run).** mutmut runs a mutant only against the tests
+  whose own process called the mutated function while it collected its stats. The S-T10 test
+  calls `_Drain` only in its child process, so mutmut never runs it for the `_Drain.__init__`
+  mutants, although it fails for each of them when run (checked for `daemon=None`, `daemon`
+  dropped and `daemon=False`). The S-T10 test must therefore also construct a `_Drain` in the
+  test process itself (for example on a short child with no grandchild, collected and checked as
+  in S-T6), in addition to the separate-process check it has. Its assertions stay as they are.
