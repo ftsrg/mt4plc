@@ -246,14 +246,14 @@ def generate_native_artifacts(
             auxiliary_suffix = ".fn.st" if is_function else ".fb.st"
             (mutants_directory / f"{auxiliary_mutant_name}{auxiliary_suffix}").write_text(
                 renamed_auxiliary,
-                encoding=ENCODING, newline="\n",
+                encoding=ENCODING,
+                newline="\n",
             )
-            (mutants_directory / f"{auxiliary_mutant_name}{auxiliary_suffix}^").mkdir(
-                exist_ok=True
-            )
+            (mutants_directory / f"{auxiliary_mutant_name}{auxiliary_suffix}^").mkdir(exist_ok=True)
             for child, text in mutated_auxiliary_children:
                 (
-                    mutants_directory / f"{auxiliary_mutant_name}{auxiliary_suffix}^"
+                    mutants_directory
+                    / f"{auxiliary_mutant_name}{auxiliary_suffix}^"
                     / child.path.name
                 ).write_text(text, encoding=ENCODING, newline="\n")
 
@@ -285,7 +285,9 @@ def generate_native_artifacts(
                 children=variant_children,
             )
 
-    suite_source = to_extended_path(_find_source(layout, suite_name).path).read_text(encoding=ENCODING_SIG)
+    suite_source = to_extended_path(_find_source(layout, suite_name).path).read_text(
+        encoding=ENCODING_SIG
+    )
     shadow = re.sub(
         r"FUNCTION_BLOCK\s+[A-Za-z_][A-Za-z0-9_]*(?:\s+EXTENDS\s+[A-Za-z_][A-Za-z0-9_.]*)?",
         f"FUNCTION_BLOCK {shadow_name} EXTENDS coUnit.FB_TestSuite",
@@ -306,9 +308,7 @@ def generate_native_artifacts(
     runner_mutants = list(mutants)
     for _, dependency_mutants in auxiliary_mutants or []:
         runner_mutants.extend(dependency_mutants)
-    return RunnerTarget(
-        target_name, wrapper_name, shadow_name, tuple(m.id for m in runner_mutants)
-    )
+    return RunnerTarget(target_name, wrapper_name, shadow_name, tuple(m.id for m in runner_mutants))
 
 
 def _user_children(
@@ -381,18 +381,21 @@ def _write_interface_from_pou(
         (interface_children / f"{var}.prop").write_text(
             f"PROPERTY_GET {var} : {typ.strip()}\nEND_PROPERTY\n\n"
             f"PROPERTY_SET {var} : {typ.strip()}\nEND_PROPERTY\n",
-            encoding=ENCODING, newline="\n",
+            encoding=ENCODING,
+            newline="\n",
         )
     (interface_children / "Call.meth").write_text(
         "METHOD Call\nVAR_INPUT\nEND_VAR\nEND_METHOD\n",
-        encoding=ENCODING, newline="\n",
+        encoding=ENCODING,
+        newline="\n",
     )
     (interface_children / "FB_Init.meth").write_text(
         "METHOD FB_Init : BOOL\nVAR_INPUT\n"
         "    bInitRetains : BOOL;\n"
         "    bInCopyCode : BOOL;\n"
         "END_VAR\nEND_METHOD\n",
-        encoding=ENCODING, newline="\n",
+        encoding=ENCODING,
+        newline="\n",
     )
     for child, text in children:
         if child.object_name.upper() in _GENERATED_CHILDREN:
@@ -407,7 +410,8 @@ def _write_interface_from_pou(
                     f"PROPERTY_{accessor} {prop} : {typ}\nEND_PROPERTY\n"
                     for accessor, prop, typ in _accessors(text)
                 ),
-                encoding=ENCODING, newline="\n",
+                encoding=ENCODING,
+                newline="\n",
             )
 
 
@@ -485,9 +489,7 @@ def _write_pou_copy(
         if section_kind != "IN_OUT"
     ]
     output_variables = {
-        variable
-        for variable, _, section_kind in variables
-        if section_kind == "OUTPUT"
+        variable for variable, _, section_kind in variables if section_kind == "OUTPUT"
     }
     is_wrapper = call_body == f"{original_name}_Wrapper_Call"
     declaration = source[: _last_end_var(source)]
@@ -530,20 +532,18 @@ def _write_pou_copy(
             f"{getter}\nEND_PROPERTY\n\n"
             f"PROPERTY_SET {variable} : {data_type}\n"
             f"{setter}\nEND_PROPERTY\n",
-            encoding=ENCODING, newline="\n",
+            encoding=ENCODING,
+            newline="\n",
         )
-    renames = {
-        variable: _mutant_variable_name(variable)
-        for variable, _, _ in exposed_variables
-    }
+    renames = {variable: _mutant_variable_name(variable) for variable, _, _ in exposed_variables}
     if is_wrapper:
         call_body = "fbReal();"
     else:
         call_body = _rename_variable_references(call_body or "", renames)
     (children_directory / "Call.meth.st").write_text(
-        "METHOD Call\nVAR_INPUT\nEND_VAR\n\n"
-        f"{call_body or ''}\nEND_METHOD\n",
-        encoding=ENCODING, newline="\n",
+        f"METHOD Call\nVAR_INPUT\nEND_VAR\n\n{call_body or ''}\nEND_METHOD\n",
+        encoding=ENCODING,
+        newline="\n",
     )
     user_children = [
         (child, text)
@@ -555,7 +555,8 @@ def _write_pou_copy(
         "    bInitRetains : BOOL;\n"
         "    bInCopyCode : BOOL;\n"
         "END_VAR\nEND_METHOD\n",
-        encoding=ENCODING, newline="\n",
+        encoding=ENCODING,
+        newline="\n",
     )
     _write_user_children(children_directory, user_children, is_wrapper, renames)
 
@@ -568,9 +569,7 @@ def _interface_variables(source: str) -> list[tuple[str, str, str]]:
     ):
         variables.extend(
             (name, data_type.split(":=", 1)[0].strip(), section_kind.upper())
-            for name, data_type in re.findall(
-                r"^\s*([A-Za-z_]\w*)\s*:\s*([^;]+);", section, re.M
-            )
+            for name, data_type in re.findall(r"^\s*([A-Za-z_]\w*)\s*:\s*([^;]+);", section, re.M)
         )
     return variables
 
@@ -586,7 +585,7 @@ def _rename_variable_references(
         def replace(match: re.Match[str]) -> str:
             end = match.end()
             if re.match(r"\s*:=", source[end:]):
-                prefix = source[:match.start()].rstrip()
+                prefix = source[: match.start()].rstrip()
                 if prefix.endswith(("(", ",")):
                     return match.group(0)
             return replacement
@@ -624,7 +623,6 @@ def _last_end_var(source: str) -> int:
     return matches[-1].end() if matches else 0
 
 
-
 def _suite_name_is(instance: str) -> str:
     """The ST condition "the suite's name is ``instance``" (checkpoint 3, exact match).
 
@@ -649,9 +647,11 @@ def write_runner(
         real = f"fbReal_T{number}"
         suite = f"fbTestSuiteReal_T{number}"
         declarations.extend(
-            [f"    {real} : {target.wrapper_name};",
-             f"    {suite} : {target.shadow_name};",
-             f"    bBaselinePassed_T{number} : BOOL;"]
+            [
+                f"    {real} : {target.wrapper_name};",
+                f"    {suite} : {target.shadow_name};",
+                f"    bBaselinePassed_T{number} : BOOL;",
+            ]
         )
         initializers.append(f"            {suite}(sut := {real});")
         checks.append(
@@ -664,13 +664,13 @@ def write_runner(
             safe = f"{mutant_id}_T{number}"
             mutant_name = f"{target.target_name}_Mut_{mutant_id}"
             declarations.extend(
-                [f"    fbMutant_{safe} : {mutant_name};",
-                 f"    fbTestSuiteMutant_{safe} : {target.shadow_name};",
-                 f"    bMutant_{safe}Killed : BOOL;"]
+                [
+                    f"    fbMutant_{safe} : {mutant_name};",
+                    f"    fbTestSuiteMutant_{safe} : {target.shadow_name};",
+                    f"    bMutant_{safe}Killed : BOOL;",
+                ]
             )
-            initializers.append(
-                f"            fbTestSuiteMutant_{safe}(sut := fbMutant_{safe});"
-            )
+            initializers.append(f"            fbTestSuiteMutant_{safe}(sut := fbMutant_{safe});")
             flags.append(f"            bMutant_{safe}Killed := FALSE;")
             checks.append(
                 f"        IF {_suite_name_is(f'fbTestSuiteMutant_{safe}')} THEN\n"
@@ -678,24 +678,42 @@ def write_runner(
                 f"(stResults.TestSuiteResults[i].NumberOfFailedTests > 0);\n"
                 "        END_IF;"
             )
-    body = "\n".join([
-        "PROGRAM MUT_RUNNER", "VAR",
-        "    iState : INT := 0;",
-        "    bStart : BOOL := TRUE;",
-        *declarations,
-        "    stResults : CoUnit.ST_TestSuiteResults;",
-        "    i : UINT;", "END_VAR", "",
-        "CASE iState OF", "0:", "    IF bStart THEN",
-        "        bStart := FALSE;", *flags, *initializers,
-        "        iState := 10;", "    END_IF;", "10:",
-        "    IF CoUnit.GVL_coUnit.coUnitRunner.AllTestSuitesFinished THEN",
-        "        iState := 11;", "    END_IF;", "11:",
-        "    stResults := CoUnit.GVL_coUnit.coUnitRunner.TestResults.TestSuiteResults;",
-        "    iState := 12;", "12:",
-        "    FOR i := 1 TO CoUnit.GVL_coUnit.NumberOfInitializedTestSuites DO",
-        *checks, "    END_FOR;", "END_CASE;",
-        "CoUnit.RUN();", "END_PROGRAM", "",
-    ])
+    body = "\n".join(
+        [
+            "PROGRAM MUT_RUNNER",
+            "VAR",
+            "    iState : INT := 0;",
+            "    bStart : BOOL := TRUE;",
+            *declarations,
+            "    stResults : CoUnit.ST_TestSuiteResults;",
+            "    i : UINT;",
+            "END_VAR",
+            "",
+            "CASE iState OF",
+            "0:",
+            "    IF bStart THEN",
+            "        bStart := FALSE;",
+            *flags,
+            *initializers,
+            "        iState := 10;",
+            "    END_IF;",
+            "10:",
+            "    IF CoUnit.GVL_coUnit.coUnitRunner.AllTestSuitesFinished THEN",
+            "        iState := 11;",
+            "    END_IF;",
+            "11:",
+            "    stResults := CoUnit.GVL_coUnit.coUnitRunner.TestResults.TestSuiteResults;",
+            "    iState := 12;",
+            "12:",
+            "    FOR i := 1 TO CoUnit.GVL_coUnit.NumberOfInitializedTestSuites DO",
+            *checks,
+            "    END_FOR;",
+            "END_CASE;",
+            "CoUnit.RUN();",
+            "END_PROGRAM",
+            "",
+        ]
+    )
     (application / "MUT_RUNNER.prg.st").write_text(body, encoding=ENCODING, newline="\n")
 
 
@@ -720,11 +738,7 @@ def _children_for(
     layout: Codesys4ProjectLayout,
     object_name: str,
 ) -> list[Codesys4SourceFile]:
-    return [
-        source
-        for source in layout.source_files
-        if source.parent_object_name == object_name
-    ]
+    return [source for source in layout.source_files if source.parent_object_name == object_name]
 
 
 def _with_terminator(contents: str, kind: str) -> str:
@@ -770,9 +784,7 @@ def _rename_pou_declaration(
     )
     renamed, count = pattern.subn(rf"\1{new_name}\2", contents, count=1)
     if count != 1:
-        raise Codesys4MutationError(
-            f"Could not rename native declaration for {original_name}"
-        )
+        raise Codesys4MutationError(f"Could not rename native declaration for {original_name}")
     return renamed
 
 
@@ -814,11 +826,7 @@ def _ignore_generated_directories(
 ) -> set[str]:
     """Keep generated CODESYS 4 caches out of retained mutant projects."""
     del directory
-    return {
-        name
-        for name in names
-        if name in _IGNORED_COPY_DIRECTORIES
-    }
+    return {name for name in names if name in _IGNORED_COPY_DIRECTORIES}
 
 
 def _find_source(
@@ -832,8 +840,7 @@ def _find_source(
     ]
     if len(matches) != 1:
         raise Codesys4MutationError(
-            f"Expected exactly one top-level native source for {object_name}, "
-            f"found {len(matches)}"
+            f"Expected exactly one top-level native source for {object_name}, found {len(matches)}"
         )
     return matches[0]
 
@@ -843,8 +850,7 @@ def _mutated_source(contents: str, mutant: Mutant) -> str:
     line_index = mutant.line - 1
     if line_index < 0 or line_index >= len(lines):
         raise Codesys4MutationError(
-            f"Mutation line is outside source file: {mutant.pou} "
-            f"(line {mutant.line})"
+            f"Mutation line is outside source file: {mutant.pou} (line {mutant.line})"
         )
 
     line = lines[line_index]
@@ -858,7 +864,7 @@ def _mutated_source(contents: str, mutant: Mutant) -> str:
         token_positions = [
             index
             for index in range(len(line) - len(token) + 1)
-            if line[index:index + len(token)].upper() == token.upper()
+            if line[index : index + len(token)].upper() == token.upper()
         ]
         # if there are multiple matches, try to find the one that is closest to the original column index
         if len(token_positions) != 1:

@@ -157,14 +157,10 @@ def discover_codesys4_project(path: str | Path) -> Codesys4ProjectLayout:
         source_files=source_files,
         libraries_path=_optional_file(application_root / "Libraries.json"),
         libraries_lock_path=_optional_file(application_root / "Libraries.lock.json"),
-        task_configuration_path=_optional_file(
-            application_root / "TaskConfiguration.json"
-        ),
+        task_configuration_path=_optional_file(application_root / "TaskConfiguration.json"),
         **_device_metadata(project_root),
         library_ids=_library_ids(application_root / "Libraries.json"),
-        library_placeholders=_library_placeholders(
-            application_root / "Libraries.json"
-        ),
+        library_placeholders=_library_placeholders(application_root / "Libraries.json"),
         task_groups=_task_groups(application_root / "TaskConfiguration.json"),
     )
 
@@ -183,7 +179,7 @@ def _resolve_project_root(path: Path) -> Path:
     )
     if len(candidates) != 1:
         raise Codesys4ProjectError(
-            f"Expected exactly one { _PROJECT_SUFFIX } directory in {resolved}, "
+            f"Expected exactly one {_PROJECT_SUFFIX} directory in {resolved}, "
             f"found {len(candidates)}"
         )
     return candidates[0]
@@ -258,7 +254,9 @@ def _infer_parent_object_name(source_path: Path) -> str | None:
 
 
 def _infer_folder_path(application_root: Path, source_path: Path) -> tuple[str, ...]:
-    relative_parts = to_normal_path(source_path).relative_to(to_normal_path(application_root)).parts[:-1]
+    relative_parts = (
+        to_normal_path(source_path).relative_to(to_normal_path(application_root)).parts[:-1]
+    )
     return tuple(part for part in relative_parts if not part.endswith("^"))
 
 
@@ -301,9 +299,7 @@ def _device_metadata(project_root: Path) -> dict[str, Any]:
             "device_version": str(identification["version"]),
         }
     except (OSError, KeyError, TypeError, ValueError) as error:
-        raise Codesys4ProjectError(
-            f"Invalid CODESYS 4 device metadata: {path}: {error}"
-        ) from error
+        raise Codesys4ProjectError(f"Invalid CODESYS 4 device metadata: {path}: {error}") from error
 
 
 def _library_ids(path: Path) -> tuple[str, ...]:
@@ -401,8 +397,7 @@ def _task_groups(path: Path) -> tuple[dict[str, object], ...]:
                     raise ValueError(f"invalid task watchdog settings: {task_name}")
                 if interval % 1000:
                     raise ValueError(
-                        f"task interval is not a whole number of milliseconds: "
-                        f"{task_name}"
+                        f"task interval is not a whole number of milliseconds: {task_name}"
                     )
                 normalized_tasks[task_name] = {
                     "type": task_type,

@@ -61,9 +61,7 @@ class Codesys4Materializer:
             layout.device_version,
         )
         if any(value is None for value in required_metadata):
-            raise ValueError(
-                "CODESYS 4 project does not provide complete device metadata"
-            )
+            raise ValueError("CODESYS 4 project does not provide complete device metadata")
         output = to_normal_path(Path(output_project).resolve())
         to_extended_path(output).parent.mkdir(parents=True, exist_ok=True)
 
@@ -113,9 +111,7 @@ class Codesys4Materializer:
             "placeholders": layout.library_placeholders,
             "tasks": layout.task_groups,
         }
-        digest.update(
-            json.dumps(metadata, sort_keys=True, default=list).encode(ENCODING)
-        )
+        digest.update(json.dumps(metadata, sort_keys=True, default=list).encode(ENCODING))
         for record in records:
             digest.update(str(record.source.relative_path).encode(ENCODING))
             digest.update(to_extended_path(record.source.path).read_bytes())
@@ -137,10 +133,9 @@ class Codesys4Materializer:
             return None
         if not isinstance(manifest, dict):  # damaged: valid JSON, but not a manifest
             return None
-        if (
-            manifest.get("manifest_version") != cls.MANIFEST_VERSION
-            or manifest.get("source_hash") != cls._source_hash(layout, records)
-        ):
+        if manifest.get("manifest_version") != cls.MANIFEST_VERSION or manifest.get(
+            "source_hash"
+        ) != cls._source_hash(layout, records):
             return None
         return manifest
 
@@ -203,7 +198,8 @@ class Codesys4Materializer:
         }
         self.manifest_path(output).write_text(
             json.dumps(manifest, indent=2),
-            encoding=ENCODING, newline="\n",
+            encoding=ENCODING,
+            newline="\n",
         )
         return MaterializationResult(
             project_path=output,

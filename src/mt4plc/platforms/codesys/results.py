@@ -76,10 +76,7 @@ class CoUnitResultParser:
             (True = tests passed = mutant survived, False = tests failed = mutant killed)
         """
         statuses = self.parse_xunit_statuses(xml_file_path)
-        return {
-            key: status is MutantStatus.LIVE
-            for key, status in statuses.items()
-        }
+        return {key: status is MutantStatus.LIVE for key, status in statuses.items()}
 
     def parse_xunit_statuses(
         self, xml_file_path: str, check_baseline: bool = True
@@ -106,14 +103,8 @@ class CoUnitResultParser:
                 continue
 
             key = (match.group(1).lower(), int(match.group(2)))
-            has_error = any(
-                _local_name(child.tag) == "error"
-                for child in testcase
-            )
-            failed = has_error or any(
-                _local_name(child.tag) == "failure"
-                for child in testcase
-            )
+            has_error = any(_local_name(child.tag) == "error" for child in testcase)
+            failed = has_error or any(_local_name(child.tag) == "failure" for child in testcase)
             outcome = (
                 MutantStatus.ERROR
                 if has_error

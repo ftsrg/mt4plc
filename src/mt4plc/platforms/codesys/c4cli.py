@@ -67,9 +67,7 @@ class Codesys4Cli:
         if not self.binary_path.is_file():
             raise Codesys4CliError(f"CODESYS 4 CLI not found: {self.binary_path}")
         if not application.is_dir():
-            raise Codesys4CliError(
-                f"CODESYS 4 application directory not found: {application}"
-            )
+            raise Codesys4CliError(f"CODESYS 4 application directory not found: {application}")
         target.mkdir(parents=True, exist_ok=True)
         log_file.parent.mkdir(parents=True, exist_ok=True)
 
@@ -127,7 +125,8 @@ class Codesys4Cli:
                     stderr,
                 )
             ),
-            encoding=ENCODING, newline="\n",
+            encoding=ENCODING,
+            newline="\n",
         )
         return Codesys4ValidationResult(
             success=success,

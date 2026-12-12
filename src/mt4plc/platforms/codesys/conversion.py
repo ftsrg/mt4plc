@@ -22,9 +22,7 @@ _HEADER = re.compile(
 _TERMINATOR = re.compile(
     r"(?im)^\s*END_(TYPE|PROGRAM|FUNCTION_BLOCK|FUNCTION|INTERFACE|METHOD|PROPERTY)\s*;?\s*$"
 )
-_ACCESSOR = re.compile(
-    r"(?ims)^\s*(GET|SET)\b[^\r\n]*(.*?)(?=^\s*(?:GET|SET)\b|\Z)"
-)
+_ACCESSOR = re.compile(r"(?ims)^\s*(GET|SET)\b[^\r\n]*(.*?)(?=^\s*(?:GET|SET)\b|\Z)")
 _EXPLICIT_ACCESSOR = re.compile(
     r"(?ims)^\s*PROPERTY_(GET|SET)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:"
     r"[^\r\n]*(.*?)(?=^\s*PROPERTY_(?:GET|SET)\b|\Z)"
@@ -137,9 +135,7 @@ def convert_source_file(
                 accessors=accessors,
             )
         if kind == "PROPERTY":
-            accessors = tuple(
-                _convert_accessor(match) for match in _ACCESSOR.finditer(body_source)
-            )
+            accessors = tuple(_convert_accessor(match) for match in _ACCESSOR.finditer(body_source))
             declaration = contents[header.start() : header.end()].strip()
         else:
             accessor_name = "GET" if kind.endswith("GET") else "SET"
@@ -190,7 +186,7 @@ def _declaration_end(body_source: str) -> int:
     )
     if var_blocks:
         return var_blocks[-1].end()
-    return 0  # pragma: no mutate - the body starts with the header's line break, which strip() drops
+    return 0  # pragma: no mutate - the body starts with a line break that strip() drops
 
 
 def _convert_accessor(match: re.Match[str]) -> Codesys4AccessorSource:

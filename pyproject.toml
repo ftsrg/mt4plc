@@ -83,20 +83,6 @@ extend-exclude = [
     "tests/fixtures",
 ]
 
-# Copied CODESYS modules (plan §9.0) keep the layout of the pinned old files, so that the phase 4
-# review can diff them against `git show <pin>:<path>` (plan §9.2). They are linted, not reformatted.
-[tool.ruff.format]
-exclude = [
-    "src/mt4plc/platforms/codesys/c4cli.py",
-    "src/mt4plc/platforms/codesys/conversion.py",
-    "src/mt4plc/platforms/codesys/harness.py",
-    "src/mt4plc/platforms/codesys/layout.py",
-    "src/mt4plc/platforms/codesys/materializer.py",
-    "src/mt4plc/platforms/codesys/plcservice.py",
-    "src/mt4plc/platforms/codesys/results.py",
-    "src/mt4plc/platforms/codesys/scriptengine.py",
-]
-
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PL", "PT", "C4", "RET"]
 ignore = [
@@ -113,7 +99,8 @@ known-first-party = ["mt4plc", "tests", "tools"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["PLC0415", "S101"]
-# The copied modules keep their pinned line breaks and control flow (see [tool.ruff.format] above).
+# The copied modules keep their pinned control flow (plan §9.0); they are formatted like the rest
+# since checkpoint 3 (one reformat commit), so long string lines may still exceed the limit.
 "src/mt4plc/platforms/codesys/{c4cli,conversion,harness,layout,materializer,plcservice,results,scriptengine}.py" = ["E501", "SIM102", "SIM108", "PLW1510", "RET505", "B023", "SIM105", "RUF005"]
 
 # ---------------------------------------------------------------- mypy

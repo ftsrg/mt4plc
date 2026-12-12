@@ -75,7 +75,7 @@ class PlcService:
                 ["sc.exe", "query", self.plc_service_name],
                 capture_output=True,
                 text=True,
-                errors="replace"
+                errors="replace",
             )
             for line in res.stdout.splitlines():
                 if "STATE" in line:
@@ -89,7 +89,9 @@ class PlcService:
     def _command(self, args: list[str]) -> subprocess.CompletedProcess[str] | None:
         """Run one stop/start command; ``None`` when it cannot be started."""
         try:
-            return subprocess.run(args, capture_output=True, text=True, errors="replace", check=False)
+            return subprocess.run(
+                args, capture_output=True, text=True, errors="replace", check=False
+            )
         except OSError as ex:
             self.on_log(f"   [Virtual PLC] Warning: could not run {args[0]}: {ex}")
             return None
@@ -111,13 +113,17 @@ class PlcService:
             )
         return message
 
-    def restart_codesys_control_service(self, timeout: float = 20.0, settle_delay: float = 3.0) -> bool:
+    def restart_codesys_control_service(
+        self, timeout: float = 20.0, settle_delay: float = 3.0
+    ) -> bool:
         """
         Restarts the CODESYS Control Win V3 - x64 virtual PLC service before test execution.
         Supports both elevated admin commands (sc.exe stop/start) and standard user sessions
         via CODESYSControlSysTray.exe fallback.
         """
-        self.on_log(f"[Virtual PLC] Restarting service '{self.plc_service_name}' before execution...")
+        self.on_log(
+            f"[Virtual PLC] Restarting service '{self.plc_service_name}' before execution..."
+        )
         st = self.get_codesys_service_status()
         self.on_log(f"   [Virtual PLC] Initial service status: {st}")
 
@@ -126,7 +132,9 @@ class PlcService:
             self.on_log("   [Virtual PLC] Stopping service...")
             res = self._command(["sc.exe", "stop", self.plc_service_name])
             # If access denied (error 5) or failed, fall back to CODESYSControlSysTray.exe
-            sc_failed = res is None or res.returncode != 0 or "FAILED 5" in (res.stdout + res.stderr)
+            sc_failed = (
+                res is None or res.returncode != 0 or "FAILED 5" in (res.stdout + res.stderr)
+            )
             if sc_failed:
                 if self._systray_usable():
                     self._command([str(self.plc_systray_bin), "stop"])
@@ -168,9 +176,13 @@ class PlcService:
         self.on_log(f"   [Virtual PLC] Status after start attempt: {final_st}")
 
         if final_st == "RUNNING":
-            self.on_log(f"   [Virtual PLC] Service '{self.plc_service_name}' is running. Settling for {settle_delay}s...")
+            self.on_log(
+                f"   [Virtual PLC] Service '{self.plc_service_name}' is running. Settling for {settle_delay}s..."
+            )
             time.sleep(settle_delay)
             return True
         else:
-            self.on_log(f"   [!] [Virtual PLC] Warning: Service '{self.plc_service_name}' status is {final_st} (expected RUNNING).")
+            self.on_log(
+                f"   [!] [Virtual PLC] Warning: Service '{self.plc_service_name}' status is {final_st} (expected RUNNING)."
+            )
             return False
