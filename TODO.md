@@ -530,6 +530,16 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       false kills. Options: (a) `_read` closes its stream in a `finally` after EOF (a change of
       the copied module beyond §9.0); (b) the S-U6 timeout tests wait for the reader threads
       (clean-room tester); (c) keep. Recommendation: (a), then rerun the `_run_script` mutants.
+      **Fixed in the code (author 2026-12-12, "fix the flake first"; branch `fix-drain-flake`,
+      `docs/phase-reports/fix-drain-flake.md`):** option (a). Each reader closes its stream in a
+      `finally`, and `collect` only joins; contract clause S-U10. The leaking test is
+      `TestSU6TimingAndTheMarker::test_the_timeout_check_is_greater_or_equal_to_the_deadline`
+      (timeout 0: the kill can land before the stand-in reads its parent, so it hangs its full
+      60 s holding the pipes). WSL, mutmut's `_run_script` test order, 4 parallel runs: 7 of 8
+      runs failed before, 0 of 40 failed with the `TextIOWrapper` warning after (1 of 40 failed
+      once on an unrelated `unclosed scandir iterator` warning, not reproduced). **Still open:**
+      the clean-room test of S-U10, then a triager rerun of the `_run_script` mutants (mutant
+      317 should then show as a survivor, decision 3).
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE
