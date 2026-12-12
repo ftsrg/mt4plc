@@ -40,6 +40,9 @@ is in [`docs/agent-execution.md`](docs/agent-execution.md). Open questions live 
 - Single runs are fine at any time, including unattended. **Batches over several projects need the
   author's approval** (ask; the author approves remotely).
 - Log every run (project, duration, result) in the phase report.
+- Never build inside `tests/fixtures`: copy the fixture to `build/` first and build the copy. A
+  build in place leaves git-ignored caches (`.library-cache`, `.compileContexts`, ...) that break
+  the tests that copy the fixture; `tests/test_fixtures_clean.py` fails and names them.
 - The virtual PLC service is started/stopped through `CODESYSControlSysTray.exe` (non-admin path),
   as in the campaign code.
 

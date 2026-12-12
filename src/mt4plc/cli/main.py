@@ -355,8 +355,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--mutants",
         default="live",
         choices=MUTANT_CHOICES,
-        help="the mutants to analyse: live ones only (default: %(default)s); mutants in a "
-        "METHOD or PROPERTY are skipped",
+        help="the mutants to analyse: live ones, and stale equivalents to refresh (default: "
+        "%(default)s); mutants in a METHOD or PROPERTY are skipped",
     )
     p.add_argument(
         "--nusmv-timeout",
@@ -374,7 +374,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--target",
         action="append",
         metavar="FB",
-        help="analyse the mutants live in these targets' scope, against them (repeatable)",
+        help="analyse the mutants live or stale-equivalent in these targets' scope, against "
+        "them (repeatable)",
     )
     p.set_defaults(handler=do_verify)
 

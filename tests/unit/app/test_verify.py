@@ -292,9 +292,18 @@ def test_nothing_selected(env: Env) -> None:
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
-        ({"mutants": "some"}, "--mutants: 'some': verify analyses live mutants only$"),
-        ({"mutants": "all"}, "--mutants: 'all': verify analyses live mutants only$"),
-        ({"mutants": "never-run"}, "--mutants: 'never-run': verify analyses live mutants only$"),
+        (
+            {"mutants": "some"},
+            "--mutants: 'some': verify analyses live mutants and stale equivalents only$",
+        ),
+        (
+            {"mutants": "all"},
+            "--mutants: 'all': verify analyses live mutants and stale equivalents only$",
+        ),
+        (
+            {"mutants": "never-run"},
+            "--mutants: 'never-run': verify analyses live mutants and stale equivalents only$",
+        ),
         ({"nusmv_timeout_s": 0}, "--nusmv-timeout must be a positive number of seconds"),
     ],
 )

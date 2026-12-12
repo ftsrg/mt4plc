@@ -12,6 +12,7 @@ from tools.gates import (
     Coverage,
     coverage_by_package,
     coverage_gate,
+    fresh_stats,
     main,
     mutation_gate,
     mutmut_patterns,
@@ -233,3 +234,65 @@ def test_main_suspicious_prints_names_and_needs_no_min(
     )
     with pytest.raises(SystemExit):
         main(["mutation", str(results)])
+
+
+# ====================================================================== fresh mutmut stats
+
+# A mutmut 3.10 stats file, shortened by hand (the keys stats.save_stats writes).
+STATS = {
+    "tests_by_mangled_function_name": {"mt4plc.app.verify.x__select": ["tests/unit/app/a.py::t1"]},
+    "duration_by_test": {"tests/unit/app/a.py::t1": 0.5, "tests/unit/app/b.py::t2": 1.25},
+    "stats_time": 42.0,
+    "function_hashes": {"mt4plc.app.verify.x__select": "abc"},
+    "test_file_hashes": {"tests/unit/app/a.py": "def"},
+}
+
+
+def _write_stats(folder: Path, data: object) -> bytes:
+    raw = json.dumps(data, indent=1).encode("utf-8")
+    (folder / "mutmut-stats.json").write_bytes(raw)
+    return raw
+
+
+def test_fresh_stats_empties_the_durations_and_keeps_the_rest(tmp_path: Path) -> None:
+    raw = _write_stats(tmp_path, STATS)
+    message = fresh_stats(tmp_path)
+    after = json.loads((tmp_path / "mutmut-stats.json").read_text(encoding="utf-8"))
+    assert after["duration_by_test"] == {}
+    assert {k: v for k, v in after.items() if k != "duration_by_test"} == {
+        k: v for k, v in STATS.items() if k != "duration_by_test"
+    }
+    assert (tmp_path / "mutmut-stats.json.prev").read_bytes() == raw
+    assert message == (
+        "fresh-stats: 2 tests forgotten; mutmut traces every test again "
+        "(previous stats in mutmut-stats.json.prev)"
+    )
+
+
+def test_fresh_stats_keeps_only_the_last_previous_file(tmp_path: Path) -> None:
+    (tmp_path / "mutmut-stats.json.prev").write_bytes(b"older")
+    raw = _write_stats(tmp_path, STATS)
+    fresh_stats(tmp_path)
+    assert (tmp_path / "mutmut-stats.json.prev").read_bytes() == raw
+
+
+def test_fresh_stats_without_a_stats_file_does_nothing(tmp_path: Path) -> None:
+    message = fresh_stats(tmp_path)
+    assert message == "fresh-stats: no mutmut-stats.json yet; mutmut collects the stats in full"
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("data", [[1, 2], {"stats_time": 1.0}, {"duration_by_test": []}])
+def test_fresh_stats_refuses_an_unknown_format_and_leaves_it(tmp_path: Path, data: object) -> None:
+    raw = _write_stats(tmp_path, data)
+    with pytest.raises(ValueError, match=r"not the mutmut 3\.10 stats format$"):
+        fresh_stats(tmp_path)
+    assert (tmp_path / "mutmut-stats.json").read_bytes() == raw
+    assert not (tmp_path / "mutmut-stats.json.prev").exists()
+
+
+def test_main_fresh_stats(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _write_stats(tmp_path, STATS)
+    assert main(["fresh-stats", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.startswith("fresh-stats: 2 tests forgotten;")
+    assert json.loads((tmp_path / "mutmut-stats.json").read_text("utf-8"))["duration_by_test"] == {}

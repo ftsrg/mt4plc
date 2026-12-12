@@ -12,7 +12,8 @@
 #
 # The clone lives in the WSL filesystem (~/mt4plc-mutate/<branch>) because mutmut on /mnt/c is
 # slow. It is synced by a local fetch. mutmut's cache (mutants/) and the venv are kept between
-# runs, so unchanged mutants are not rerun.
+# runs, so unchanged mutants are not rerun. The stats (which tests reach which function) are
+# collected fresh on every run; the last ones are kept as mutants/mutmut-stats.json.prev.
 set -euo pipefail
 # `wsl -- bash script` is not a login shell: add uv's default install folders to PATH.
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
@@ -35,6 +36,14 @@ git clean -q -f -d -x -e mutants -e .venv
 echo "mutate: $(git log -1 --format='%h %s') in $CLONE"
 
 uv sync -q --frozen --group mutation
+
+# Fresh stats on every run (author, checkpoint 6, 2026-12-12; provisional, TODO.md "Fresh mutmut
+# stats"). Kept stats made a function new since the last run, reached by unchanged tests, "no
+# tests". tools/gates.py fresh-stats copies the stats to mutmut-stats.json.prev and empties their
+# test durations, so mutmut traces every test again (one traced test run) but still resets the
+# cached results that test or config changes made wrong; the other cached results stay. Moving
+# the file aside would skip those resets (see gates.fresh_stats).
+uv run --no-sync python tools/gates.py fresh-stats mutants
 
 # `core` stands for the top-level modules (textfile.py, errors.py): tools/gates.py knows them.
 mapfile -t PATTERNS < <(uv run --no-sync python tools/gates.py patterns "${PACKAGES[@]}")

@@ -22,12 +22,14 @@ raising.
   1. Unless the status is `STOPPED`: `sc.exe stop <name>`; if that cannot be started (`OSError`,
      logged), exits non-zero or its output contains `FAILED 5` (access denied), and the systray
      binary is set and exists, runs `<systray> stop` (an `OSError` there is logged and ignored);
-     then polls the status every 0.5 s until `STOPPED` or until `timeout` seconds have passed.
+     then polls the status every 0.5 s until `STOPPED` or until `timeout` seconds have passed
+     (how a polling phase sleeps: "Polling" below).
      (Superseded by P-4b5: the stop phase waits `STOP_TIMEOUT_SECONDS` (120) seconds, not
      `timeout`.)
   2. `sc.exe start <name>`; on failure as above, `<systray> start:` (the colon is part of the
      argument).
-  3. Polls every 0.5 s until `RUNNING` or until `timeout` seconds have passed. Each of the two
+  3. Polls every 0.5 s until `RUNNING` or until `timeout` seconds have passed ("Polling" below).
+     Each of the two
      polling phases has its own `timeout`, so the whole call can take about `2 * timeout` (plus
      `settle_delay`).
      (Superseded by P-4b5: only the start phase uses `timeout`; the stop phase uses
@@ -41,6 +43,19 @@ raising.
   Never raises for a failed restart, a command that cannot run, or a failing status query: the
   caller decides (the runner raises `ToolFailure` on `False`).
   Progress lines go to `on_log`.
+
+**Polling** (checkpoint 6: the behaviour as the code has it). There is **no sleep before the
+first poll**: a polling phase notes the time and queries the status at once, right after the
+stop (or start) command and its systray fallback. While the phase's bound has not passed, it
+queries the status; a query that gives the wanted status (`STOPPED`, `RUNNING`) ends the phase
+at once, without a sleep; any other answer is followed by one `time.sleep(0.5)`, then the bound
+is checked again. The bound is checked before each poll, so the first poll always happens (for
+any bound above 0). The one extra status query after the stop polling ("Status after stop
+attempt") and the final status query after the start polling follow the phase with no sleep in
+between. The only other sleep is the settle sleep of step 4. So with a clock that advances only
+when the code sleeps, a phase whose first poll already sees the wanted status takes 0 s and no
+sleep, and a phase that never sees it makes `2 * bound` polls and `2 * bound` sleeps (bound a
+multiple of 0.5).
 
 Observed (phase 0, S3, non-elevated user): `sc.exe stop/start` exit 5 (`FAILED 5`, access
 denied); the systray's `start:` exits 1 although the service starts, which is why success is
@@ -155,15 +170,21 @@ as above; no real `sc.exe` is needed.
 - **P-V1 (how the commands are run).** Every command (the status query `sc.exe query <name>`,
   `sc.exe stop|start <name>`, `<systray> stop|start:`) is run with `subprocess.run` as an
   argument list, with stdout and stderr **captured** (`capture_output=True`) and read **as text**
-  (`text=True`) with **undecodable bytes replaced** (`errors="replace"`); the stop/start commands
-  also pass `check=False` (the status query passes no `check`). Observable with a fake
+  (`text=True`) with **undecodable bytes replaced** (`errors="replace"`). The stop/start commands
+  run with `check` **falsy**: the code passes `check=False`, but `subprocess.run`'s default is
+  also false and it tests `check` only for truth, so dropping the argument or passing
+  `check=None` changes nothing (equivalent mutants, below). Only "falsy" is pinned: a fake may
+  require that `check` is absent or false (a non-zero exit never raises `CalledProcessError`),
+  not that `check=False` is passed. The status query passes no `check`. Observable with a fake
   `subprocess.run` that behaves as the real one: it returns `stdout=None` and `stderr=None`
   unless the output is captured, and decodes the output bytes with the `errors` handler it is
   given (an unknown handler name raises `LookupError` once a byte cannot be decoded; no handler
   means `strict`, which raises `UnicodeDecodeError`). Then:
   - a status query whose output holds a byte that cannot be decoded (for example `b"\xff"` in
-    the `SERVICE_NAME` line, decoded as UTF-8 by the fake) still gives the state on its `STATE`
-    line (`RUNNING`, ...), not `UNKNOWN`;
+    the `SERVICE_NAME` line) still gives the state on its `STATE` line (`RUNNING`, ...), not
+    `UNKNOWN`. The module names no encoding (the real `subprocess.run` with `text=True` uses the
+    locale's preferred encoding); the test stand-in for `subprocess.run` decodes as UTF-8, in
+    which `\xff` is never valid, so it exercises the `errors` handler on any machine;
   - a stop or start command whose output holds such a byte does not raise: the restart goes
     on as for any other output of that command (for example `sc.exe stop` exiting 0 with such a
     byte in its output, and the service stopping, gives `True`);
@@ -188,7 +209,15 @@ as above; no real `sc.exe` is needed.
   command's first argument: `sc.exe` for the service commands, the systray path as given
   (`str(plc_systray_bin)`) for the systray, never the verb (`stop`, `start:`); `<error>` is
   `str()` of the exception. A status query that raises adds
-  `   [Virtual PLC] Warning querying service state: <error>`.
+  `   [Virtual PLC] Warning querying service state: <error>`, **once per failing query** (as the
+  code has it, checkpoint 6): the initial query, every poll of both polling phases, the extra
+  query after the stop polling and the final query each log their own warning when they fail,
+  right before the line that reports that query's status, if any (the warnings of the polls come
+  between line 3's `Stopping service...` or line 4 and the next listed line). So a status query
+  that always fails makes the number of lines depend on the bounds: with a clock that advances
+  only when the code sleeps and `STOP_TIMEOUT_SECONDS` 120, the initial query and 240 stop polls
+  and the extra query log 242 warnings, and then the P-4b1 `ToolFailure` is raised (status
+  `UNKNOWN`).
 - **P-V3 (the polling boundary).** (Superseded in part by P-4b4 and P-4b5: the stop phase's bound
   is `STOP_TIMEOUT_SECONDS`, not `timeout`, and a stop seen by the extra query passes, so the first
   example below no longer raises; the start-phase example stands.)

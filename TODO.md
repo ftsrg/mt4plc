@@ -335,7 +335,7 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
       instance name as assumed is for the phase 4b R6 `check`/`run` to show. If a suite name does
       not end with its instance name, the fallback is `FIND(...) > 0` with a following-character
       test. Recommendation: confirm on R6 before the next release.
-- [ ] **Build leftovers in a fixture break the R6 tests.** **(decided 2026-12-12, checkpoint 6: (b) a test with a clear message and (c) a rule in AGENTS.md; to do)** After the phase 4 merge, `nox -s tests`
+- [x] **Build leftovers in a fixture break the R6 tests.** **(decided 2026-12-12, checkpoint 6: (b) a test with a clear message and (c) a rule in AGENTS.md; done on branch checkpoint6-followups: `tests/test_fixtures_clean.py`, AGENTS.md "CODESYS")** After the phase 4 merge, `nox -s tests`
       on main failed (18 failed, 6 errors in `test_harness.py`, `test_harness_triage.py`,
       `test_runner.py`): `tests/fixtures/reference/R6_handmade/R6_handmade.fbsdev` held git-ignored
       `.library-cache/` and `Application.iecapp^/.compileContexts/` from a c4-cli build run on the
@@ -477,7 +477,7 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       (b) 90 s (the coordinator's first figure, little margin over 80 s); (c) make it a `.env`
       setting; (d) on a stop that hangs, kill the runtime process instead of failing.
       Recommendation: (a); revisit with (c) if a slower machine needs more.
-- [ ] **Stale mutmut stats after a merge** **(decided 2026-12-12, checkpoint 6: (a) always fresh stats; to do)** (gate tooling; phase 4b triage, round 2). `nox -s mutate`
+- [x] **Stale mutmut stats after a merge** **(decided 2026-12-12, checkpoint 6: (a) always fresh stats; done on branch checkpoint6-followups, provisional in how: see "Fresh mutmut stats" below)** (gate tooling; phase 4b triage, round 2). `nox -s mutate`
       keeps the clone's `mutants/mutmut-stats.json` (which tests reach which function), and
       mutmut collects stats again only for test files that changed. After the main merge, the
       run on 1094d96 reported 4 `results._local_name` mutants as "no tests" (a function new from
@@ -490,6 +490,26 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       results stay); (b) only when `src/` changed since the clone's previous commit; (c) keep,
       and let the triager rerun the undetected mutants with fresh stats (done here).
       Recommendation: (a).
+- [ ] **Fresh mutmut stats: emptied durations, not a moved file** (provisional, checkpoint 6
+      follow-ups; agreed with the coordinator, for the author to confirm). Moving
+      `mutants/mutmut-stats.json` aside, as answer (a) put it, makes mutmut 3.10 take its
+      full-run path (`collect_or_load_stats` with no file loaded), which skips
+      `_forget_tests_in_changed_files` (resets every cached verdict of a function an edited test
+      file covered), `_reset_results_for_test_changes` (reruns survived and no-tests mutants that
+      new tests reach) and `_apply_config_change_invalidation`. The cached verdicts would then
+      never be invalidated by test changes: a kill by a dropped test (the five `FB_Maß` tests,
+      the two contrived ones) would still count, and a triager's new killing test would not be
+      seen. Built instead: `tools/gates.py fresh-stats mutants` (called by `tools/mutate_wsl.sh`
+      before each run) copies the file to `mutmut-stats.json.prev` and empties its
+      `duration_by_test`, keeping every other key. mutmut lists the tests it has stats for as
+      the keys of `duration_by_test` (`runners/harness.collected_test_names`), so every test is
+      new and traced again, on the incremental path that keeps the three resets. Side effect:
+      every survived and no-tests mutant of a function some test reaches is rerun on each run
+      (`_reset_results_for_test_changes` with every test new); killed results stay. Not yet
+      seen in a real run (no mutation run in this package): the first `nox -s mutate` should
+      print "Found <all> new or changed tests, rerunning stats collection". Options: (a) keep
+      this; (b) the literal move, accepting the lost resets; (c) the literal move plus a reset
+      of every cached result (a full rerun each time). Recommendation: (a).
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE
@@ -665,7 +685,7 @@ Later:
       else equivalent if all are, else never-run. Stale: a dead verdict only when every dead
       target verdict is stale; any other when any target verdict is stale. Documented in
       `model/status.py`. Open only for confirmation.
-- [ ] **A stale `equivalent` verdict cannot be refreshed** **(decided 2026-12-12, checkpoint 6: (a) verify also takes stale equivalents; to do)** when its run verdict was `dead` or the
+- [x] **A stale `equivalent` verdict cannot be refreshed** **(decided 2026-12-12, checkpoint 6: (a) verify also takes stale equivalents; done on branch checkpoint6-followups, `app/verify._select`)** when its run verdict was `dead` or the
       mutant is not live: `verify --mutants` takes only `live` (author 2026-12-10), and the stale
       equivalent hides the live run verdict. A stale equivalent of a live mutant still counts as
       `equivalent (stale)`, not `live`, so verify does not select it. Options: (a) verify also takes
@@ -706,9 +726,11 @@ Later:
       rejects once used (see "SampleObjects source forms" under Phase 4b).
 - [ ] **Ask the PLCverif authors about the builtin library** (author, checkpoint 6): the CLI job does
       not resolve `LIMIT` or `INT_TO_REAL` although the jar ships `lib/builtin.scl` (all 23 R3 jobs).
-- [ ] **`plcservice` contract wording** (checkpoint 6: write the behaviour as found): P-V1's
-      `check=False` (only falsy is pinned), whether a sleep comes before the first status poll,
-      P-V2's warning per poll on a failing status query, and "decoded as UTF-8 by the fake".
+- [x] **`plcservice` contract wording** (checkpoint 6: write the behaviour as found; done on
+      branch checkpoint6-followups, doc only: P-V1, the new "Polling" paragraph, P-V2): P-V1's
+      `check=False` (only falsy is pinned), whether a sleep comes before the first status poll
+      (none: the first poll comes at once), P-V2's warning per poll on a failing status query,
+      and "decoded as UTF-8 by the fake" (now: the test stand-in decodes as UTF-8).
 - [ ] **Licence of mt4plc itself**: TBD (author). Needed before the repo is pushed to the research
       group's GitHub org. Constraint: compatible with fixtures that include GPLv3 sources.
 - [ ] **Fixture licences** (TBD, author): G4LTL-ST examples (R1, GPLv3 per the folder name), OSCAT

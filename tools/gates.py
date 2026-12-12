@@ -16,6 +16,11 @@
     The mutmut name patterns of the packages, one per line (``tools/mutate_wsl.sh`` passes them to
     ``mutmut run``).
 
+``python tools/gates.py fresh-stats <mutants dir>``
+    Makes the next ``mutmut run`` collect fresh stats (which tests reach which function) while
+    the cached mutant results stay (author, checkpoint 6, 2026-12-12; provisional, TODO.md "Fresh
+    mutmut stats"). ``tools/mutate_wsl.sh`` calls it before each run. See :func:`fresh_stats`.
+
 The package ``core`` is the top-level modules of ``mt4plc`` listed in ``CORE_MODULES``
 (``textfile.py``, ``errors.py``): the coverage and the mutation gate treat them as one package.
 
@@ -190,11 +195,57 @@ def mutation_gate(text: str, packages: list[str], minimum: float) -> list[str]:
     return lines
 
 
+# ====================================================================== mutmut stats
+
+STATS_FILE = "mutmut-stats.json"
+PREVIOUS_SUFFIX = ".prev"
+DURATIONS = "duration_by_test"
+
+
+def fresh_stats(mutants_dir: Path) -> str:
+    """Make the next ``mutmut run`` trace every test again; returns a line for the log.
+
+    Copies ``<mutants dir>/mutmut-stats.json`` to ``mutmut-stats.json.prev`` (byte for byte,
+    replacing the previous copy), then empties its ``duration_by_test`` and keeps every other key.
+
+    Why not move the file aside (provisional, TODO.md "Fresh mutmut stats"): mutmut 3.10 lists
+    the tests it has stats for as the keys of ``duration_by_test``
+    (``runners/harness.collected_test_names``), so with none listed every test is new and is
+    traced again (``collect_or_load_stats``, incremental path). That path still resets the
+    cached verdicts that test and config changes may have made wrong
+    (``_forget_tests_in_changed_files``, ``_reset_results_for_test_changes``,
+    ``_apply_config_change_invalidation``). Without the file, mutmut takes its full-run path,
+    which skips all three and keeps every cached verdict: a kill by a test since removed would
+    still count.
+
+    No stats file yet: nothing to do (mutmut collects them in full). A file that is not a JSON
+    object with ``duration_by_test`` raises ``ValueError`` and is left as it is.
+    """
+    stats = mutants_dir / STATS_FILE
+    if not stats.is_file():
+        return f"fresh-stats: no {STATS_FILE} yet; mutmut collects the stats in full"
+    raw = stats.read_bytes()
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get(DURATIONS), dict):
+        raise ValueError(f"{stats}: no {DURATIONS!r} object; not the mutmut 3.10 stats format")
+    traced = len(data[DURATIONS])
+    (mutants_dir / (STATS_FILE + PREVIOUS_SUFFIX)).write_bytes(raw)
+    data[DURATIONS] = {}
+    stats.write_text(json.dumps(data), encoding="utf-8", newline="\n")
+    return (
+        f"fresh-stats: {traced} tests forgotten; mutmut traces every test again "
+        f"(previous stats in {STATS_FILE}{PREVIOUS_SUFFIX})"
+    )
+
+
 # ====================================================================== entry point
 
 
 def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
+    if arguments[:1] == ["fresh-stats"] and len(arguments) == 2:
+        print(fresh_stats(Path(arguments[1])))
+        return 0
     if arguments[:1] == ["patterns"]:
         for pattern in mutmut_patterns(arguments[1:]):
             print(pattern)

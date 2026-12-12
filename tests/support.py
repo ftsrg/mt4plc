@@ -147,7 +147,8 @@ def write_project(root: Path, config: str = TWO_TARGETS_TOML, *, plan: bool = Fa
 def mark_live(root: Path, mutant_ids: Iterable[str] | None = None) -> None:
     """Record in ``root``'s session a run in which ``mutant_ids`` (default: every mutant) survived.
 
-    ``verify plcverif`` analyses live mutants only; this stands in for a run of the test suite.
+    ``verify plcverif`` analyses live mutants (and stale equivalents); this stands in for a run of
+    the test suite.
     """
     path = root / ".mt4plc" / "session.json"
     session = session_from_json(json.loads(path.read_text(encoding="utf-8")))

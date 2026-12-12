@@ -1,20 +1,25 @@
 """``verify plcverif`` (plan §3.5, §3.6): PLCverif equivalence checks of a selection of mutants.
 
 * ``--mutants`` takes only ``live`` (author, 2026-12-10): the mutants whose derived status is
-  live (excluded, obsolete, equivalent and never-run mutants have other statuses). Mutants of POUs
-  no configured target owns are not analysed. Mutants in a METHOD or PROPERTY are skipped, with a
-  message naming how many: the harness compares POU bodies (STEP 7 SCL has no methods), so they
-  could only be ``source_generation_error``.
+  live, and also those whose verdict is a stale ``equivalent`` (author, 2026-12-12), so that a
+  stale equivalence can be refreshed. Excluded, obsolete, never-run, dead and fresh equivalent
+  mutants are not analysed. Mutants of POUs no configured target owns are not analysed. Mutants
+  in a METHOD or PROPERTY are skipped, with a message naming how many: the harness compares POU
+  bodies (STEP 7 SCL has no methods), so they could only be ``source_generation_error`` (and so
+  they never get an ``equivalent`` verdict to go stale).
 * Verdicts are scoped per target (phase 6, author 2026-12-10). ``--target`` (repeatable) selects
-  the mutants that are live in the scope of those targets and analyses them against them only;
-  without it, the mutants that are live overall (:mod:`mt4plc.model.status`).
+  the mutants whose verdict in the scope of those targets is live or a stale equivalent, and
+  analyses them against them only; without it, the mutants whose overall verdict is
+  (:mod:`mt4plc.model.status`). A stale equivalent in another target's scope only does not count.
 * Each mutant is analysed against one target per command (provisional, TODO.md): among the
-  selected targets that own its POU and in whose scope it is live, the target whose FB is the
-  POU, else the first (config order) whose FB reaches the POU through its calls. A POU none of
-  them reaches (for example a helper only a METHOD or the test FB calls) gets
-  ``source_generation_error`` against the first, never a verdict. The result counts for that
-  target only: a shared POU that is equivalent for one target stays live overall while another
-  target's tests can still see it, and a second ``verify`` analyses it against that target.
+  selected targets that own its POU and in whose scope it is live (for a stale equivalent: whose
+  own verdict is the stale equivalent), the target whose FB is the POU, else the first (config
+  order) whose FB reaches the POU through its calls. A POU none of them reaches (for example a
+  helper only a METHOD or the test FB calls) gets ``source_generation_error`` against the first,
+  never a verdict. The result counts for that target only: a shared POU that is equivalent for
+  one target stays live overall while another target's tests can still see it, and a second
+  ``verify`` analyses it against that target. A new outcome other than ``equivalent`` ends the
+  stale equivalence: the target's run verdict shows again.
   See :mod:`mt4plc.plcverif.sources` for the comparison.
 * A PLCverif that is missing or does not start stops the command with ``ToolFailure`` (exit 4);
   the mutants analysed before it are saved first.
@@ -136,8 +141,12 @@ def tool_from_env(project_dir: Path, environ: Mapping[str, str] | None = None) -
 def _select(
     ws: Workspace, session: Session, resolve: Resolver, targets: Sequence[str]
 ) -> tuple[list[tuple[Mutant, Target]], int]:
-    """The live mutants to analyse, each with its target (see :func:`_owner`), and how many live
-    mutants in a METHOD or PROPERTY were skipped. ``targets``: the ``--target`` names (scope).
+    """The mutants to analyse, each with its target (see :func:`_owner`), and how many of them in
+    a METHOD or PROPERTY were skipped. ``targets``: the ``--target`` names (scope).
+
+    A mutant is taken when its verdict in scope is live or a stale ``equivalent``
+    (:func:`_wanted`). Its target is chosen among the owners whose own verdict is live, as before;
+    when none is (a stale equivalent), among those whose own verdict is a stale equivalent.
     """
     current = verdicts(ws, session, targets, current_state(ws, session))
     selected = select_targets(ws, targets)
@@ -146,22 +155,38 @@ def _select(
     for mutant in session.mutants:
         owners = owners_of(mutant.pou, selected)
         verdict = current[mutant.id]
-        if verdict.status is not MutantStatus.LIVE or not owners:
+        if not _wanted(verdict) or not owners:
             continue
         if mutant.ref.child is not None:
             skipped += 1
         else:
-            live = [t for t in owners if _live_for(verdict, t)]
-            chosen.append((mutant, _owner(mutant.pou, live or owners, resolve)))
+            live = [t for t in owners if _is(_own(verdict, t), MutantStatus.LIVE)]
+            stale = [
+                t for t in owners if _is(_own(verdict, t), MutantStatus.EQUIVALENT, stale=True)
+            ]
+            chosen.append((mutant, _owner(mutant.pou, live or stale or owners, resolve)))
     return chosen, skipped
 
 
-def _live_for(verdict: Verdict, target: Target) -> bool:
-    """Whether ``target``'s own verdict, one of those ``verdict`` combines, is live."""
-    return any(
-        v.status is MutantStatus.LIVE
-        for v in verdict.targets
-        if v.target is not None and v.target.upper() == target.fb.upper()
+def _wanted(verdict: Verdict) -> bool:
+    """Whether ``verify`` analyses a mutant with this verdict: live, or a stale equivalent."""
+    return _is(verdict, MutantStatus.LIVE) or _is(verdict, MutantStatus.EQUIVALENT, stale=True)
+
+
+def _is(verdict: Verdict | None, status: MutantStatus, *, stale: bool = False) -> bool:
+    """Whether ``verdict`` has ``status`` and, with ``stale``, is stale."""
+    return verdict is not None and verdict.status is status and (verdict.stale or not stale)
+
+
+def _own(verdict: Verdict, target: Target) -> Verdict | None:
+    """``target``'s own verdict, one of those ``verdict`` combines (``None`` if not among them)."""
+    return next(
+        (
+            v
+            for v in verdict.targets
+            if v.target is not None and v.target.upper() == target.fb.upper()
+        ),
+        None,
     )
 
 
@@ -227,7 +252,9 @@ def verify_plcverif(
     ``targets``: the ``--target`` names (all targets when empty).
     """
     if mutants not in MUTANT_CHOICES:
-        raise UsageError(f"--mutants: {mutants!r}: verify analyses live mutants only")
+        raise UsageError(
+            f"--mutants: {mutants!r}: verify analyses live mutants and stale equivalents only"
+        )
     if nusmv_timeout_s <= 0:
         raise UsageError("--nusmv-timeout must be a positive number of seconds")
     ws = open_workspace(config_path, services)

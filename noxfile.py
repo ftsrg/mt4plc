@@ -3,7 +3,10 @@
 * ``nox -s tests``: all non-integration tests with branch coverage (>= 90 % overall, >= 95 % per
   pure package), import-linter and the pragma check.
 * ``nox -s mutate -- <package> ...``: mutmut 3 inside WSL on a clone of the current branch's
-  committed HEAD, >= 85 % per package (plan §6.3). No packages: every mutated package.
+  committed HEAD, >= 85 % per package (plan §6.3). No packages: every mutated package. The
+  clone keeps mutmut's cached results between runs, but mutmut traces every test again on each
+  run (fresh stats; the last ones kept as ``mutants/mutmut-stats.json.prev``; see
+  ``tools/mutate_wsl.sh`` and ``tools/gates.py fresh-stats``).
 * ``nox -s gates``: tests, a full mutation run and the ANTLR sync check.
 """
 
