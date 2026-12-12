@@ -189,7 +189,7 @@ JOB_STAND_IN = r"""
         open(marker_path + ".tmp", "wb").write(bytes.fromhex(os.environ["MARKER_HEX"]))
         os.replace(marker_path + ".tmp", marker_path)
     if os.environ.get("HANG"):
-        hang(60)
+        hang(float(os.environ.get("HANG_SECONDS", "60")))
     if os.environ.get("SLEEP"):
         time.sleep(float(os.environ["SLEEP"]))
     sys.exit(int(os.environ.get("EXIT", "0")))
@@ -639,7 +639,12 @@ class TestSU6TimingAndTheMarker:
             scriptengine, "time", _TimeProxy(monotonic=lambda: 1000.0, sleep=lambda s: None)
         )
         with pytest.raises(RuntimeError) as caught:
-            adapter_for(tmp_path, HANG="1")._run_script(str(tmp_path / "p.project"), "pass\n")
+            # HANG_SECONDS: on POSIX the kill can land before the stand-in has read its parent's
+            # pid, and it then never sees the parent go away. It hangs for this long, with the
+            # pipes open, and ends by itself soon after (not 60 s later, in some other test).
+            adapter_for(tmp_path, HANG="1", HANG_SECONDS="8")._run_script(
+                str(tmp_path / "p.project"), "pass\n"
+            )
         assert str(caught.value).startswith("CODESYS script did not signal completion within")
 
     def test_before_the_deadline_there_is_no_timeout(

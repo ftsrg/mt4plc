@@ -42,8 +42,7 @@ def test_collect_returns_after_join_seconds_when_a_grandchild_keeps_the_pipes_op
         assert (stdout, stderr) == ("parent-out", "parent-err")
         assert elapsed < 8
     finally:
+        # The readers close the streams themselves when they end (contract S-U10); closing them
+        # here too is not needed, and could race with a reader that closes them at the same time.
         if pid_file.exists():
             _kill_pid(int(pid_file.read_text(encoding="utf-8")))
-        for stream in (process.stdout, process.stderr):
-            if stream is not None:
-                stream.close()
