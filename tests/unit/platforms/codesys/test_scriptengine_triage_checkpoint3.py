@@ -576,7 +576,7 @@ class TestSU6Traceback:
     def test_a_timeout_appends_the_error_file_unstripped(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 2)
+        monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 6)
         message = failure_message(tmp_path, OUT="OUT", ERR="ERR", ERR_HEX=hexed(E_PLAIN), HANG="1")
         assert message.startswith("CODESYS script did not signal completion within")
         assert "CODESYS output:\nOUT\nERR\nCODESYS script traceback:\n" + E_PLAIN in message
@@ -595,7 +595,7 @@ class TestSU6Traceback:
         elif mode == "marker":
             env.update(MARKER_HEX=hexed("3"), HANG="1")
         else:
-            monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 2)
+            monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 6)
             env["HANG"] = "1"
         # The stand-in is written first: under the Windows defaults its text file would get CRLF
         # line ends, and on POSIX `#!/bin/sh\r` is not an interpreter. The defaults apply from here.

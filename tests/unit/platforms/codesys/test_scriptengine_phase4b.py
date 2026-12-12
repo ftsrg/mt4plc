@@ -346,6 +346,12 @@ HANGS = """
     hang(60)
 """
 
+STILL_RUNNING_AFTER_THE_LIMIT = """
+    import sys
+    hang(120)  # the adapter kills it at the 1 s limit; a stall of seconds cannot end it first
+    sys.exit(0)
+"""
+
 ENDS_AFTER_TWO_SECONDS = """
     import sys
     hang(2)
@@ -429,7 +435,7 @@ class TestRunScriptTimeoutSeconds:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 1)
-        adapter = self._adapter(tmp_path, ENDS_AFTER_TWO_SECONDS)
+        adapter = self._adapter(tmp_path, STILL_RUNNING_AFTER_THE_LIMIT)
         with pytest.raises(RuntimeError, match=r"within 1 seconds\."):
             adapter._run_script(str(tmp_path / "p.project"), "pass\n")
 

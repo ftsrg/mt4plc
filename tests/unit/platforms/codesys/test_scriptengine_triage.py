@@ -512,7 +512,7 @@ class TestRunScriptWithTheStandIn:
     def test_a_timeout_with_an_error_file_removes_it(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 2)
+        monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 6)
         monkeypatch.setattr(scriptengine._Drain, "JOIN_SECONDS", 1.0)
         adapter = Codesys35Adapter(
             _stand_in(tmp_path, ERROR_FILE_STAND_IN),
@@ -554,7 +554,7 @@ class TestPosixOnly:
     def test_a_timeout_ends_the_started_process(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 2)
+        monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 6)
         monkeypatch.setattr(scriptengine._Drain, "JOIN_SECONDS", 1.0)
         body = """
             import json, os, time

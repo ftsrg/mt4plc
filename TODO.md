@@ -423,7 +423,7 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       and its variables are used qualified (`sampleGVL.step`). PLCverif needs plain
       `VAR_GLOBAL` and unqualified names, or a struct instance. `declarations()` returns the text
       as stored. Recommendation: the PLCverif step rewrites it (C decides how).
-- [ ] **Flaky clean-room process tests under load** **(decided 2026-12-12, checkpoint 6: the clean-room tester widens the stand-in margins; to do)**: `test_scriptengine.py::TestKillingTheTree`
+- [x] **Flaky clean-room process tests under load** **(decided 2026-12-12, checkpoint 6: the clean-room tester widens the stand-in margins; done 2026-12-12 on `cleanroom-timing-margins`: the TestKillingTheTree stand-in waits until killed (`hang(120)`, was 8 s) with a 6 s timeout (was 2 s); the `HANGING` tree test and the timeout/output test in `TestWaiting` use 6 s (was 3 s); S-4b4's "short class limit" test uses a stand-in that stays up until killed (was 2 s against 1 s); four tests that need the stand-in's output before a 2 s timeout now use 6 s (triage, triage_checkpoint3); assertions unchanged)**: `test_scriptengine.py::TestKillingTheTree`
       cases (taskkill stand-ins with 2 s timeouts) failed in several runs during phase 4b (one
       case per run, most often `test_a_taskkill_that_cannot_start_leaves_run_script_as_an_os_error`
       with a missing `rec.json`; once `test_a_timeout_kills_only_the_started_process_tree`, a
@@ -598,8 +598,8 @@ Phase 5b (open; see `docs/phase-reports/phase-5b.md`):
       first `;`, whitespace-only type or value accepted) are `xfail(strict=True)` until the tester
       rewrites them from clauses HAR-B1 and HAR-B2. *Done: the tester rewrote them in 33f2826; no
       `xfail` is left in `tests/unit/plcverif/` (checked by the triager).*
-- [ ] **Timing flake in `tests/unit/platforms/codesys/test_scriptengine.py::
-      test_a_timeout_kills_only_the_started_process_tree`** **(decided 2026-12-12, checkpoint 6: with the item on flaky process tests; to do)** (seen once in phase 5b's commit hook
+- [x] **Timing flake in `tests/unit/platforms/codesys/test_scriptengine.py::
+      test_a_timeout_kills_only_the_started_process_tree`** **(decided 2026-12-12, checkpoint 6: with the item on flaky process tests; done 2026-12-12: timeout 3 s -> 6 s, see the item on flaky process tests)** (seen once in phase 5b's commit hook
       while a PLCverif job loaded the machine; it passed on the retry). Not phase 5b's code.
       Recommendation: the codesys package's owner looks at its timing margin.
 - [x] **mutmut and `plcverif/cli.py`**: plan §6.3 excludes the subprocess wrapper from mutation.
