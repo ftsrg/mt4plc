@@ -173,20 +173,19 @@ def _wanted(verdict: Verdict) -> bool:
     return _is(verdict, MutantStatus.LIVE) or _is(verdict, MutantStatus.EQUIVALENT, stale=True)
 
 
-def _is(verdict: Verdict | None, status: MutantStatus, *, stale: bool = False) -> bool:
+def _is(verdict: Verdict, status: MutantStatus, *, stale: bool = False) -> bool:
     """Whether ``verdict`` has ``status`` and, with ``stale``, is stale."""
-    return verdict is not None and verdict.status is status and (verdict.stale or not stale)
+    return verdict.status is status and (verdict.stale or not stale)
 
 
-def _own(verdict: Verdict, target: Target) -> Verdict | None:
-    """``target``'s own verdict, one of those ``verdict`` combines (``None`` if not among them)."""
+def _own(verdict: Verdict, target: Target) -> Verdict:
+    """``target``'s own verdict, one of those ``verdict`` combines.
+
+    Every owner has one: ``verdicts`` combines, per mutant, one verdict per owner in the same
+    scope (``owners_of`` over ``select_targets``), each naming its target.
+    """
     return next(
-        (
-            v
-            for v in verdict.targets
-            if v.target is not None and v.target.upper() == target.fb.upper()
-        ),
-        None,
+        v for v in verdict.targets if v.target is not None and v.target.upper() == target.fb.upper()
     )
 
 
@@ -351,7 +350,7 @@ def verify_plcverif(
         workdir.mkdir(parents=True, exist_ok=True)
         (workdir / SUMMARY_FILE).write_text(
             json.dumps(items, indent=2) + "\n",
-            encoding=ENCODING,  # pragma: no mutate - json.dumps escapes non-ASCII: text is ASCII
+            encoding=ENCODING,
             newline="\n",
         )
     if failure is not None:

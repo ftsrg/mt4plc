@@ -34,9 +34,9 @@ def identity_key(
         fields,
         separators=(
             ",",
-            ":",  # pragma: no mutate - a JSON array has no key/value pairs: never used
+            ":",
         ),
-        ensure_ascii=False,  # pragma: no mutate - None is falsy, so it equals False
+        ensure_ascii=False,
     )
 
 
@@ -44,7 +44,7 @@ def mutant_id(
     ref: SourceRef, line: int, col: int, operator: str, original: str, replacement: str
 ) -> str:
     key = identity_key(ref, line, col, operator, original, replacement)
-    data = key.encode("utf-8")  # pragma: no mutate - "UTF-8" is utf-8
+    data = key.encode("utf-8")
     digest = hashlib.sha256(data).hexdigest()
     return ID_PREFIX + digest[:ID_HEX_DIGITS]
 

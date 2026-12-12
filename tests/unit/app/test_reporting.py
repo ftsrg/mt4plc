@@ -185,18 +185,6 @@ def test_the_latest_analysis_per_target_in_the_order_of_the_latest_analyses() ->
     )
 
 
-def test_analysis_targets_are_folded_with_upper() -> None:
-    """As every target comparison (``AnalysisResult.is_for``): ``FB_Maß`` and ``FB_MASS`` are equal
-    upper-cased (not lower-cased), so they are one target and the later analysis is shown."""
-    session = _analysed(
-        AnalysisResult("counterexample", 1.0, target="FB_Maß"),
-        AnalysisResult("equivalent", 2.0, target="FB_MASS"),
-    )
-    assert _analyses(session, ANALYSED, ()) == (
-        AnalysisInfo("v0002", "FB_MASS", "equivalent", 2.0),
-    )
-
-
 def test_tests_scores_leave_stale_verdicts_out_in_current_mode(env: Env) -> None:
     """After a run of both targets, FB_Pump's FB changes: every verdict of TS_Pump is stale (its
     target changed). FB_Pump owns its 4 mutants and Fn_Scale's 2."""

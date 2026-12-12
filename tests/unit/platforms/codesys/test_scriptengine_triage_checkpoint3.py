@@ -664,15 +664,6 @@ class _TimeProxy:
         return getattr(time, name)
 
 
-def test_su6_item6_contrived_a_marker_with_an_arabic_indic_digit_is_read_as_utf8(
-    tmp_path: Path,
-) -> None:
-    # Contrived (the author may drop it): U+0663 is a digit `int()` accepts. As UTF-8 it is the
-    # two bytes D9 A3: read as cp1252 they would not be an int, and the run would not fail with 3.
-    message = failure_message(tmp_path, MARKER_HEX=hexed("\u0663"), HANG="1")
-    assert message == "CODESYS script failed with exit code 3."
-
-
 # ----------------------------------------------------------------------------- S-U7 built-in open
 
 

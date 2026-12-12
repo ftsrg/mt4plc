@@ -44,10 +44,8 @@ def lock_dir(environ: Mapping[str, str]) -> Path:
 def _try_lock(handle: IO[bytes]) -> bool:  # pragma: no cover - OS lock primitive
     try:
         if sys.platform == "win32":
-            handle.seek(0)  # pragma: no mutate - runs only on Windows; mutmut runs in WSL
-            msvcrt.locking(  # pragma: no mutate - runs only on Windows; mutmut runs in WSL
-                handle.fileno(), msvcrt.LK_NBLCK, 1
-            )
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
         else:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
@@ -58,10 +56,8 @@ def _try_lock(handle: IO[bytes]) -> bool:  # pragma: no cover - OS lock primitiv
 def _unlock(handle: IO[bytes]) -> None:  # pragma: no cover - OS lock primitive
     try:
         if sys.platform == "win32":
-            handle.seek(0)  # pragma: no mutate - runs only on Windows; mutmut runs in WSL
-            msvcrt.locking(  # pragma: no mutate - runs only on Windows; mutmut runs in WSL
-                handle.fileno(), msvcrt.LK_UNLCK, 1
-            )
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
         else:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
     except OSError:

@@ -304,13 +304,11 @@ class _Drain:
 def _kill_tree(process: "subprocess.Popen[str]") -> None:
     """Kill ``process`` and the processes it started (the CODESYS.exe under ``cmd /c``)."""
     if os.name == "nt":
-        # pragma: no mutate start - runs only on Windows; mutmut runs in WSL
         subprocess.run(
             ["taskkill", "/F", "/T", "/PID", str(process.pid)],
             capture_output=True,
             check=False,
         )
-        # pragma: no mutate end - runs only on Windows; mutmut runs in WSL
     if process.poll() is None:
         process.kill()
 

@@ -103,4 +103,6 @@ copied code. No code change.
     `materialize` returns `reused=True` and does not run the build again. Read as cp1252 the same bytes would not decode
     (`Ł` is `C5 81` in UTF-8, and `81` is undefined in cp1252), so the manifest would count as
     damaged and the project would be built again. The text is contrived (mt4plc writes the
-    manifest in ASCII); the author may prefer to leave this mutant as a survivor.
+    manifest in ASCII). **This read half is not tested by author decision 2026-12-12**
+    (checkpoint 6): the test was dropped and its mutant is a survivor left on purpose
+    (`docs/phase-reports/checkpoint6-gates.md`).

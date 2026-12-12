@@ -351,7 +351,9 @@ stand-in" is the S-T7 executable; it can find the marker and error file paths in
      raises the timeout error.
   6. The marker is read as UTF-8, also under `windows_text_defaults`. A marker holding `٣`
      (U+0663, a digit that `int()` accepts) gives exit code 3, so a failure with exit code 3.
-     The text is contrived; the author may prefer to leave this mutant as a survivor.
+     The text is contrived. **Not tested by author decision 2026-12-12** (checkpoint 6): the
+     test was dropped and its mutant is a survivor left on purpose
+     (`docs/phase-reports/checkpoint6-gates.md`).
 - **S-U7 (built-in `open`: the script file and the recovered-build text).** The script file is
   written with the built-in `open(..., "w", encoding="utf-8", newline="\n")`.
   `validate_project_build` appends the recovered-build text with the built-in `open(..., "a",

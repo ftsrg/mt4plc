@@ -286,7 +286,7 @@ Phase 4 code review (open; see "Review fixes" in `docs/phase-reports/phase-4.md`
       to `backend.tool_backend` (no cover, with `ToolBackend`); (2) is gate clean-up work.
 
 Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-reports/phase-4.md`):
-- [ ] **Older exclusion rows hide killable mutants** **(decided 2026-12-12, checkpoint 6: (a) drop the pragmas, survivors left on purpose; to do)** (found 2026-12-10 while applying the author's
+- [x] **Older exclusion rows hide killable mutants** **(decided 2026-12-12, checkpoint 6: (a) drop the pragmas, survivors left on purpose; done on `checkpoint6-gates`: pragmas and rows gone, the 13 equivalents are survivors left on purpose, `docs/phase-reports/checkpoint6-gates.md`)** (found 2026-12-10 while applying the author's
       rule "no pragma hides a mutant a test kills", round 2 of the checkpoint 3 clean-up). Rows 11
       (fixed), and 50-52 of the first version (fixed) were removed. The same check (a static
       comparison of mutmut's mutants with and without pragmas) shows collateral in rows 1-8, 10 and 13:
@@ -297,7 +297,7 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
       `Session(..., None)` and the dropped arguments (row 10). Options: (a) drop each pragma and
       list the equivalent as a survivor left on purpose (as done for row 11); (b) keep. Recommendation:
       (a), by the owners of those files (`app/`: package A). Not changed here.
-- [ ] **Rows 53-55 now hide mutants that WSL tests can kill** **(decided 2026-12-12, checkpoint 6: (a) drop the three pragmas and rows; to do)** (triager, checkpoint 3 clean-up,
+- [x] **Rows 53-55 now hide mutants that WSL tests can kill** **(decided 2026-12-12, checkpoint 6: (a) drop the three pragmas and rows; done on `checkpoint6-gates`: all 120 mutants of the four functions killed, `docs/phase-reports/checkpoint6-gates.md`)** (triager, checkpoint 3 clean-up,
       2026-12-11). The three rows rest on "runs only on Windows; mutmut runs in WSL, where the
       block is never executed". That is no longer true. The H-U6 tests (`test_harness_checkpoint3.py`)
       run the `robocopy` block in WSL, with the module's `os` replaced (row 53). The lock tests of
@@ -324,7 +324,7 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
       `index == len(lines)` `_locations` finds nothing and the loop ends. A pragma would also hide
       `len(None)`, so it stays a survivor. Recommendation: (1) and (2) in phase 4b or the next
       `runner.py` change; (3) keep.
-- [ ] **Two contrived triage clauses** **(decided 2026-12-12, checkpoint 6: (b) drop the two tests, accept the two survivors; to do)** (checkpoint 3 clean-up): S-U6 item 6 (a marker holding
+- [x] **Two contrived triage clauses** **(decided 2026-12-12, checkpoint 6: (b) drop the two tests, accept the two survivors; done on `checkpoint6-gates`: tests dropped, clauses marked "not tested by author decision 2026-12-12"; see `docs/phase-reports/checkpoint6-gates.md` for the two mutants)** (checkpoint 3 clean-up): S-U6 item 6 (a marker holding
       `٣`, U+0663) and the read half of M-U2 (a manifest holding `Łódź`). Each kills one
       encoding mutant of a file that mt4plc itself writes in ASCII. Options: (a) the clean-room
       tester writes them; (b) the author accepts the two as survivors left on purpose.
@@ -510,6 +510,26 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       print "Found <all> new or changed tests, rerunning stats collection". Options: (a) keep
       this; (b) the literal move, accepting the lost resets; (c) the literal move plus a reset
       of every cached result (a full rerun each time). Recommendation: (a).
+      **First real runs (checkpoint6-gates, 2026-12-12):** every run printed "fresh-stats: 4118
+      tests forgotten" and mutmut "Found 4118 new or changed tests, rerunning stats collection"
+      (about 2.5 min at one job); the incremental path also named the changed test files. One
+      flaw: when a stats collection fails (here the `ResourceWarning` flake below), the stats file
+      stays emptied, and the next `fresh-stats` ("0 tests forgotten") copies that empty file
+      over `mutmut-stats.json.prev`, losing the last good stats (the run itself is still right).
+      Fix proposal: `fresh-stats` leaves `.prev` alone when the file has no durations.
+- [ ] **A `ResourceWarning` flake gives false kills in `scriptengine._run_script`** (triager,
+      checkpoint6-gates, 2026-12-12). `_Drain.collect` leaves a stream to its daemon reader
+      thread when the thread is still blocked (a grandchild holds the pipe, the S-U6 timeout
+      tests with `_short_drain_join`). When that thread ends later, the unclosed stream is
+      collected during whatever test then runs, and `filterwarnings = ["error"]` fails that test
+      (`PytestUnraisableExceptionWarning`). In WSL it broke 2 of 4 mutmut runs (clean tests,
+      stats), and in mutmut's per-mutant order of `_run_script`'s tests the **original** code
+      fails at `TestSU6Traceback::test_the_error_file_is_read_as_utf8_with_replacement[timeout]`
+      after 106 passes: every `_run_script` mutant no earlier test kills counts as killed
+      (`_run_script` 317 is one; how many others is unknown), so the `platforms` score may hold
+      false kills. Options: (a) `_read` closes its stream in a `finally` after EOF (a change of
+      the copied module beyond §9.0); (b) the S-U6 timeout tests wait for the reader threads
+      (clean-room tester); (c) keep. Recommendation: (a), then rerun the `_run_script` mutants.
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
 - [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE
@@ -705,7 +725,7 @@ Later:
       has a kill qualified by its test FB. A runner that reports `dead` without test names (none
       does today) would be recorded as `live` per target. Recommendation: keep; every runner
       reports the failing tests.
-- [ ] **Case-folding tests with non-ASCII target names** **(decided 2026-12-12, checkpoint 6: (b) drop the five tests, survivors left on purpose; to do)** (phase 6 triager). Five `.upper()` ->
+- [x] **Case-folding tests with non-ASCII target names** **(decided 2026-12-12, checkpoint 6: (b) drop the five tests, survivors left on purpose; done on `checkpoint6-gates`: the four test functions dropped; 3 of the 5 mutants survive, the two `history_targets` ones are killed by an ASCII test, `docs/phase-reports/checkpoint6-gates.md`)** (phase 6 triager). Five `.upper()` ->
       `.lower()` mutants (`status.history_targets` 2, `status.recorded_tests`,
       `reporting._analyses`, `JobHashes.__call__`) differ only for names whose upper and lower
       case fold differently, such as `FB_Maß` / `FB_MASS`. IEC identifiers are ASCII, but the
