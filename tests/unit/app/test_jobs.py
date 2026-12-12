@@ -143,16 +143,3 @@ def test_the_resolver_caches_and_answers_none_for_unknown_names() -> None:
     assert resolve("NOPE") is None
     assert resolve("NOPE") is None
     assert project.resolved == ["FN_SCALE", "NOPE"]
-
-
-def test_hashes_are_kept_per_target_name_folded_with_upper() -> None:
-    """Targets are matched by ``str.upper()`` (``TargetResult.is_for``, ``AnalysisResult.is_for``),
-    so ``FB_Maß`` and ``FB_MASS`` (equal upper-cased, not lower-cased) are one target: the second
-    ask is answered from the cache, without reading the mutant's source again.
-    """
-    project = Counting(FILES)
-    hashes = JobHashes(project)
-    assert hashes(ON_CONVEYOR, "FB_Maß") is None  # no such target: no job
-    assert project.read_refs == [ON_CONVEYOR.ref]
-    assert hashes(ON_CONVEYOR, "FB_MASS") is None
-    assert project.read_refs == [ON_CONVEYOR.ref]

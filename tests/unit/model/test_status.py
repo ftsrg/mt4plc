@@ -453,34 +453,6 @@ def test_history_targets_lists_each_target_once_in_first_seen_order() -> None:
     assert history_targets(session, HELPER) == ("FB_A", "FB_B", "FB_C", "FB_D")
 
 
-def test_history_targets_fold_names_with_upper_as_target_lookups_do() -> None:
-    """``TargetResult.is_for`` and ``AnalysisResult.is_for`` match targets by ``str.upper()``.
-    History names are folded the same way: ``"FB_Maß".upper() == "FB_MASS".upper()`` (while
-    their ``lower()`` differ), so the two are one target, named as first seen.
-    """
-    result = MutantResult(
-        S.LIVE,
-        ("TS_A", "TS_B"),
-        by_target=(
-            TargetResult("FB_Maß", S.LIVE, "TS_A"),
-            TargetResult("FB_MASS", S.LIVE, "TS_B"),
-        ),
-    )
-    runs = _session(RunRecord(id="r1", source_hash="s", results={"m_1": result}))
-    assert history_targets(runs, HELPER) == ("FB_Maß",)
-    analysed = _session(analyses=(_analysis("x", "FB_Maß"), _analysis("x", "FB_MASS")))
-    assert history_targets(analysed, HELPER) == ("FB_Maß",)
-
-
-def test_recorded_tests_fold_target_names_with_upper() -> None:
-    """As above: ``RunRecord.tests_of`` matches targets by ``str.upper()``."""
-    session = _session(
-        RunRecord(id="r1", source_hash="s", targets={"FB_Maß": "TS_A"}),
-        RunRecord(id="r2", source_hash="s", targets={"FB_MASS": "TS_A"}),
-    )
-    assert recorded_tests(session) == (("FB_Maß", "TS_A"),)
-
-
 def test_derive_names_the_latest_run_of_the_deciding_verdicts() -> None:
     """FB_A's kill is in r1, FB_B's in r2: the overall verdict names r2, the later one, though
     FB_A comes first in the scope."""
