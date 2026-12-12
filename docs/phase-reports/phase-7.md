@@ -116,6 +116,48 @@ filled `.env` (which an agent may not read; it can check the key names in `.env.
 CODESYS command an agent starts must be wrapped in `tools/codesys_lock.py` (AGENTS.md). Without
 CODESYS, the quick example (init, plans, empty report) runs as written.
 
+## New-user walkthrough
+
+A fresh agent followed `README.md` at 795091a as a new user, without reading the code, in this
+worktree's `build/walkthrough/` (its notes: `build/walkthrough/findings.md`, git-ignored). It
+reached a report.
+
+| Step | Command | Exit | Duration |
+|---|---|---|---|
+| R1 quick example | `init`, `plan import ... --origin llm:gpt-5.5:enhanced`, `plan render ...`, `report` | 0 each | about 1 s each |
+| R6 copy | `init` | 0 | about 1 s |
+| R6 | `check` (under `tools/codesys_lock.py`) | 0 | 485.6 s (stage `check` 484.5 s); `check ok: baseline passed, 26 objects` |
+| R6 | `mutants generate`, `mutants list --pou Fn_Clamp --with-source`, `mutants exclude m_212cbc36 ...` | 0 each | about 1 s each |
+| R6 | `run` (under the lock) | 0 | 470.7 s (prepare 316.6 s, execute 152.9 s) |
+| R6 | `report`, `report --json > report.json`, `report --html > report.html` | 0 each | about 1 s each |
+
+Result line of `run`: `run r0001: 28 mutants (compile_error 1, dead 22, live 5) with FB_Valve
+(TS_Valve), FB_Pump (TS_Pump)`. Report: `project: 29 mutants, 81.5 % | dead 22 | live 5 |
+compile_error 1 | ... | excluded 1`; FB_Valve 73.9 %, FB_Pump 66.7 %. Equal to the recorded R6
+run with `m_212cbc36` (live there) excluded.
+
+Fixes made in `README.md` from its findings:
+
+1. Quick example: the "target folder must not exist" note (otherwise `Copy-Item` nests the copy and
+   `init` says `session kept`); the excerpt marks what is left out (full `sha256:` plan ids, the
+   per-target report line, the empty `mutants:` section).
+2. Steps 3-5: the numbers now include step 3's exclusion (28 mutants run; 81.5 %, live 5,
+   excluded 1; FB_Valve 73.9 %), with the no-exclusion numbers (78.6 %, live 6, FB_Valve 70.8 %)
+   given once as a note.
+3. Step 4: the real output order of `run` (progress, then one `m_xxx: <status>` line per mutant,
+   then the summary), each line marked stdout or stderr.
+4. Step 3: the `8 mutants` footer of `mutants list`.
+5. Prerequisites: where to find `gateway` and `device` (Communication Settings in the CODESYS 3.5
+   IDE; the only gateway is used whatever its name); `check --no-baseline` as an optional smoke
+   test (the option exists: `mt4plc check --help`).
+6. Walkthrough preface: mt4plc takes the machine lock itself; contributors in this repository wrap
+   CODESYS commands in `tools/codesys_lock.py` because the guard hook blocks unwrapped ones.
+7. Timings: about 8 minutes each for `check` and `run` (8 to 9 for `check`).
+8. A tip that Windows PowerShell 5.1 shows redirected stderr progress lines as
+   `NativeCommandError` records, which is harmless.
+
+Links checked again after the fixes: 24 files, 0 broken (one same-file anchor, `#development`).
+
 ## nox
 
 `uv run nox -s tests` at the end (on a0023a8, the last docs commit before this report), exit 0, 8 min:
