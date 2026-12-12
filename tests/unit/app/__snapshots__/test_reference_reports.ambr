@@ -1,0 +1,529 @@
+# serializer version: 1
+# name: test_campaign_reference_report[R1_g4ltl_ex4][text]
+  '''
+  mt4plc report (codesys), scores: current, targets: all
+  project: 81 mutants, 32.1 % | dead 26 | live 55 | compile_error 0 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  target G4LTL_Example_IndustrialAutomation_Example4 (G4LTL_Example_IndustrialAutomation_Example4_Tests): 81 mutants, 32.1 % | dead 26 | live 55 | compile_error 0 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  tests and plans:
+    G4LTL_Example_IndustrialAutomation_Example4 G4LTL_Example_IndustrialAutomation_Example4_Tests [configured]: 81 mutants, 32.1 % | dead 26 | live 55 | never-run 0
+  lines:
+    G4LTL_Example_IndustrialAutomation_Example4.fb.st:22 9 mutants, 100.0 %  IF ((x0 = TRUE) AND  ( TRUE ) AND  (x2 = FALSE) AND  (x3 = FALSE)) THEN
+    G4LTL_Example_IndustrialAutomation_Example4.fb.st:24 19 mutants, 36.8 %  ELSIF ((x0 = FALSE) AND  (x1 = FALSE) AND  ( TRUE ) AND  ( TRUE )) OR ((x0 = FALSE) AND  (x1 = TRUE) AND  ( TRUE ) AND  (x3 = FALSE)) THEN
+    G4LTL_Example_IndustrialAutomation_Example4.fb.st:26 10 mutants, 100.0 %  ELSIF ((x0 = TRUE) AND  (x1 = FALSE) AND  (x2 = FALSE) AND  (x3 = TRUE)) THEN
+    G4LTL_Example_IndustrialAutomation_Example4.fb.st:28 43 mutants, 0.0 %  ELSIF ((x0 = FALSE) AND  (x1 = TRUE) AND  ( TRUE ) AND  (x3 = TRUE)) OR ((x0 = TRUE) AND  (x1 = FALSE) AND  (x2 = TRUE) AND  ( TRUE )) OR ((x0 = TRUE) AND  (x1 = TRUE) AND  (x2 = FALSE) AND  (x3 = TRUE)) OR ((x0 = TRUE) AND  (x1 = TRUE) AND  (x2 = TRUE) AND  ( TRUE )) THEN
+  mutants:
+    m_109d52d9 G4LTL_Example_IndustrialAutomation_Example4:22:13 ROR = -> <>: dead [r0001, <1 min ago]
+    m_8decb2e4 G4LTL_Example_IndustrialAutomation_Example4:22:21 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_d1c0953e G4LTL_Example_IndustrialAutomation_Example4:22:21 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_dbb1bfa6 G4LTL_Example_IndustrialAutomation_Example4:22:35 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_41d1313f G4LTL_Example_IndustrialAutomation_Example4:22:35 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_82bb9ec4 G4LTL_Example_IndustrialAutomation_Example4:22:44 ROR = -> <>: dead [r0001, <1 min ago]
+    m_d28ff8bb G4LTL_Example_IndustrialAutomation_Example4:22:53 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_fce6a576 G4LTL_Example_IndustrialAutomation_Example4:22:53 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_62ab7fe2 G4LTL_Example_IndustrialAutomation_Example4:22:62 ROR = -> <>: dead [r0001, <1 min ago]
+    m_2150e18a G4LTL_Example_IndustrialAutomation_Example4:24:16 ROR = -> <>: dead [r0001, <1 min ago]
+    m_2461552e G4LTL_Example_IndustrialAutomation_Example4:24:25 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_cb3fa05b G4LTL_Example_IndustrialAutomation_Example4:24:25 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_ec3988f2 G4LTL_Example_IndustrialAutomation_Example4:24:34 ROR = -> <>: live [r0001, <1 min ago]
+    m_e5558c56 G4LTL_Example_IndustrialAutomation_Example4:24:43 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_631e65a7 G4LTL_Example_IndustrialAutomation_Example4:24:43 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_1c1f1e70 G4LTL_Example_IndustrialAutomation_Example4:24:57 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_c5f4cb81 G4LTL_Example_IndustrialAutomation_Example4:24:57 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_58ded5e4 G4LTL_Example_IndustrialAutomation_Example4:24:72 LCR OR -> AND: live [r0001, <1 min ago]
+    m_a5cffe3d G4LTL_Example_IndustrialAutomation_Example4:24:72 LCR OR -> XOR: live [r0001, <1 min ago]
+    m_2a601abc G4LTL_Example_IndustrialAutomation_Example4:24:80 ROR = -> <>: live [r0001, <1 min ago]
+    m_9de43bdf G4LTL_Example_IndustrialAutomation_Example4:24:89 LCR AND -> OR: live [r0001, <1 min ago]
+    m_dc7b056d G4LTL_Example_IndustrialAutomation_Example4:24:89 LCR AND -> XOR: live [r0001, <1 min ago]
+    m_07f764e4 G4LTL_Example_IndustrialAutomation_Example4:24:98 ROR = -> <>: live [r0001, <1 min ago]
+    m_c392e64b G4LTL_Example_IndustrialAutomation_Example4:24:106 LCR AND -> OR: live [r0001, <1 min ago]
+    m_3189d6f7 G4LTL_Example_IndustrialAutomation_Example4:24:106 LCR AND -> XOR: live [r0001, <1 min ago]
+    m_3f2f03a1 G4LTL_Example_IndustrialAutomation_Example4:24:120 LCR AND -> OR: live [r0001, <1 min ago]
+    m_911132a7 G4LTL_Example_IndustrialAutomation_Example4:24:120 LCR AND -> XOR: live [r0001, <1 min ago]
+    m_1427888c G4LTL_Example_IndustrialAutomation_Example4:24:129 ROR = -> <>: live [r0001, <1 min ago]
+    m_48d54c53 G4LTL_Example_IndustrialAutomation_Example4:26:16 ROR = -> <>: dead [r0001, <1 min ago]
+    m_b4860b90 G4LTL_Example_IndustrialAutomation_Example4:26:24 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_d18e103e G4LTL_Example_IndustrialAutomation_Example4:26:24 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_dde4c98f G4LTL_Example_IndustrialAutomation_Example4:26:33 ROR = -> <>: dead [r0001, <1 min ago]
+    m_af953e24 G4LTL_Example_IndustrialAutomation_Example4:26:42 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_50cf3134 G4LTL_Example_IndustrialAutomation_Example4:26:42 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_0d8cb8f9 G4LTL_Example_IndustrialAutomation_Example4:26:51 ROR = -> <>: dead [r0001, <1 min ago]
+    m_55f8b8f9 G4LTL_Example_IndustrialAutomation_Example4:26:60 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_ccb4c365 G4LTL_Example_IndustrialAutomation_Example4:26:60 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_d4252dab G4LTL_Example_IndustrialAutomation_Example4:26:69 ROR = -> <>: dead [r0001, <1 min ago]
+    m_6dd272a7 G4LTL_Example_IndustrialAutomation_Example4:28:16 ROR = -> <>: live [r0001, <1 min ago]
+    m_ed4f073f G4LTL_Example_IndustrialAutomation_Example4:28:25 LCR AND -> OR: live [r0001, <1 min ago]
+    m_14b50f17 G4LTL_Example_IndustrialAutomation_Example4:28:25 LCR AND -> XOR: live [r0001, <1 min ago]
+    m_19a73f51 G4LTL_Example_IndustrialAutomation_Example4:28:34 ROR = -> <>: live [r0001, <1 min ago]
+    m_c6fc2d54 G4LTL_Example_IndustrialAutomation_Example4:28:42 LCR AND -> OR: live [r0001, <1 min ago]
+    m_a3e04bb9 G4LTL_Example_IndustrialAutomation_Example4:28:42 LCR AND -> XOR: live [r0001, <1 min ago]
+    m_9685774b G4LTL_Example_IndustrialAutomation_Example4:28:56 LCR AND -> OR: live [r0001, <1 min ago]
+    m_7a5179b0 G4LTL_Example_IndustrialAutomation_Example4:28:56 LCR AND -> XOR: live [r0001, <1 min ago]
+    m_341d8bbf G4LTL_Example_IndustrialAutomation_Example4:28:65 ROR = -> <>: live [r0001, <1 min ago]
+    m_2753e12c G4LTL_Example_IndustrialAutomation_Example4:28:74 LCR OR -> AND: live [r0001, <1 min ago]
+    m_76dda6a5 G4LTL_Example_IndustrialAutomation_Example4:28:74 LCR OR -> XOR: live [r0001, <1 min ago]
+    m_2a847a71 G4LTL_Example_IndustrialAutomation_Example4:28:82 ROR = -> <>: live [r0001, <1 min ago]
+    m_e2743ae6 G4LTL_Example_IndustrialAutomation_Example4:28:90 LCR AND -> OR: live [r0001, <1 min ago]
+    m_f9a1121d G4LTL_Example_IndustrialAutomation_Example4:28:90 LCR AND -> XOR: live [r0001, <1 min ago]
+    m_eafa3493 G4LTL_Example_IndustrialAutomation_Example4:28:99 ROR = -> <>: live [r0001, <1 min ago]
+    m_94920f23 G4LTL_Example_IndustrialAutomation_Example4:28:108 LCR AND -> OR: live [r0001, <1 min ago]
+    m_bda45837 G4LTL_Example_IndustrialAutomation_Example4:28:108 LCR AND -> XOR: live [r0001, <1 min ago]
+    m_aa769977 G4LTL_Example_IndustrialAutomation_Example4:28:117 ROR = -> <>: live [r0001, <1 min ago]
+    m_841448bc G4LTL_Example_IndustrialAutomation_Example4:28:125 LCR AND -> OR: live [r0001, <1 min ago]
+    m_3a3a7709 G4LTL_Example_IndustrialAutomation_Example4:28:125 LCR AND -> XOR: live [r0001, <1 min ago]
+    m_c8143363 G4LTL_Example_IndustrialAutomation_Example4:28:140 LCR OR -> AND: live [r0001, <1 min ago]
+    m_e3b7c3a0 G4LTL_Example_IndustrialAutomation_Example4:28:140 LCR OR -> XOR: live [r0001, <1 min ago]
+    m_749b2916 G4LTL_Example_IndustrialAutomation_Example4:28:148 ROR = -> <>: live [r0001, <1 min ago]
+    m_d3198ad6 G4LTL_Example_IndustrialAutomation_Example4:28:156 LCR AND -> OR: live [r0001, <1 min ago]
+    m_818a399b G4LTL_Example_IndustrialAutomation_Example4:28:156 LCR AND -> XOR: live [r0001, <1 min ago]
+    m_2ef8e48e G4LTL_Example_IndustrialAutomation_Example4:28:165 ROR = -> <>: live [r0001, <1 min ago]
+    m_852866f8 G4LTL_Example_IndustrialAutomation_Example4:28:173 LCR AND -> OR: live [r0001, <1 min ago]
+    m_8046026a G4LTL_Example_IndustrialAutomation_Example4:28:173 LCR AND -> XOR: live [r0001, <1 min ago]
+    m_95e54e48 G4LTL_Example_IndustrialAutomation_Example4:28:182 ROR = -> <>: live [r0001, <1 min ago]
+    m_4d537fee G4LTL_Example_IndustrialAutomation_Example4:28:191 LCR AND -> OR: live [r0001, <1 min ago]
+    m_8e798ae3 G4LTL_Example_IndustrialAutomation_Example4:28:191 LCR AND -> XOR: live [r0001, <1 min ago]
+    m_de4d9285 G4LTL_Example_IndustrialAutomation_Example4:28:200 ROR = -> <>: live [r0001, <1 min ago]
+    m_f0e46692 G4LTL_Example_IndustrialAutomation_Example4:28:209 LCR OR -> AND: live [r0001, <1 min ago]
+    m_3fc03343 G4LTL_Example_IndustrialAutomation_Example4:28:209 LCR OR -> XOR: live [r0001, <1 min ago]
+    m_ac995b6a G4LTL_Example_IndustrialAutomation_Example4:28:217 ROR = -> <>: live [r0001, <1 min ago]
+    m_0d26c1a0 G4LTL_Example_IndustrialAutomation_Example4:28:225 LCR AND -> OR: live [r0001, <1 min ago]
+    m_e9ae9dbb G4LTL_Example_IndustrialAutomation_Example4:28:225 LCR AND -> XOR: live [r0001, <1 min ago]
+    m_93c97a2a G4LTL_Example_IndustrialAutomation_Example4:28:234 ROR = -> <>: live [r0001, <1 min ago]
+    m_fb0baf1c G4LTL_Example_IndustrialAutomation_Example4:28:242 LCR AND -> OR: live [r0001, <1 min ago]
+    m_d3432c18 G4LTL_Example_IndustrialAutomation_Example4:28:242 LCR AND -> XOR: live [r0001, <1 min ago]
+    m_e9a9b0a7 G4LTL_Example_IndustrialAutomation_Example4:28:251 ROR = -> <>: live [r0001, <1 min ago]
+    m_d6b100b7 G4LTL_Example_IndustrialAutomation_Example4:28:259 LCR AND -> OR: live [r0001, <1 min ago]
+    m_cad56221 G4LTL_Example_IndustrialAutomation_Example4:28:259 LCR AND -> XOR: live [r0001, <1 min ago]
+  
+  '''
+# ---
+# name: test_campaign_reference_report[R2_gen_bit][text]
+  '''
+  mt4plc report (codesys), scores: current, targets: all
+  project: 25 mutants, 96.0 % | dead 24 | live 1 | compile_error 0 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  target GEN_BIT (GEN_BIT_Tests): 25 mutants, 96.0 % | dead 24 | live 1 | compile_error 0 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  tests and plans:
+    GEN_BIT GEN_BIT_Tests [configured]: 25 mutants, 96.0 % | dead 24 | live 1 | never-run 0
+  lines:
+    GEN_BIT.fb.st:30 3 mutants, 100.0 %  IF clk AND NOT rst THEN
+    GEN_BIT.fb.st:31 5 mutants, 80.0 %  run := (rep = 0) OR (rx <= rep);
+    GEN_BIT.fb.st:34 1 mutants, 100.0 %  IF cnt = steps THEN
+    GEN_BIT.fb.st:39 1 mutants, 100.0 %  IF cnt = 0 THEN
+    GEN_BIT.fb.st:47 2 mutants, 100.0 %  IF (cnt < steps) THEN
+    GEN_BIT.fb.st:59 2 mutants, 100.0 %  cnt := cnt +1;
+    GEN_BIT.fb.st:60 6 mutants, 100.0 %  IF (cnt = steps) AND (rep <> 0) THEN rx := rx +1; END_IF;
+    GEN_BIT.fb.st:61 5 mutants, 100.0 %  IF (rx > rep) AND (rep <> 0) THEN run := FALSE; END_IF;
+  mutants:
+    m_2df5b5e2 GEN_BIT:30:10 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_4e7f8c39 GEN_BIT:30:10 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_01767747 GEN_BIT:30:14 LCR NOT -> : dead [r0001, <1 min ago]
+    m_e7623e55 GEN_BIT:31:16 ROR = -> <>: dead [r0001, <1 min ago]
+    m_f9c44a12 GEN_BIT:31:21 LCR OR -> AND: dead [r0001, <1 min ago]
+    m_3b904de5 GEN_BIT:31:21 LCR OR -> XOR: live [r0001, <1 min ago]
+    m_705cebbd GEN_BIT:31:28 ROR <= -> >: dead [r0001, <1 min ago]
+    m_33e017f6 GEN_BIT:31:28 ROR <= -> <: dead [r0001, <1 min ago]
+    m_a85813f2 GEN_BIT:34:12 ROR = -> <>: dead [r0001, <1 min ago]
+    m_cfedafd0 GEN_BIT:39:12 ROR = -> <>: dead [r0001, <1 min ago]
+    m_13f5ef72 GEN_BIT:47:13 ROR < -> >=: dead [r0001, <1 min ago]
+    m_45b218df GEN_BIT:47:13 ROR < -> <=: dead [r0001, <1 min ago]
+    m_b8aaf506 GEN_BIT:59:16 AOR + -> -: dead [r0001, <1 min ago]
+    m_c76077c5 GEN_BIT:59:16 AOR + -> *: dead [r0001, <1 min ago]
+    m_b910326f GEN_BIT:60:13 ROR = -> <>: dead [r0001, <1 min ago]
+    m_85d538bc GEN_BIT:60:22 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_7d5026ea GEN_BIT:60:22 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_158e2fee GEN_BIT:60:31 ROR <> -> =: dead [r0001, <1 min ago]
+    m_36180aae GEN_BIT:60:51 AOR + -> -: dead [r0001, <1 min ago]
+    m_87ec423f GEN_BIT:60:51 AOR + -> *: dead [r0001, <1 min ago]
+    m_18d22eed GEN_BIT:61:12 ROR > -> >=: dead [r0001, <1 min ago]
+    m_a64c00e4 GEN_BIT:61:12 ROR > -> <=: dead [r0001, <1 min ago]
+    m_2260b0dd GEN_BIT:61:19 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_7fb04074 GEN_BIT:61:19 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_579df59c GEN_BIT:61:28 ROR <> -> =: dead [r0001, <1 min ago]
+  
+  '''
+# ---
+# name: test_campaign_reference_report[R3_ft_avg][text]
+  '''
+  mt4plc report (codesys), scores: current, targets: all
+  project: 23 mutants, 43.5 % | dead 10 | live 13 | compile_error 0 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  target FT_AVG (FT_AVG_Tests): 23 mutants, 43.5 % | dead 10 | live 13 | compile_error 0 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  tests and plans:
+    FT_AVG FT_AVG_Tests [configured]: 23 mutants, 43.5 % | dead 10 | live 13 | never-run 0
+  lines:
+    DELAY.fb.st:22 2 mutants, 0.0 %  stop := LIMIT(0,N,32) - 1;
+    DELAY.fb.st:23 3 mutants, 0.0 %  IF rst OR NOT init THEN
+    DELAY.fb.st:28 2 mutants, 0.0 %  ELSIF stop < 0 THEN
+    FT_AVG.fb.st:23 3 mutants, 100.0 %  IF NOT init OR rst THEN
+    FT_AVG.fb.st:31 7 mutants, 100.0 %  avg := avg + (in - buff.out ) / INT_TO_REAL(N);
+    INC1.fn.st:8 4 mutants, 0.0 %  IF X >= N - 1 THEN
+    INC1.fn.st:11 2 mutants, 0.0 %  INC1 := X + 1;
+  mutants:
+    m_530514bd FT_AVG:23:5 LCR NOT -> : dead [r0001, <1 min ago]
+    m_11d11890 FT_AVG:23:14 LCR OR -> AND: dead [r0001, <1 min ago]
+    m_5c234e10 FT_AVG:23:14 LCR OR -> XOR: dead [r0001, <1 min ago]
+    m_80982568 FT_AVG:31:14 AOR + -> -: dead [r0001, <1 min ago]
+    m_5aee4796 FT_AVG:31:14 AOR + -> *: dead [r0001, <1 min ago]
+    m_c5517837 FT_AVG:31:20 AOR - -> +: dead [r0001, <1 min ago]
+    m_59880277 FT_AVG:31:20 AOR - -> *: dead [r0001, <1 min ago]
+    m_d926f41e FT_AVG:31:33 AOR / -> +: dead [r0001, <1 min ago]
+    m_cc00b86d FT_AVG:31:33 AOR / -> -: dead [r0001, <1 min ago]
+    m_20a03fd3 FT_AVG:31:33 AOR / -> *: dead [r0001, <1 min ago]
+    m_ed43670a DELAY:22:24 AOR - -> +: live [r0001, <1 min ago]
+    m_d37809b2 DELAY:22:24 AOR - -> *: live [r0001, <1 min ago]
+    m_3e93ff81 DELAY:23:9 LCR OR -> AND: live [r0001, <1 min ago]
+    m_4cc3814b DELAY:23:9 LCR OR -> XOR: live [r0001, <1 min ago]
+    m_2c6eb00c DELAY:23:12 LCR NOT -> : live [r0001, <1 min ago]
+    m_b9121a00 DELAY:28:13 ROR < -> >=: live [r0001, <1 min ago]
+    m_d2090034 DELAY:28:13 ROR < -> <=: live [r0001, <1 min ago]
+    m_1778422d INC1:8:7 ROR >= -> >: live [r0001, <1 min ago]
+    m_98fd0906 INC1:8:7 ROR >= -> <: live [r0001, <1 min ago]
+    m_de4d4dc5 INC1:8:12 AOR - -> +: live [r0001, <1 min ago]
+    m_5e2502ba INC1:8:12 AOR - -> *: live [r0001, <1 min ago]
+    m_b172bb4e INC1:11:13 AOR + -> -: live [r0001, <1 min ago]
+    m_3aa5aa46 INC1:11:13 AOR + -> *: live [r0001, <1 min ago]
+  
+  '''
+# ---
+# name: test_campaign_reference_report[R4_gen_sin][text]
+  '''
+  mt4plc report (codesys), scores: current, targets: all
+  project: 29 mutants, 64.0 % | dead 16 | live 9 | compile_error 0 | equivalent 0 | excluded 4 | never-run 0 | obsolete 0 | stale 0
+  target GEN_SIN (GEN_SIN_Tests): 29 mutants, 64.0 % | dead 16 | live 9 | compile_error 0 | equivalent 0 | excluded 4 | never-run 0 | obsolete 0 | stale 0
+  tests and plans:
+    GEN_SIN GEN_SIN_Tests [configured]: 29 mutants, 64.0 % | dead 16 | live 9 | never-run 0
+  lines:
+    GEN_SIN.fb.st:19 2 mutants, 0.0 %  tx:= UDINT_TO_TIME(T_PLC_MS(en:=true)) - last;
+    GEN_SIN.fb.st:22 4 mutants, 25.0 %  IF dl < 0.0 THEN dl := 1.0 - dl; END_IF;
+    GEN_SIN.fb.st:25 1 mutants, 0.0 %  IF NOT init THEN
+    GEN_SIN.fb.st:32 2 mutants, 50.0 %  IF tx >= pt THEN
+    GEN_SIN.fb.st:33 2 mutants, 0.0 %  last := last + pt;
+    GEN_SIN.fb.st:34 2 mutants, 0.0 %  tx := tx - pt;
+    GEN_SIN.fb.st:38 9 mutants, 87.5 %  IF pt > t#0s THEN temp := SIN(6.283185307179586476 * TIME_TO_REAL(tx + multime(pt, dl)) / TIME_TO_REAL(pt)); END_IF;
+    GEN_SIN.fb.st:39 6 mutants, 100.0 %  out := am * 0.5 *  temp + os;
+    GEN_SIN.fb.st:42 1 mutants, 100.0 %  q := NOT sign_R(temp);
+  mutants:
+    m_f1cdb00e GEN_SIN:19:42 AOR - -> +: live [r0001, <1 min ago]
+    m_e8e848c7 GEN_SIN:19:42 AOR - -> *: excluded
+    m_3733b0aa GEN_SIN:22:9 ROR < -> >=: dead [r0001, <1 min ago]
+    m_e62a622b GEN_SIN:22:9 ROR < -> <=: live [r0001, <1 min ago]
+    m_ff5da6f7 GEN_SIN:22:30 AOR - -> +: live [r0001, <1 min ago]
+    m_cce36a9c GEN_SIN:22:30 AOR - -> *: live [r0001, <1 min ago]
+    m_1df79a52 GEN_SIN:25:6 LCR NOT -> : live [r0001, <1 min ago]
+    m_8588482c GEN_SIN:32:9 ROR >= -> >: live [r0001, <1 min ago]
+    m_5ba8f266 GEN_SIN:32:9 ROR >= -> <: dead [r0001, <1 min ago]
+    m_1592ec5a GEN_SIN:33:17 AOR + -> -: live [r0001, <1 min ago]
+    m_e8624a6d GEN_SIN:33:17 AOR + -> *: excluded
+    m_ffbc3a3d GEN_SIN:34:13 AOR - -> +: live [r0001, <1 min ago]
+    m_508bdc93 GEN_SIN:34:13 AOR - -> *: excluded
+    m_f43c040f GEN_SIN:38:9 ROR > -> >=: live [r0001, <1 min ago]
+    m_e083336d GEN_SIN:38:9 ROR > -> <=: dead [r0001, <1 min ago]
+    m_63855cbd GEN_SIN:38:54 AOR * -> +: dead [r0001, <1 min ago]
+    m_2dc9354b GEN_SIN:38:54 AOR * -> -: dead [r0001, <1 min ago]
+    m_eac580f0 GEN_SIN:38:72 AOR + -> -: dead [r0001, <1 min ago]
+    m_a7150d14 GEN_SIN:38:72 AOR + -> *: excluded
+    m_af835c30 GEN_SIN:38:91 AOR / -> +: dead [r0001, <1 min ago]
+    m_bf207898 GEN_SIN:38:91 AOR / -> -: dead [r0001, <1 min ago]
+    m_cd95776c GEN_SIN:38:91 AOR / -> *: dead [r0001, <1 min ago]
+    m_7fabe491 GEN_SIN:39:13 AOR * -> +: dead [r0001, <1 min ago]
+    m_61c21c2f GEN_SIN:39:13 AOR * -> -: dead [r0001, <1 min ago]
+    m_218d59d9 GEN_SIN:39:19 AOR * -> +: dead [r0001, <1 min ago]
+    m_adc20b87 GEN_SIN:39:19 AOR * -> -: dead [r0001, <1 min ago]
+    m_7a311c6c GEN_SIN:39:27 AOR + -> -: dead [r0001, <1 min ago]
+    m_c623532d GEN_SIN:39:27 AOR + -> *: dead [r0001, <1 min ago]
+    m_7c33ddc5 GEN_SIN:42:8 LCR NOT -> : dead [r0001, <1 min ago]
+  
+  '''
+# ---
+# name: test_campaign_reference_report[R5_dec_to_hex][text]
+  '''
+  mt4plc report (codesys), scores: current, targets: all
+  project: 19 mutants, 90.9 % | dead 10 | live 1 | compile_error 0 | equivalent 0 | excluded 8 | never-run 0 | obsolete 0 | stale 0
+  target DEC_TO_HEX (DEC_TO_HEX_Tests): 19 mutants, 90.9 % | dead 10 | live 1 | compile_error 0 | equivalent 0 | excluded 8 | never-run 0 | obsolete 0 | stale 0
+  tests and plans:
+    DEC_TO_HEX DEC_TO_HEX_Tests [configured]: 19 mutants, 90.9 % | dead 10 | live 1 | never-run 0
+  lines:
+    DEC_TO_HEX.fb.st:20 1 mutants, 100.0 %  IF DecimalValue = 0 THEN
+    DEC_TO_HEX.fb.st:30 2 mutants, n/a  FOR i := 1 TO 7 - digitIndex DO
+    DEC_TO_HEX.fb.st:31 2 mutants, 100.0 %  powerOfInteger := powerOfInteger * 16;
+    DEC_TO_HEX.fb.st:34 6 mutants, 100.0 %  digitValue := ((DecimalValue) / (powerOfInteger)) MOD 16;
+    DEC_TO_HEX.fb.st:37 8 mutants, 87.5 %  IF hexDigit <> '0' OR significantDigitFound OR (7 - digitIndex) = 0 THEN
+  mutants:
+    m_f994ad51 DEC_TO_HEX:20:19 ROR = -> <>: dead [r0001, <1 min ago]
+    m_f8e678e9 DEC_TO_HEX:30:23 AOR - -> +: excluded
+    m_1c101044 DEC_TO_HEX:30:23 AOR - -> *: excluded
+    m_ad613799 DEC_TO_HEX:31:42 AOR * -> +: dead [r0001, <1 min ago]
+    m_3a6deae4 DEC_TO_HEX:31:42 AOR * -> -: excluded
+    m_3fa57af1 DEC_TO_HEX:34:37 AOR / -> +: excluded
+    m_1610bb03 DEC_TO_HEX:34:37 AOR / -> -: excluded
+    m_a51ff025 DEC_TO_HEX:34:37 AOR / -> *: dead [r0001, <1 min ago]
+    m_022fd66f DEC_TO_HEX:34:57 AOR MOD -> +: excluded
+    m_25ccf39a DEC_TO_HEX:34:57 AOR MOD -> -: excluded
+    m_a9cd90d0 DEC_TO_HEX:34:57 AOR MOD -> *: excluded
+    m_7853674a DEC_TO_HEX:37:19 ROR <> -> =: dead [r0001, <1 min ago]
+    m_4095d538 DEC_TO_HEX:37:26 LCR OR -> AND: dead [r0001, <1 min ago]
+    m_382ae3d3 DEC_TO_HEX:37:26 LCR OR -> XOR: dead [r0001, <1 min ago]
+    m_d6d49978 DEC_TO_HEX:37:51 LCR OR -> AND: dead [r0001, <1 min ago]
+    m_86cee6e3 DEC_TO_HEX:37:51 LCR OR -> XOR: dead [r0001, <1 min ago]
+    m_31cf91f1 DEC_TO_HEX:37:57 AOR - -> +: live [r0001, <1 min ago]
+    m_1b598b5b DEC_TO_HEX:37:57 AOR - -> *: dead [r0001, <1 min ago]
+    m_273e09e2 DEC_TO_HEX:37:71 ROR = -> <>: dead [r0001, <1 min ago]
+  
+  '''
+# ---
+# name: test_r1_report_with_the_plcverif_analysis[text]
+  '''
+  mt4plc report (codesys), scores: current, targets: all
+  project: 81 mutants, 40.0 % | dead 26 | live 39 | compile_error 0 | equivalent 16 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  target G4LTL_Example_IndustrialAutomation_Example4 (G4LTL_Example_IndustrialAutomation_Example4_Tests): 81 mutants, 40.0 % | dead 26 | live 39 | compile_error 0 | equivalent 16 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  tests and plans:
+    G4LTL_Example_IndustrialAutomation_Example4 G4LTL_Example_IndustrialAutomation_Example4_Tests [configured]: 81 mutants, 40.0 % | dead 26 | live 39 | never-run 0
+  plcverif: counterexample 39, equivalent 16
+  lines:
+    G4LTL_Example_IndustrialAutomation_Example4.fb.st:22 9 mutants, 100.0 %  IF ((x0 = TRUE) AND  ( TRUE ) AND  (x2 = FALSE) AND  (x3 = FALSE)) THEN
+    G4LTL_Example_IndustrialAutomation_Example4.fb.st:24 19 mutants, 38.9 %  ELSIF ((x0 = FALSE) AND  (x1 = FALSE) AND  ( TRUE ) AND  ( TRUE )) OR ((x0 = FALSE) AND  (x1 = TRUE) AND  ( TRUE ) AND  (x3 = FALSE)) THEN
+    G4LTL_Example_IndustrialAutomation_Example4.fb.st:26 10 mutants, 100.0 %  ELSIF ((x0 = TRUE) AND  (x1 = FALSE) AND  (x2 = FALSE) AND  (x3 = TRUE)) THEN
+    G4LTL_Example_IndustrialAutomation_Example4.fb.st:28 43 mutants, 0.0 %  ELSIF ((x0 = FALSE) AND  (x1 = TRUE) AND  ( TRUE ) AND  (x3 = TRUE)) OR ((x0 = TRUE) AND  (x1 = FALSE) AND  (x2 = TRUE) AND  ( TRUE )) OR ((x0 = TRUE) AND  (x1 = TRUE) AND  (x2 = FALSE) AND  (x3 = TRUE)) OR ((x0 = TRUE) AND  (x1 = TRUE) AND  (x2 = TRUE) AND  ( TRUE )) THEN
+  mutants:
+    m_109d52d9 G4LTL_Example_IndustrialAutomation_Example4:22:13 ROR = -> <>: dead [r0001, <1 min ago]
+    m_8decb2e4 G4LTL_Example_IndustrialAutomation_Example4:22:21 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_d1c0953e G4LTL_Example_IndustrialAutomation_Example4:22:21 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_dbb1bfa6 G4LTL_Example_IndustrialAutomation_Example4:22:35 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_41d1313f G4LTL_Example_IndustrialAutomation_Example4:22:35 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_82bb9ec4 G4LTL_Example_IndustrialAutomation_Example4:22:44 ROR = -> <>: dead [r0001, <1 min ago]
+    m_d28ff8bb G4LTL_Example_IndustrialAutomation_Example4:22:53 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_fce6a576 G4LTL_Example_IndustrialAutomation_Example4:22:53 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_62ab7fe2 G4LTL_Example_IndustrialAutomation_Example4:22:62 ROR = -> <>: dead [r0001, <1 min ago]
+    m_2150e18a G4LTL_Example_IndustrialAutomation_Example4:24:16 ROR = -> <>: dead [r0001, <1 min ago]
+    m_2461552e G4LTL_Example_IndustrialAutomation_Example4:24:25 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_cb3fa05b G4LTL_Example_IndustrialAutomation_Example4:24:25 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_ec3988f2 G4LTL_Example_IndustrialAutomation_Example4:24:34 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_e5558c56 G4LTL_Example_IndustrialAutomation_Example4:24:43 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_631e65a7 G4LTL_Example_IndustrialAutomation_Example4:24:43 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_1c1f1e70 G4LTL_Example_IndustrialAutomation_Example4:24:57 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_c5f4cb81 G4LTL_Example_IndustrialAutomation_Example4:24:57 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_58ded5e4 G4LTL_Example_IndustrialAutomation_Example4:24:72 LCR OR -> AND: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_a5cffe3d G4LTL_Example_IndustrialAutomation_Example4:24:72 LCR OR -> XOR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_2a601abc G4LTL_Example_IndustrialAutomation_Example4:24:80 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_9de43bdf G4LTL_Example_IndustrialAutomation_Example4:24:89 LCR AND -> OR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_dc7b056d G4LTL_Example_IndustrialAutomation_Example4:24:89 LCR AND -> XOR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_07f764e4 G4LTL_Example_IndustrialAutomation_Example4:24:98 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_c392e64b G4LTL_Example_IndustrialAutomation_Example4:24:106 LCR AND -> OR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_3189d6f7 G4LTL_Example_IndustrialAutomation_Example4:24:106 LCR AND -> XOR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_3f2f03a1 G4LTL_Example_IndustrialAutomation_Example4:24:120 LCR AND -> OR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_911132a7 G4LTL_Example_IndustrialAutomation_Example4:24:120 LCR AND -> XOR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_1427888c G4LTL_Example_IndustrialAutomation_Example4:24:129 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_48d54c53 G4LTL_Example_IndustrialAutomation_Example4:26:16 ROR = -> <>: dead [r0001, <1 min ago]
+    m_b4860b90 G4LTL_Example_IndustrialAutomation_Example4:26:24 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_d18e103e G4LTL_Example_IndustrialAutomation_Example4:26:24 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_dde4c98f G4LTL_Example_IndustrialAutomation_Example4:26:33 ROR = -> <>: dead [r0001, <1 min ago]
+    m_af953e24 G4LTL_Example_IndustrialAutomation_Example4:26:42 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_50cf3134 G4LTL_Example_IndustrialAutomation_Example4:26:42 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_0d8cb8f9 G4LTL_Example_IndustrialAutomation_Example4:26:51 ROR = -> <>: dead [r0001, <1 min ago]
+    m_55f8b8f9 G4LTL_Example_IndustrialAutomation_Example4:26:60 LCR AND -> OR: dead [r0001, <1 min ago]
+    m_ccb4c365 G4LTL_Example_IndustrialAutomation_Example4:26:60 LCR AND -> XOR: dead [r0001, <1 min ago]
+    m_d4252dab G4LTL_Example_IndustrialAutomation_Example4:26:69 ROR = -> <>: dead [r0001, <1 min ago]
+    m_6dd272a7 G4LTL_Example_IndustrialAutomation_Example4:28:16 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_ed4f073f G4LTL_Example_IndustrialAutomation_Example4:28:25 LCR AND -> OR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_14b50f17 G4LTL_Example_IndustrialAutomation_Example4:28:25 LCR AND -> XOR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_19a73f51 G4LTL_Example_IndustrialAutomation_Example4:28:34 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_c6fc2d54 G4LTL_Example_IndustrialAutomation_Example4:28:42 LCR AND -> OR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_a3e04bb9 G4LTL_Example_IndustrialAutomation_Example4:28:42 LCR AND -> XOR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_9685774b G4LTL_Example_IndustrialAutomation_Example4:28:56 LCR AND -> OR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_7a5179b0 G4LTL_Example_IndustrialAutomation_Example4:28:56 LCR AND -> XOR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_341d8bbf G4LTL_Example_IndustrialAutomation_Example4:28:65 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_2753e12c G4LTL_Example_IndustrialAutomation_Example4:28:74 LCR OR -> AND: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_76dda6a5 G4LTL_Example_IndustrialAutomation_Example4:28:74 LCR OR -> XOR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_2a847a71 G4LTL_Example_IndustrialAutomation_Example4:28:82 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_e2743ae6 G4LTL_Example_IndustrialAutomation_Example4:28:90 LCR AND -> OR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_f9a1121d G4LTL_Example_IndustrialAutomation_Example4:28:90 LCR AND -> XOR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_eafa3493 G4LTL_Example_IndustrialAutomation_Example4:28:99 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_94920f23 G4LTL_Example_IndustrialAutomation_Example4:28:108 LCR AND -> OR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_bda45837 G4LTL_Example_IndustrialAutomation_Example4:28:108 LCR AND -> XOR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_aa769977 G4LTL_Example_IndustrialAutomation_Example4:28:117 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_841448bc G4LTL_Example_IndustrialAutomation_Example4:28:125 LCR AND -> OR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_3a3a7709 G4LTL_Example_IndustrialAutomation_Example4:28:125 LCR AND -> XOR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_c8143363 G4LTL_Example_IndustrialAutomation_Example4:28:140 LCR OR -> AND: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_e3b7c3a0 G4LTL_Example_IndustrialAutomation_Example4:28:140 LCR OR -> XOR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_749b2916 G4LTL_Example_IndustrialAutomation_Example4:28:148 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_d3198ad6 G4LTL_Example_IndustrialAutomation_Example4:28:156 LCR AND -> OR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_818a399b G4LTL_Example_IndustrialAutomation_Example4:28:156 LCR AND -> XOR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_2ef8e48e G4LTL_Example_IndustrialAutomation_Example4:28:165 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_852866f8 G4LTL_Example_IndustrialAutomation_Example4:28:173 LCR AND -> OR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_8046026a G4LTL_Example_IndustrialAutomation_Example4:28:173 LCR AND -> XOR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_95e54e48 G4LTL_Example_IndustrialAutomation_Example4:28:182 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_4d537fee G4LTL_Example_IndustrialAutomation_Example4:28:191 LCR AND -> OR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_8e798ae3 G4LTL_Example_IndustrialAutomation_Example4:28:191 LCR AND -> XOR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_de4d9285 G4LTL_Example_IndustrialAutomation_Example4:28:200 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_f0e46692 G4LTL_Example_IndustrialAutomation_Example4:28:209 LCR OR -> AND: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_3fc03343 G4LTL_Example_IndustrialAutomation_Example4:28:209 LCR OR -> XOR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_ac995b6a G4LTL_Example_IndustrialAutomation_Example4:28:217 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_0d26c1a0 G4LTL_Example_IndustrialAutomation_Example4:28:225 LCR AND -> OR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_e9ae9dbb G4LTL_Example_IndustrialAutomation_Example4:28:225 LCR AND -> XOR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_93c97a2a G4LTL_Example_IndustrialAutomation_Example4:28:234 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_fb0baf1c G4LTL_Example_IndustrialAutomation_Example4:28:242 LCR AND -> OR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_d3432c18 G4LTL_Example_IndustrialAutomation_Example4:28:242 LCR AND -> XOR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_e9a9b0a7 G4LTL_Example_IndustrialAutomation_Example4:28:251 ROR = -> <>: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+    m_d6b100b7 G4LTL_Example_IndustrialAutomation_Example4:28:259 LCR AND -> OR: equivalent
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): equivalent
+    m_cad56221 G4LTL_Example_IndustrialAutomation_Example4:28:259 LCR AND -> XOR: live [r0001, <1 min ago]
+        plcverif v0001 (G4LTL_Example_IndustrialAutomation_Example4): counterexample
+  
+  '''
+# ---
+# name: test_r6_recheck_of_one_target_keeps_the_kill_of_the_other[text]
+  '''
+  mt4plc report (codesys), scores: current, targets: FB_Valve
+  project: 25 mutants, 70.8 % | dead 17 | live 7 | compile_error 1 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  target FB_Valve (TS_Valve): 25 mutants, 70.8 % | dead 17 | live 7 | compile_error 1 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  tests and plans:
+    FB_Valve TS_Valve [configured]: 25 mutants, 70.8 % | dead 17 | live 7 | never-run 0
+  lines:
+    FB_Valve.fb.st:15 1 mutants, 100.0 %  IF NOT Enable THEN
+    FB_Valve.fb.st:18 2 mutants, 100.0 %  Clipped := Cmd - Position;
+    FB_Valve.fb.st:19 4 mutants, 75.0 %  Alarm := Enable AND (Cmd > 100);
+    FB_Valve.fb.st:20 2 mutants, 100.0 %  Settle := Ramp + T#50MS;
+    FB_Valve.fb.st^/IsOpen.prop.st:2 2 mutants, 100.0 %  IsOpen := Position > 0;
+    FB_Valve.fb.st^/Open.meth.st:6 6 mutants, 83.3 %  Open := (Pct >= 0) AND (Pct <= 100);
+    Fn_Clamp.fn.st:8 6 mutants, 33.3 %  IF (X < Lo) OR (Hi < Lo) THEN
+    Fn_Clamp.fn.st:10 2 mutants, 50.0 %  ELSIF X > Hi THEN
+  mutants:
+    m_9d835c27 FB_Valve:15:4 LCR NOT -> : dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange, TS_Valve.Test_Disabled, TS_Valve.Test_OpenMethod [r0002, <1 min ago]
+    m_0e2f416f FB_Valve:18:16 AOR - -> +: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange [r0002, <1 min ago]
+    m_b398c57e FB_Valve:18:16 AOR - -> *: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange, TS_Valve.Test_Disabled [r0002, <1 min ago]
+    m_26d31e23 FB_Valve:19:17 LCR AND -> OR: dead killed by TS_Valve.Test_InRange [r0002, <1 min ago]
+    m_85f61661 FB_Valve:19:17 LCR AND -> XOR: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange [r0002, <1 min ago]
+    m_212cbc36 FB_Valve:19:26 ROR > -> >=: live [r0002, <1 min ago]
+    m_82ebc8bd FB_Valve:19:26 ROR > -> <=: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange [r0002, <1 min ago]
+    m_8f01c853 FB_Valve:20:16 AOR + -> -: dead killed by TS_Valve.Test_InRange [r0002, <1 min ago]
+    m_ed131edd FB_Valve:20:16 AOR + -> *: compile_error [r0001, <1 min ago]
+    m_f66956df FB_Valve.IsOpen:2:20 ROR > -> >=: dead killed by TS_Valve.Test_Disabled [r0002, <1 min ago]
+    m_7172c161 FB_Valve.IsOpen:2:20 ROR > -> <=: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange, TS_Valve.Test_Disabled [r0002, <1 min ago]
+    m_1eaae463 FB_Valve.Open:6:14 ROR >= -> >: dead killed by TS_Valve.Test_OpenMethod [r0002, <1 min ago]
+    m_0580b4db FB_Valve.Open:6:14 ROR >= -> <: dead killed by TS_Valve.Test_OpenMethod [r0002, <1 min ago]
+    m_2c0da833 FB_Valve.Open:6:20 LCR AND -> OR: dead killed by TS_Valve.Test_OpenMethod [r0002, <1 min ago]
+    m_d2d33385 FB_Valve.Open:6:20 LCR AND -> XOR: dead killed by TS_Valve.Test_OpenMethod [r0002, <1 min ago]
+    m_0fa5266a FB_Valve.Open:6:29 ROR <= -> >: dead killed by TS_Valve.Test_OpenMethod [r0002, <1 min ago]
+    m_93a01125 FB_Valve.Open:6:29 ROR <= -> <: live [r0002, <1 min ago]
+    m_19fff4fb Fn_Clamp:8:7 ROR < -> >=: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange, TS_Valve.Test_OpenMethod [r0002, <1 min ago]
+    m_4229e6da Fn_Clamp:8:7 ROR < -> <=: live [r0002, <1 min ago]
+    m_0a43bd53 Fn_Clamp:8:13 LCR OR -> AND: live [r0002, <1 min ago]
+    m_bfccc41b Fn_Clamp:8:13 LCR OR -> XOR: live [r0002, <1 min ago]
+    m_c90b3148 Fn_Clamp:8:20 ROR < -> >=: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange, TS_Valve.Test_OpenMethod [r0002, <1 min ago]
+    m_d9110341 Fn_Clamp:8:20 ROR < -> <=: live [r0002, <1 min ago]
+    m_6e91ece8 Fn_Clamp:10:9 ROR > -> >=: live [r0002, <1 min ago]
+    m_9c5db6e0 Fn_Clamp:10:9 ROR > -> <=: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange, TS_Valve.Test_OpenMethod [r0002, <1 min ago]
+  
+  '''
+# ---
+# name: test_r6_report[text]
+  '''
+  mt4plc report (codesys), scores: current, targets: all
+  project: 29 mutants, 78.6 % | dead 22 | live 6 | compile_error 1 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  target FB_Valve (TS_Valve): 25 mutants, 70.8 % | dead 17 | live 7 | compile_error 1 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  target FB_Pump (TS_Pump): 12 mutants, 66.7 % | dead 8 | live 4 | compile_error 0 | equivalent 0 | excluded 0 | never-run 0 | obsolete 0 | stale 0
+  tests and plans:
+    FB_Valve TS_Valve [configured]: 25 mutants, 70.8 % | dead 17 | live 7 | never-run 0
+    FB_Pump TS_Pump [configured]: 12 mutants, 66.7 % | dead 8 | live 4 | never-run 0
+  lines:
+    FB_Pump.fb.st:16 4 mutants, 100.0 %  Flowing := Valve.IsOpen AND (Speed >= 20);
+    FB_Valve.fb.st:15 1 mutants, 100.0 %  IF NOT Enable THEN
+    FB_Valve.fb.st:18 2 mutants, 100.0 %  Clipped := Cmd - Position;
+    FB_Valve.fb.st:19 4 mutants, 75.0 %  Alarm := Enable AND (Cmd > 100);
+    FB_Valve.fb.st:20 2 mutants, 100.0 %  Settle := Ramp + T#50MS;
+    FB_Valve.fb.st^/IsOpen.prop.st:2 2 mutants, 100.0 %  IsOpen := Position > 0;
+    FB_Valve.fb.st^/Open.meth.st:6 6 mutants, 83.3 %  Open := (Pct >= 0) AND (Pct <= 100);
+    Fn_Clamp.fn.st:8 6 mutants, 50.0 %  IF (X < Lo) OR (Hi < Lo) THEN
+    Fn_Clamp.fn.st:10 2 mutants, 50.0 %  ELSIF X > Hi THEN
+  mutants:
+    m_9d835c27 FB_Valve:15:4 LCR NOT -> : dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange, TS_Valve.Test_Disabled, TS_Valve.Test_OpenMethod [r0001, <1 min ago]
+    m_0e2f416f FB_Valve:18:16 AOR - -> +: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange [r0001, <1 min ago]
+    m_b398c57e FB_Valve:18:16 AOR - -> *: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange, TS_Valve.Test_Disabled [r0001, <1 min ago]
+    m_26d31e23 FB_Valve:19:17 LCR AND -> OR: dead killed by TS_Valve.Test_InRange [r0001, <1 min ago]
+    m_85f61661 FB_Valve:19:17 LCR AND -> XOR: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange [r0001, <1 min ago]
+    m_212cbc36 FB_Valve:19:26 ROR > -> >=: live [r0001, <1 min ago]
+    m_82ebc8bd FB_Valve:19:26 ROR > -> <=: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange [r0001, <1 min ago]
+    m_8f01c853 FB_Valve:20:16 AOR + -> -: dead killed by TS_Valve.Test_InRange [r0001, <1 min ago]
+    m_ed131edd FB_Valve:20:16 AOR + -> *: compile_error [r0001, <1 min ago]
+    m_f66956df FB_Valve.IsOpen:2:20 ROR > -> >=: dead killed by TS_Valve.Test_Disabled [r0001, <1 min ago]
+    m_7172c161 FB_Valve.IsOpen:2:20 ROR > -> <=: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange, TS_Valve.Test_Disabled [r0001, <1 min ago]
+    m_1eaae463 FB_Valve.Open:6:14 ROR >= -> >: dead killed by TS_Valve.Test_OpenMethod [r0001, <1 min ago]
+    m_0580b4db FB_Valve.Open:6:14 ROR >= -> <: dead killed by TS_Valve.Test_OpenMethod [r0001, <1 min ago]
+    m_2c0da833 FB_Valve.Open:6:20 LCR AND -> OR: dead killed by TS_Valve.Test_OpenMethod [r0001, <1 min ago]
+    m_d2d33385 FB_Valve.Open:6:20 LCR AND -> XOR: dead killed by TS_Valve.Test_OpenMethod [r0001, <1 min ago]
+    m_0fa5266a FB_Valve.Open:6:29 ROR <= -> >: dead killed by TS_Valve.Test_OpenMethod [r0001, <1 min ago]
+    m_93a01125 FB_Valve.Open:6:29 ROR <= -> <: live [r0001, <1 min ago]
+    m_19fff4fb Fn_Clamp:8:7 ROR < -> >=: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange, TS_Valve.Test_OpenMethod, TS_Pump.Test_LowDemand, TS_Pump.Test_MinFlow, TS_Pump.Test_Stopped [r0001, <1 min ago]
+        targets: FB_Valve: dead; FB_Pump: dead
+    m_4229e6da Fn_Clamp:8:7 ROR < -> <=: live [r0001, <1 min ago]
+        targets: FB_Valve: live; FB_Pump: live
+    m_0a43bd53 Fn_Clamp:8:13 LCR OR -> AND: dead killed by TS_Pump.Test_LowDemand [r0001, <1 min ago]
+        targets: FB_Valve: live; FB_Pump: dead
+    m_bfccc41b Fn_Clamp:8:13 LCR OR -> XOR: live [r0001, <1 min ago]
+        targets: FB_Valve: live; FB_Pump: live
+    m_c90b3148 Fn_Clamp:8:20 ROR < -> >=: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange, TS_Valve.Test_OpenMethod, TS_Pump.Test_MinFlow, TS_Pump.Test_Stopped [r0001, <1 min ago]
+        targets: FB_Valve: dead; FB_Pump: dead
+    m_d9110341 Fn_Clamp:8:20 ROR < -> <=: live [r0001, <1 min ago]
+        targets: FB_Valve: live; FB_Pump: live
+    m_6e91ece8 Fn_Clamp:10:9 ROR > -> >=: live [r0001, <1 min ago]
+        targets: FB_Valve: live; FB_Pump: live
+    m_9c5db6e0 Fn_Clamp:10:9 ROR > -> <=: dead killed by TS_Valve.Test_InRange, TS_Valve.Test_OverRange, TS_Valve.Test_OpenMethod, TS_Pump.Test_MinFlow, TS_Pump.Test_Stopped [r0001, <1 min ago]
+        targets: FB_Valve: dead; FB_Pump: dead
+    m_0ccd311c FB_Pump:16:25 LCR AND -> OR: dead killed by TS_Pump.Test_LowDemand, TS_Pump.Test_Stopped [r0001, <1 min ago]
+    m_966f2009 FB_Pump:16:25 LCR AND -> XOR: dead killed by TS_Pump.Test_LowDemand, TS_Pump.Test_MinFlow, TS_Pump.Test_Stopped [r0001, <1 min ago]
+    m_2cc42c21 FB_Pump:16:36 ROR >= -> >: dead killed by TS_Pump.Test_MinFlow [r0001, <1 min ago]
+    m_c61f830b FB_Pump:16:36 ROR >= -> <: dead killed by TS_Pump.Test_LowDemand, TS_Pump.Test_MinFlow [r0001, <1 min ago]
+  
+  '''
+# ---

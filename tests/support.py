@@ -23,8 +23,20 @@ import json
 import re
 from typing import TYPE_CHECKING
 
-from mt4plc.model import MutantResult, MutantStatus, RunRecord
+from syrupy.extensions.single_file import SingleFileSnapshotExtension, WriteMode
+
+from mt4plc.model import MutantResult, MutantStatus, RunRecord, TargetResult
 from mt4plc.model.session import session_from_json, session_to_json
+
+LIVE_ANYWHERE = TargetResult(None, MutantStatus.LIVE)
+
+
+class HtmlSnapshot(SingleFileSnapshotExtension):
+    """An HTML report kept as its own ``.html`` snapshot file, so it can be opened for review."""
+
+    file_extension = "html"
+    _write_mode = WriteMode.TEXT
+
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -143,7 +155,8 @@ def mark_live(root: Path, mutant_ids: Iterable[str] | None = None) -> None:
     run = RunRecord(
         id=f"r{len(session.runs) + 1:04d}",
         source_hash="sha256:none",
-        results={i: MutantResult(MutantStatus.LIVE) for i in chosen},
+        # A part with no target counts for every target (as a migrated schema 1 result does).
+        results={i: MutantResult(MutantStatus.LIVE, by_target=(LIVE_ANYWHERE,)) for i in chosen},
     )
     text = json.dumps(session_to_json(session.with_run(run)), indent=2) + "\n"
     path.write_text(text, encoding="utf-8", newline="\n")

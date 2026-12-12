@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from mt4plc.app.workspace import Services, Workspace
+    from mt4plc.config import Target
     from mt4plc.model import Session
 
 MIN_ID_PREFIX = 8
@@ -88,10 +89,10 @@ def plan_merge(paths: Sequence[Path], output: Path) -> TestPlan:
     return merged
 
 
-def plan_render(config_path: Path, services: Services, *, plan: str) -> PlanRecord:
-    """Render a plan (a file path, or the id or an id prefix of an imported plan)."""
-    ws = open_workspace(config_path, services)
-    session = ws.load_session()
+def find_plan(ws: Workspace, session: Session, plan: str) -> tuple[TestPlan, str, Target]:
+    """The plan named by ``plan`` (a file path, or the id or an id prefix of an imported plan),
+    the path to record for it, and its configured target (``plan render``, ``run --plan``).
+    """
     candidate = ws.config.root / plan
     if candidate.is_file():
         test_plan = ws.read_plan(candidate)
@@ -113,6 +114,13 @@ def plan_render(config_path: Path, services: Services, *, plan: str) -> PlanReco
     target = ws.config.target(test_plan.target)
     if target is None:
         raise UsageError(f"the plan is for {test_plan.target}, which is not a configured target")
+    return test_plan, path, target
+
+
+def plan_render(config_path: Path, services: Services, *, plan: str) -> PlanRecord:
+    """Render a plan (a file path, or the id or an id prefix of an imported plan)."""
+    ws = open_workspace(config_path, services)
+    test_plan, path, target = find_plan(ws, ws.load_session(), plan)
     session = ws.update_session(lambda current: ws.render(test_plan, target, current, path=path)[1])
     record = session.plan(test_plan.id)
     assert record is not None

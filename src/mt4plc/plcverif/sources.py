@@ -35,12 +35,13 @@ that no CoUnit test observes that way. The author keeps the transitive rule (202
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from mt4plc.model.source import offset_of
+from mt4plc.model.source import offset_of, sha256_text
 from mt4plc.mutation import apply
 from mt4plc.plcverif import step7
 from mt4plc.plcverif.harness import VerifExporter
@@ -268,6 +269,28 @@ def comparison_set(
         mutant_text=mutant_text,
         dependencies=tuple(dependencies),
         names=tuple(adapted.original.items()),
+    )
+
+
+def source_set_hash(source_set: SourceSet) -> str:
+    """One hash (``sha256:<hex>``) over everything the job of ``source_set`` is given.
+
+    It covers the original and the mutant of the target, every dependency (the POUs the target
+    reaches, the mutant copies on the call path, the declarations) with its file name, and the
+    renamed names. An ``equivalent`` verdict rests on all of them, so it goes stale when this hash
+    changes (phase 6; the analysis records it as ``sources_hash``).
+    """
+    return sha256_text(
+        json.dumps(
+            [
+                source_set.target,
+                source_set.mutant_name,
+                source_set.original_text,
+                source_set.mutant_text,
+                [list(pair) for pair in source_set.dependencies],
+                [list(pair) for pair in source_set.names],
+            ]
+        )
     )
 
 

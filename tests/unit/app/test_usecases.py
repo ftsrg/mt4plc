@@ -79,7 +79,7 @@ def test_init_creates_the_session(env: Env) -> None:
     assert result.targets == ("FB_Conveyor", "FB_Pump")
     assert result.to_json()["targets"] == ["FB_Conveyor", "FB_Pump"]
     session = _session(env)
-    assert session["schema"] == "mt4plc.session/1"
+    assert session["schema"] == "mt4plc.session/2"
     assert session["platform"] == "fake"
     assert env.events[0] == Event(STAGE_STARTED, {"stage": "validate"})
 
@@ -452,8 +452,16 @@ def test_rechecking_one_target_keeps_the_other_verdicts(env: Env) -> None:
     assert outcome.targets == {"FB_Conveyor": "TS_Conveyor"}
     assert outcome.mutants == tuple(ids(LINE10 + LINE11 + SCALE18))
     statuses = _statuses(env)
-    # Without TS_Pump, nothing kills the Fn_Scale mutants.
-    assert [statuses[m] for m in ids(SCALE18)] == [MutantStatus.LIVE] * 2
+    # Verdicts are scoped per target (phase 6, author 2026-12-10): TS_Conveyor does not kill the
+    # Fn_Scale mutants, so they are live in FB_Conveyor's scope; FB_Pump's kill from r0001 still
+    # stands, so they stay dead overall.
+    assert [statuses[m] for m in ids(SCALE18)] == [MutantStatus.DEAD] * 2
+    conveyor = app.list_mutants(
+        env.config, env.services, selection=Selection(targets=("FB_Conveyor",))
+    )
+    scoped = {row.mutant.id: row.verdict for row in conveyor}
+    assert [scoped[m].status for m in ids(SCALE18)] == [MutantStatus.LIVE] * 2
+    assert [scoped[m].run_id for m in ids(SCALE18)] == ["r0002"] * 2
     # FB_Pump's mutants keep their verdicts from r0001.
     assert [statuses[m] for m in ids(PUMP8 + PUMP9)] == [MutantStatus.DEAD] * 2 + [
         MutantStatus.LIVE
@@ -462,6 +470,22 @@ def test_rechecking_one_target_keeps_the_other_verdicts(env: Env) -> None:
     single = app.run(env.config, env.services, selection=Selection(mutants=(ids(SCALE18)[0],)))
     assert single.run_id == "r0003"
     assert _statuses(env)[ids(SCALE18)[0]] is MutantStatus.DEAD
+
+
+def test_status_selects_by_the_verdict_in_the_scope_of_the_targets(env: Env) -> None:
+    """After r0001, Fn_Scale's mutants are dead overall (TS_Pump kills them) and live in
+    FB_Conveyor's scope (TS_Conveyor does not check Fn_Scale): ``--target FB_Conveyor --status
+    live`` selects them, and only them (LINE10 is dead for TS_Conveyor, LINE11 does not compile).
+    """
+    _ready(env)
+    app.run(env.config, env.services, selection=Selection())
+    selection = Selection(targets=("FB_Conveyor",), statuses=("live",))
+    outcome = app.run(env.config, env.services, selection=selection, dry_run=True)
+    assert outcome.mutants == tuple(ids(SCALE18))
+    everywhere = app.run(
+        env.config, env.services, selection=Selection(statuses=("live",)), dry_run=True
+    )
+    assert everywhere.mutants == tuple(ids(PUMP9))
 
 
 def test_dry_run_records_nothing(env: Env) -> None:
@@ -486,11 +510,6 @@ def test_an_empty_selection_runs_nothing(env: Env) -> None:
         Event(LOG, {"level": "info", "message": "no mutant matches the selection; nothing to run"})
         in env.events
     )
-
-
-def test_run_plan_option_arrives_in_phase_3(env: Env) -> None:
-    with pytest.raises(UsageError, match="phase 3"):
-        app.run(env.config, env.services, selection=Selection(), plan="sha256:x")
 
 
 def test_run_passes_the_timeout_and_the_check_to_the_runner(env: Env) -> None:
@@ -593,12 +612,17 @@ def test_report_scores(env: Env) -> None:
     assert (project.total, project.dead, project.live, project.compile_error) == (12, 8, 2, 2)
     assert project.score == 0.8
     conveyor, pump = report.targets
-    assert (conveyor.fb, conveyor.tests, conveyor.score.total, conveyor.score.score) == (
+    # A target is scored on its own verdicts (phase 6): TS_Conveyor kills LINE10's four mutants
+    # but not Fn_Scale's two (TS_Pump does), and LINE11's two do not compile: 4 / (4 + 2).
+    score = conveyor.score
+    assert (conveyor.fb, conveyor.tests, score.total, score.dead, score.live) == (
         "FB_Conveyor",
         "TS_Conveyor",
         8,
-        1.0,
+        4,
+        2,
     )
+    assert score.compile_error == 2
     assert (pump.fb, pump.score.total, pump.score.dead, pump.score.live) == ("FB_Pump", 6, 4, 2)
     assert all(e.plan_cases == () for e in report.mutants)
 
@@ -980,12 +1004,6 @@ def test_exclude_messages(env: Env) -> None:
     excluded = app.exclude(env.config, env.services, mutant_id=target, reason="hangs")
     assert excluded.excluded is not None
     assert excluded.excluded.by == "user"
-
-
-def test_run_plan_message(env: Env) -> None:
-    message = "run --plan is not available yet (test plans arrive in phase 3)"
-    with pytest.raises(UsageError, match=exact(message)):
-        app.run(env.config, env.services, selection=Selection(), plan="sha256:x")
 
 
 def test_run_outcome_flags(env: Env) -> None:

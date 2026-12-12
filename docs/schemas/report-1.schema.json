@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mt4plc.report/1",
+  "title": "mt4plc report (report --json)",
+  "description": "What `mt4plc report --json` prints (phase 6). Scores are dead / (dead + live); null when nothing is scored. In `current` mode stale verdicts are counted (stale) but not scored.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "platform", "scores", "generated_at", "scope", "project", "targets", "tests",
+    "runs", "plcverif", "lines", "sources", "kill_matrix", "mutants"
+  ],
+  "properties": {
+    "schema": {"const": "mt4plc.report/1"},
+    "platform": {"type": "string"},
+    "scores": {"enum": ["current", "last-known"]},
+    "generated_at": {"type": "string", "description": "ISO 8601 time the report was made"},
+    "scope": {
+      "type": "array",
+      "items": {"type": "string"},
+      "description": "the --target names; empty: every target"
+    },
+    "project": {"$ref": "#/$defs/score"},
+    "targets": {
+      "type": "array",
+      "description": "each selected target, scored on its own verdicts on the mutants it owns",
+      "items": {
+        "allOf": [{"$ref": "#/$defs/score"}],
+        "type": "object",
+        "required": ["fb", "tests"],
+        "properties": {
+          "fb": {"type": "string"},
+          "tests": {"type": "string", "description": "the test FB, or plan:<path>"}
+        }
+      }
+    },
+    "tests": {
+      "type": "array",
+      "description": "every test FB and plan that evaluated a selected target (run --plan too)",
+      "items": {
+        "allOf": [{"$ref": "#/$defs/score"}],
+        "type": "object",
+        "required": ["target", "tests", "plan", "origin", "configured"],
+        "properties": {
+          "target": {"type": "string"},
+          "tests": {"type": "string", "description": "the test FB or the plan id"},
+          "plan": {"type": ["string", "null"]},
+          "origin": {"type": "object", "additionalProperties": {"type": "string"}},
+          "configured": {"type": "boolean"}
+        }
+      }
+    },
+    "runs": {
+      "type": "array",
+      "description": "the runs that evaluated a reported mutant, in recorded order",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "started_at", "age_s", "override"],
+        "properties": {
+          "id": {"type": "string"},
+          "started_at": {"type": "string"},
+          "age_s": {"type": ["number", "null"]},
+          "override": {"type": ["string", "null"], "description": "run --plan: the plan id"}
+        }
+      }
+    },
+    "plcverif": {
+      "type": "object",
+      "description": "outcome -> number of latest analyses (one per mutant and target)",
+      "additionalProperties": {"type": "integer"}
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "allOf": [{"$ref": "#/$defs/score"}],
+        "type": "object",
+        "required": ["file", "line", "pou", "child", "text", "mutants", "operators"],
+        "properties": {
+          "file": {"type": "string"},
+          "line": {"type": "integer"},
+          "pou": {"type": "string"},
+          "child": {"type": ["string", "null"]},
+          "text": {"type": ["string", "null"]},
+          "mutants": {"type": "array", "items": {"type": "string"}},
+          "operators": {"type": "object", "additionalProperties": {"$ref": "#/$defs/score"}}
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "pou", "child", "first_line", "lines"],
+        "properties": {
+          "file": {"type": "string"},
+          "pou": {"type": "string"},
+          "child": {"type": ["string", "null"]},
+          "first_line": {"type": "integer"},
+          "lines": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "kill_matrix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tests", "mutants", "kills", "evaluated"],
+      "properties": {
+        "tests": {"type": "array", "items": {"type": "string"}},
+        "mutants": {"type": "array", "items": {"type": "string"}},
+        "kills": {
+          "type": "object",
+          "description": "test -> the mutants it killed",
+          "additionalProperties": {"type": "array", "items": {"type": "string"}}
+        },
+        "evaluated": {
+          "type": "object",
+          "description": "test FB -> the mutants its tests evaluated",
+          "additionalProperties": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "mutants": {"type": "array", "items": {"$ref": "#/$defs/mutant"}}
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "status": {
+      "enum": ["dead", "live", "compile_error", "equivalent", "excluded", "never-run", "obsolete"]
+    },
+    "score": {
+      "type": "object",
+      "required": [
+        "score", "total", "dead", "live", "compile_error", "equivalent", "excluded",
+        "never_run", "obsolete", "stale"
+      ],
+      "properties": {
+        "score": {"type": ["number", "null"]},
+        "total": {"$ref": "#/$defs/count"},
+        "dead": {"$ref": "#/$defs/count"},
+        "live": {"$ref": "#/$defs/count"},
+        "compile_error": {"$ref": "#/$defs/count"},
+        "equivalent": {"$ref": "#/$defs/count"},
+        "excluded": {"$ref": "#/$defs/count"},
+        "never_run": {"$ref": "#/$defs/count"},
+        "obsolete": {"$ref": "#/$defs/count"},
+        "stale": {"$ref": "#/$defs/count"}
+      }
+    },
+    "target_verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "status", "stale", "run", "plan", "analysis", "killing_tests"],
+      "properties": {
+        "target": {"type": ["string", "null"]},
+        "status": {"$ref": "#/$defs/status"},
+        "stale": {"type": "boolean"},
+        "run": {"type": ["string", "null"]},
+        "plan": {"type": ["string", "null"]},
+        "analysis": {"type": ["string", "null"]},
+        "killing_tests": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "mutant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "pou", "ref", "line", "col", "operator", "original", "replacement", "status",
+        "stale", "run", "evaluated_by", "killing_tests", "plan_cases", "targets", "by_target",
+        "analyses", "source", "mutated"
+      ],
+      "properties": {
+        "id": {"type": "string"},
+        "pou": {"type": "string"},
+        "ref": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file", "child"],
+          "properties": {
+            "file": {"type": "string"},
+            "child": {"type": ["string", "null"]}
+          }
+        },
+        "line": {"type": "integer"},
+        "col": {"type": "integer"},
+        "operator": {"type": "string"},
+        "original": {"type": "string"},
+        "replacement": {"type": "string"},
+        "status": {"$ref": "#/$defs/status"},
+        "stale": {"type": "boolean"},
+        "run": {"type": ["string", "null"]},
+        "evaluated_by": {"type": "array", "items": {"type": "string"}},
+        "killing_tests": {"type": "array", "items": {"type": "string"}},
+        "plan_cases": {"type": "array", "items": {"type": "string"}},
+        "targets": {"type": "array", "items": {"type": "string"}},
+        "by_target": {"type": "array", "items": {"$ref": "#/$defs/target_verdict"}},
+        "analyses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "target", "outcome", "runtime_s"],
+            "properties": {
+              "id": {"type": "string"},
+              "target": {"type": ["string", "null"]},
+              "outcome": {"type": "string"},
+              "runtime_s": {"type": ["number", "null"]}
+            }
+          }
+        },
+        "source": {"type": ["string", "null"]},
+        "mutated": {"type": ["string", "null"]}
+      }
+    }
+  }
+}

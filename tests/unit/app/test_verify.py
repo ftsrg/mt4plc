@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from mt4plc import app
-from mt4plc.app import verify
+from mt4plc.app import jobs, verify
 from mt4plc.app.events import MUTANT_RESULT, STAGE_FINISHED, STAGE_STARTED
 from mt4plc.app.runlock import RunLockBusy
 from mt4plc.app.selection import Selection
@@ -145,12 +145,20 @@ def test_verify_all_live_mutants(env: Env) -> None:
 
 def test_the_analysis_is_recorded_and_equivalent_overrides_the_status(env: Env) -> None:
     _ready(env)
-    app.verify_plcverif(env.config, env.services, tool=Scripted())
+    outcome = app.verify_plcverif(env.config, env.services, tool=Scripted())
     (analysis,) = session_from_json(_session(env)).analyses
     assert (analysis.tool, analysis.nusmv_timeout_s) == ("plcverif", 60.0)
     assert analysis.results[EQUIVALENT_ID].outcome == "equivalent"
     assert {analysis.results[i].outcome for i in PUMP_IDS} == {"nusmv_timeout"}
-    assert all(r.pou_hash is not None and r.plan is None for r in analysis.results.values())
+    assert all(r.plan is None for r in analysis.results.values())
+    # Each result names its target and hashes its job's sources (phase 6).
+    assert {i: r.target for i, r in analysis.results.items()} == {
+        r.mutant_id: r.target for r in outcome.results
+    }
+    assert all(
+        r.sources_hash is not None and r.sources_hash.startswith("sha256:")
+        for r in analysis.results.values()
+    )
     statuses = _statuses(env)
     assert statuses[EQUIVALENT_ID] == (MutantStatus.EQUIVALENT, False)
     # an analysis without equivalent verdict leaves the status alone
@@ -390,7 +398,7 @@ def test_a_mutant_whose_source_cannot_be_built(env: Env, monkeypatch: pytest.Mon
     def mismatch(*_: object) -> str:
         raise MutationMismatch("expected '>' at 10:28")
 
-    monkeypatch.setattr(verify, "mutated_pou_text", mismatch)
+    monkeypatch.setattr(jobs, "mutated_pou_text", mismatch)
     _ready(env)
     outcome = app.verify_plcverif(env.config, env.services, tool=Scripted())
     assert outcome.counts == {"source_generation_error": 12, "inconclusive": 12}
@@ -410,7 +418,7 @@ def test_the_project_declarations_are_given_to_the_source_set(
         seen.append(kwargs["declarations"])
         return real(**kwargs)
 
-    monkeypatch.setattr(verify, "comparison_set", spy)
+    monkeypatch.setattr(jobs, "comparison_set", spy)
     _ready(env)
     app.verify_plcverif(env.config, env.services, tool=Scripted())
     assert seen

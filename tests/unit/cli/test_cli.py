@@ -205,18 +205,40 @@ def test_a_codesys_project_folder_that_is_missing_exit_2(cli: Cli, tmp_path: Pat
     assert "p.fbsdev: No such project folder" in result.err
 
 
-@pytest.mark.parametrize(
-    ("argv", "message"),
-    [
-        (["report", "--html"], "phase 6"),
-        (["run", "--plan", "sha256:ab"], "phase 3"),
-    ],
-)
-def test_later_phases_exit_2(cli: Cli, config: str, argv: list[str], message: str) -> None:
+def test_run_with_an_unknown_plan_exits_2(cli: Cli, config: str) -> None:
     _ready(cli, config)
-    result = cli(*argv, "--config", config)
+    result = cli("run", "--plan", "sha256:ab", "--config", config)
     assert result.code == 2
-    assert message in result.err
+    assert result.err == (
+        "mt4plc: error: sha256:ab is neither a plan file nor the id of exactly one known plan\n"
+    )
+
+
+def test_run_with_a_plan(cli: Cli, config: str, tmp_path: Path) -> None:
+    from tests.support import PLAN_CSV
+
+    _ready(cli, config)
+    (tmp_path / "p.csv").write_text(PLAN_CSV, encoding="utf-8", newline="\n")
+    data = cli("run", "--plan", "p.csv", "--json", "--config", config).json()
+    assert isinstance(data, dict)
+    assert data["targets"] == {"FB_Conveyor": "TS_FB_Conveyor_807e84cf"}
+    assert data["override"] == (
+        "sha256:807e84cf8213fbc9be878ca9cf654f1877bff3eac7ffe32f8414be99cb46b5ee"
+    )
+
+
+def test_report_html(cli: Cli, config: str) -> None:
+    _ready(cli, config)
+    assert cli("run", "--config", config).code == 0
+    result = cli("report", "--html", "--config", config)
+    assert result.code == 0
+    assert result.out.startswith("<!DOCTYPE html>\n")
+    assert result.out.endswith("</html>\n")
+    assert result.out.isascii()
+    # --json wins over --html
+    data = cli("report", "--html", "--json", "--config", config).json()
+    assert isinstance(data, dict)
+    assert data["schema"] == "mt4plc.report/1"
 
 
 def test_verify_with_nothing_selected_exits_0(cli: Cli, config: str) -> None:
@@ -226,6 +248,13 @@ def test_verify_with_nothing_selected_exits_0(cli: Cli, config: str) -> None:
     assert result.out == "no mutant matches --mutants live; nothing analysed\n"
     data = cli("verify", "plcverif", "--json", "--config", config).json()
     assert (data["analysis"], data["mutants"]) == (None, [])
+    scoped = cli("verify", "plcverif", "--target", "FB_Pump", "--config", config)
+    assert scoped.code == 0, scoped.err
+    unknown = cli("verify", "plcverif", "--target", "FB_Nope", "--config", config)
+    assert unknown.code == 2
+    assert unknown.err == (
+        "mt4plc: error: FB_Nope is not a target in mt4plc.toml (targets: FB_Conveyor, FB_Pump)\n"
+    )
 
 
 def test_verify_text_output(cli: Cli, config: str, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -485,7 +514,7 @@ def test_report_text_and_json(cli: Cli, config: str) -> None:
     _ready(cli, config)
     assert cli("run", "--config", config).code == 0
     text = cli("report", "--config", config).out
-    assert text.splitlines()[0] == "mt4plc report (fake), scores: current"
+    assert text.splitlines()[0] == "mt4plc report (fake), scores: current, targets: all"
     assert text.splitlines()[1].startswith("project: 12 mutants, 80.0 % | dead 8 | live 2 |")
     data = cli("report", "--json", "--scores", "last-known", "--config", config).json()
     assert isinstance(data, dict)
