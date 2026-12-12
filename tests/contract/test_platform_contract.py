@@ -179,6 +179,22 @@ def test_every_plan_case_maps_to_a_rendered_test(config: Config) -> None:
 
 
 @pytest.mark.parametrize("config", WITH_TOOLS, indirect=True)
+def test_one_check_covers_every_target(config: Config) -> None:
+    # Phase 4b: Runner.check takes every target's suite; its baseline verdict covers them all.
+    platform, project = _open(config)
+    suites = []
+    for target in config.targets:
+        assert target.test is not None
+        suites.append(Suite(target, TestRef(project.resolve(target.test).pou)))
+    assert len(suites) == 2  # both references have two targets
+    record = platform.runner.check(tuple(suites), project)
+    assert record.ok is True
+    assert record.source_hash == project.source_hash()
+    assert record.baseline_ok is True  # the unmutated tests of both references pass
+    assert record.messages == ()
+
+
+@pytest.mark.parametrize("config", WITH_TOOLS, indirect=True)
 def test_prepare_requires_a_check(config: Config, tmp_path: Path) -> None:
     platform, project = _open(config)
     target = config.targets[0]
@@ -187,7 +203,7 @@ def test_prepare_requires_a_check(config: Config, tmp_path: Path) -> None:
     run = RunPlan(project, tmp_path / "work", None, (suite,), (), {})
     with pytest.raises(CheckRequired):
         platform.runner.prepare(run)
-    record = platform.runner.check(target, suite.tests, project, baseline=False)
+    record = platform.runner.check((suite,), project, baseline=False)
     stale = dataclasses.replace(record, source_hash="sha256:other")
     with pytest.raises(CheckRequired):
         platform.runner.prepare(RunPlan(project, tmp_path / "work", stale, (suite,), (), {}))

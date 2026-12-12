@@ -703,3 +703,43 @@ def test_a_target_fb_is_judged_on_its_own_target_before_an_owner_that_reaches_it
     outcome = app.verify_plcverif(env.config, env.services, tool=Scripted())
     targets = {r.mutant_id: r.target for r in outcome.results}
     assert {targets[i] for i in PUMP_IDS} == {"FB_Pump"}  # the declared spelling
+
+
+# ====================================================================== refused projects
+
+
+def test_verify_refuses_what_the_platform_refuses_before_any_analysis(env: Env) -> None:
+    # Phase 4b code review (provisional): verify asks the platform first, as check and run do.
+    import dataclasses
+
+    from mt4plc.errors import PlatformNotSupported
+    from tests.platforms.fake import FAKE
+
+    _ready(env)
+    seen: list[object] = []
+
+    def refuse(project: object) -> None:
+        seen.append(project)
+        raise PlatformNotSupported("not for verify")
+
+    platforms = {
+        **env.services.platforms,
+        "fake": dataclasses.replace(FAKE, refuse_unsupported=refuse),
+    }
+    refusing = dataclasses.replace(env.services, platforms=platforms)
+    tool = Scripted()
+    with pytest.raises(PlatformNotSupported, match=exact("not for verify")) as error:
+        app.verify_plcverif(env.config, refusing, tool=tool)
+    assert error.value.exit_code == 5
+    assert len(seen) == 1
+    assert isinstance(seen[0], FakeProject)
+    assert tool.calls == []
+    assert session_from_json(_session(env)).analyses == ()
+
+
+def test_the_default_platform_hook_refuses_nothing(env: Env) -> None:
+    from mt4plc.platforms.base import refuses_nothing
+    from tests.platforms.fake import FAKE
+
+    assert FAKE.refuse_unsupported is refuses_nothing
+    assert refuses_nothing(FakeProject({})) is None  # type: ignore[func-returns-value]

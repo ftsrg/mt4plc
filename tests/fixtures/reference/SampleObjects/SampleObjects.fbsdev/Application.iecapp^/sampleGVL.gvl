@@ -1,0 +1,8 @@
+{attribute 'qualified_only'}
+NAMESPACE sampleGVL
+VAR_GLOBAL
+    maxRequest : INT := 100;
+    step : INT := 5;
+    enabled : BOOL := TRUE;
+END_VAR
+END_NAMESPACE

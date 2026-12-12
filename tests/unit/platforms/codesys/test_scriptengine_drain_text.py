@@ -7,16 +7,16 @@ Windows and on POSIX.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import textwrap
 import time
 from pathlib import Path
 
+import mt4plc
 from mt4plc.platforms.codesys import scriptengine
 from tests.unit.platforms.codesys.test_scriptengine_triage import _kill_pid, _spawn
-
-REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
 def _collect(code: str) -> tuple[str, str]:
@@ -103,16 +103,45 @@ HARNESS = textwrap.dedent(
     """
 )
 
+# Contract S-U9: the child must run the code under test, i.e. import the same `mt4plc` package
+# files as the test process. It is checked in the child itself, before anything else.
+SAME_PACKAGE_CHECK = textwrap.dedent(
+    """
+    import os, sys
+    from mt4plc.platforms.codesys import scriptengine as _under_test
+    assert os.path.samefile(_under_test.__file__, sys.argv[3]), (
+        "the child imports", _under_test.__file__, "the test process imports", sys.argv[3]
+    )
+    """
+)
+
+
+def _child_environment() -> dict[str, str]:
+    """The environment of the child: the folder above the imported package first on PYTHONPATH."""
+    package_parent = Path(mt4plc.__file__).resolve().parents[1]
+    inherited = os.environ.get("PYTHONPATH")
+    path = [str(package_parent), *([inherited] if inherited else [])]
+    return {**os.environ, "PYTHONPATH": os.pathsep.join(path)}
+
 
 def test_reader_threads_do_not_keep_python_alive(tmp_path: Path) -> None:
     # Contract S-T10: readers are daemon threads; the process exits without waiting for the
-    # grandchild (25 s) that holds the pipes.
+    # grandchild (25 s) that holds the pipes. Contract S-U9: the child imports the same package
+    # files as this process (the mutation run puts a mutated copy first on this process's path).
     pid_file = tmp_path / "grandchild.pid"
     done_file = tmp_path / "main-code-done.txt"
     try:
         result = subprocess.run(
-            [sys.executable, "-c", HARNESS, str(pid_file), str(done_file)],
-            cwd=REPO_ROOT,
+            [
+                sys.executable,
+                "-c",
+                SAME_PACKAGE_CHECK + HARNESS,
+                str(pid_file),
+                str(done_file),
+                scriptengine.__file__,
+            ],
+            cwd=tmp_path,  # no `mt4plc` folder here that could shadow the package
+            env=_child_environment(),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
             text=True,

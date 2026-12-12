@@ -11,9 +11,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from mt4plc.platforms.base import Platform, PlatformSettings
+from mt4plc.platforms.codesys.backend import tool_backend
 from mt4plc.platforms.codesys.project import open_project, validate_target
 from mt4plc.platforms.codesys.renderer import CounitRenderer
-from mt4plc.platforms.codesys.runner import CodesysRunner
+from mt4plc.platforms.codesys.runner import CodesysRunner, refuse_unbuilt
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,7 @@ CODESYS = Platform(
     settings=CodesysSettings,
     open_project=open_project,
     renderer=CounitRenderer(),
-    runner=CodesysRunner(),
+    runner=CodesysRunner(tool_backend),
     validate_target=validate_target,
+    refuse_unsupported=refuse_unbuilt,
 )

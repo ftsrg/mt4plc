@@ -126,7 +126,9 @@ def do_init(args: argparse.Namespace, services: app.Services) -> tuple[object, s
 
 
 def do_check(args: argparse.Namespace, services: app.Services) -> tuple[object, str]:
-    outcome = app.check(_config(args), services, baseline=not args.no_baseline)
+    outcome = app.check(
+        _config(args), services, baseline=not args.no_baseline, timeout_s=args.timeout
+    )
     record = outcome.record
     baseline = {True: "passed", False: "failed", None: "skipped"}[record.baseline_ok]
     cached = " (cached)" if outcome.cached else ""
@@ -291,6 +293,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = commands.add_parser("check", parents=[common], help="compile and run the unmutated tests")
     p.add_argument("--no-baseline", action="store_true", help="skip the baseline test run")
+    p.add_argument(
+        "--timeout",
+        type=float,
+        metavar="SECONDS",
+        help="how long the PLC runs the unmutated tests (default: 60)",
+    )
     p.set_defaults(handler=do_check)
 
     mutants = commands.add_parser("mutants", help="generate, list or exclude mutants")
@@ -332,7 +340,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="evaluate the plan's target with this plan's tests (file, or id prefix of an "
         "imported plan), for this run only",
     )
-    p.add_argument("--timeout", type=float, metavar="SECONDS")
+    p.add_argument(
+        "--timeout",
+        type=float,
+        metavar="SECONDS",
+        help="how long the PLC runs the tests (default: 60)",
+    )
     p.set_defaults(handler=do_run)
 
     verify = commands.add_parser("verify", help="equivalence checking")

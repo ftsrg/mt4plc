@@ -29,9 +29,10 @@ from tests.support import PLAN_CSV, exact
 from tests.unit.app.conftest import LINE10, LINE11, SCALE18, Env, ids
 
 if TYPE_CHECKING:
-    from mt4plc.config import Target
+    from collections.abc import Sequence
+
     from mt4plc.model import Session
-    from mt4plc.platforms.base import Project, TestRef
+    from mt4plc.platforms.base import Project, Suite
 
 # The module: mt4plc.app.run is also the name of the use case function.
 run_module = importlib.import_module("mt4plc.app.run")
@@ -60,13 +61,22 @@ def _with_check(env: Env, record: CheckRecord) -> Env:
 
     class Runner(FakeRunner):
         def check(
-            self, target: Target, tests: TestRef, project: Project, *, baseline: bool = True
+            self,
+            suites: Sequence[Suite],
+            project: Project,
+            *,
+            baseline: bool = True,
+            timeout_s: float | None = None,
         ) -> CheckRecord:
-            if tests.test_fb == PLAN_FB:
+            if any(suite.tests.test_fb == PLAN_FB for suite in suites):
                 return record
-            return super().check(target, tests, project, baseline=baseline)
+            return super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
 
-    platforms = {**env.services.platforms, "fake": dataclasses.replace(FAKE, runner=Runner())}
+    return _with_runner(env, Runner())
+
+
+def _with_runner(env: Env, runner: FakeRunner) -> Env:
+    platforms = {**env.services.platforms, "fake": dataclasses.replace(FAKE, runner=runner)}
     return dataclasses.replace(env, services=dataclasses.replace(env.services, platforms=platforms))
 
 
@@ -319,26 +329,68 @@ def test_run_plan_names_every_target_it_was_not_among(env: Env) -> None:
         app.run(env.config, env.services, selection=selection, plan=PLAN_FILE)
 
 
+class _AskedRunner(FakeRunner):
+    """Records each check of the plan's tests: (baseline, (target, test FB) per suite, timeout).
+
+    Its defaults (no baseline, 99 s) differ from what ``run --plan`` must pass, so a dropped
+    argument shows.
+    """
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[bool, tuple[tuple[str, str], ...], float | None]] = []
+
+    def check(
+        self,
+        suites: Sequence[Suite],
+        project: Project,
+        *,
+        baseline: bool = False,
+        timeout_s: float | None = 99.0,
+    ) -> CheckRecord:
+        if any(suite.tests.test_fb == PLAN_FB for suite in suites):
+            names = tuple((suite.target.fb, suite.tests.test_fb) for suite in suites)
+            self.asked.append((baseline, names, timeout_s))
+            return _failed(ok=True, baseline_ok=True)  # recorded under its own source hash
+        return super().check(suites, project, baseline=baseline, timeout_s=timeout_s)
+
+
+def test_the_plan_check_is_one_harness_of_the_plans_suite_with_the_run_timeout(env: Env) -> None:
+    """Phase 4b's ``Runner.check`` takes suites and a timeout. ``run --plan --timeout 12.5`` with
+    FB_Pump also selected checks one harness holding the plan's suite only (TS_Pump is covered by
+    the project's check), with the baseline and the run's 12.5 s; the run then evaluates both."""
+    _ready(env)
+    runner = _AskedRunner()
+    services = _with_runner(env, runner).services
+    selection = Selection(targets=("FB_Conveyor", "FB_Pump"))
+    outcome = app.run(env.config, services, selection=selection, plan=PLAN_FILE, timeout_s=12.5)
+    assert runner.asked == [(True, (("FB_Conveyor", PLAN_FB),), 12.5)]
+    assert outcome.targets == {"FB_Conveyor": PLAN_FB, "FB_Pump": "TS_Pump"}
+
+
+def test_a_plan_baseline_that_faults_on_the_plc_is_a_failed_baseline(env: Env) -> None:
+    """Phase 4b: a baseline that faults (the runner's ``baseline_ok`` False with the fault) ends
+    ``check`` with exit 3; ``run --plan`` ends the same way, with the runner's message."""
+    _ready(env)
+    fault = "TS_FB_Conveyor_807e84cf: the PLC stopped on a runtime fault (exception state)"
+    record = dataclasses.replace(_failed(ok=True, baseline_ok=False), messages=(fault,))
+    broken = _with_check(env, record)
+    message = f"run --plan: the unmutated plan's tests failed: {fault}"
+    with pytest.raises(BaselineFailed, match=exact(message)) as raised:
+        app.run(broken.config, broken.services, selection=Selection(), plan=PLAN_FILE)
+    assert raised.value.exit_code == 3
+    assert _session(env).runs == ()
+
+
 def test_the_check_of_a_plan_is_a_stage_with_the_baseline_and_is_recorded(env: Env) -> None:
     """The check asks the runner for the baseline run explicitly (here a runner whose default is
     no baseline), runs as the stage ``check <target> (--plan)``, and is recorded with the sources
     hash of the check of the same sources and the time of the run (NOW of the test services)."""
     _ready(env)
-    asked: list[bool] = []
-
-    class Runner(FakeRunner):
-        def check(
-            self, target: Target, tests: TestRef, project: Project, *, baseline: bool = False
-        ) -> CheckRecord:
-            if tests.test_fb == PLAN_FB:
-                asked.append(baseline)
-                return _failed(ok=True, baseline_ok=True)  # recorded under its own source hash
-            return super().check(target, tests, project, baseline=baseline)
-
-    platforms = {**env.services.platforms, "fake": dataclasses.replace(FAKE, runner=Runner())}
-    services = dataclasses.replace(env.services, platforms=platforms)
+    runner = _AskedRunner()
+    services = _with_runner(env, runner).services
     app.run(env.config, services, selection=Selection(), plan=PLAN_FILE)
-    assert asked == [True]
+    # No --timeout: the plan check gets None (the platform's default), not the fake's 99.0.
+    assert runner.asked == [(True, (("FB_Conveyor", PLAN_FB),), None)]
     assert Event(STAGE_STARTED, {"stage": "check FB_Conveyor (--plan)"}) in env.events
     session = _session(env)
     (record,) = session.plan_checks

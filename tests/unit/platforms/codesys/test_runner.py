@@ -10,14 +10,16 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import itertools
+import re
+import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 from mt4plc.config import load_config
-from mt4plc.errors import ToolFailure, UsageError
-from mt4plc.model import Mutant, MutantResult, MutantStatus, SourceRef
+from mt4plc.errors import PlatformNotSupported, ToolFailure, UsageError
+from mt4plc.model import CheckRecord, Mutant, MutantResult, MutantStatus, SourceRef
 from mt4plc.platforms.base import PLATFORMS, CheckRequired, PreparedRun, RunPlan, Suite, TestRef
 from mt4plc.platforms.codesys.runner import (
     MESSAGES,
@@ -68,6 +70,7 @@ class FakeBackend:
         self.calls: list[tuple[str, Path]] = []
         self.compiled_roots: list[Path] = []
         self.messages = ""
+        self.run_seconds: list[int] = []
 
     def restore(self, project_root: Path, log: Path) -> None:
         self.calls.append(("restore", project_root))
@@ -87,8 +90,9 @@ class FakeBackend:
     def restart_plc(self) -> None:
         self.calls.append(("restart", Path()))
 
-    def execute(self, project35: Path, result: Path, messages: Path) -> None:
+    def execute(self, project35: Path, result: Path, messages: Path, run_s: int) -> None:
         self.calls.append(("execute", project35))
+        self.run_seconds.append(run_s)
         result.write_text(self.report, encoding="utf-8")
         messages.write_text(self.messages, encoding="utf-8")
 
@@ -143,8 +147,8 @@ def test_check_without_baseline_compiles_and_builds_a_copy_once_per_source_state
     backend = FakeBackend()
     runner = _runner(backend, tmp_path)
     valve, pump = r6.targets
-    first = runner.check(valve, TestRef("TS_Valve"), project, baseline=False)
-    second = runner.check(pump, TestRef("TS_Pump"), project, baseline=False)
+    first = runner.check((Suite(valve, TestRef("TS_Valve")),), project, baseline=False)
+    second = runner.check((Suite(pump, TestRef("TS_Pump")),), project, baseline=False)
 
     assert [step for step, _ in backend.calls] == ["restore", "compile", "materialize"]
     copy = backend.calls[0][1]
@@ -175,7 +179,7 @@ def test_check_reports_c4cli_errors_without_building(
         "Build complete -- 1 errors, 0 warnings : No download possible\n"
     )
     backend = FakeBackend(compile_outputs=(output,))
-    record = _runner(backend, tmp_path).check(r6.targets[0], TestRef("TS_Valve"), project)
+    record = _runner(backend, tmp_path).check((Suite(r6.targets[0], TestRef("TS_Valve")),), project)
     assert not record.ok
     assert record.baseline_ok is None
     assert record.messages[0] == "PLC_PRG.prg.st line 11: Identifier 'G1' not defined"
@@ -191,7 +195,7 @@ def test_check_runs_the_baseline_on_the_targets_harness_with_no_mutants(
         _case("fbTestSuiteReal_T1", "Test_Open"), _case("fbTestSuiteReal_T1", "Test_Ramp")
     )
     backend = FakeBackend(report)
-    record = _runner(backend, tmp_path).check(r6.targets[0], TestRef("TS_Valve"), project)
+    record = _runner(backend, tmp_path).check((Suite(r6.targets[0], TestRef("TS_Valve")),), project)
 
     steps = [step for step, _ in backend.calls]
     assert steps == [
@@ -230,7 +234,7 @@ def test_check_reports_the_failing_baseline_tests(
         _case("fbTestSuiteReal_T1", "Test_Alarm", failed=True),
     )
     record = _runner(FakeBackend(report), tmp_path).check(
-        r6.targets[0], TestRef("TS_Valve"), project
+        (Suite(r6.targets[0], TestRef("TS_Valve")),), project
     )
     assert record.ok
     assert record.baseline_ok is False
@@ -247,7 +251,7 @@ def test_check_reports_a_harness_that_does_not_compile(
         "Build complete -- 1 errors, 0 warnings : No download possible\n"
     )
     backend = FakeBackend(compile_outputs=("", bad))
-    record = _runner(backend, tmp_path).check(r6.targets[0], TestRef("TS_Valve"), project)
+    record = _runner(backend, tmp_path).check((Suite(r6.targets[0], TestRef("TS_Valve")),), project)
     assert not record.ok
     assert record.baseline_ok is None
     assert record.messages[:2] == (
@@ -257,34 +261,31 @@ def test_check_reports_a_harness_that_does_not_compile(
     assert "restart" not in [step for step, _ in backend.calls]
 
 
-def test_check_raises_on_a_runtime_fault(
-    r6: Config, project: CodesysProject, tmp_path: Path
-) -> None:
-    backend = FakeBackend('<testsuites tests="0" errors="0" />')
-    backend.messages = "Captured at: x\nRUNTIME ERROR: exception state\nOperatingState: 32\n"
-    with pytest.raises(ToolFailure, match=r"runtime fault \(exception state\)"):
-        _runner(backend, tmp_path).check(r6.targets[0], TestRef("TS_Valve"), project)
-
-
 def test_check_without_a_baseline_result_fails_the_baseline(
     r6: Config, project: CodesysProject, tmp_path: Path
 ) -> None:
     record = _runner(FakeBackend(_report()), tmp_path).check(
-        r6.targets[0], TestRef("TS_Valve"), project
+        (Suite(r6.targets[0], TestRef("TS_Valve")),), project
     )
     assert record.baseline_ok is False
-    assert record.messages == ("TS_Valve: no result for the unmutated tests",)
+    assert record.messages == (
+        "TS_Valve: no result for the unmutated tests within 60 s; if the tests need longer, "
+        "raise it with `mt4plc check --timeout SECONDS`",
+    )
 
 
 def test_check_needs_a_codesys_project(r6: Config, tmp_path: Path) -> None:
     with pytest.raises(TypeError, match="needs a CODESYS project"):
-        _runner(FakeBackend(), tmp_path).check(r6.targets[0], TestRef("TS_Valve"), object())  # type: ignore[arg-type]
+        _runner(FakeBackend(), tmp_path).check(
+            (Suite(r6.targets[0], TestRef("TS_Valve")),),
+            object(),  # type: ignore[arg-type]
+        )
 
 
 # ---------------------------------------------------------------------- prepare / execute
 def _plan(r6: Config, project: CodesysProject, tmp_path: Path, runner: CodesysRunner) -> RunPlan:
     valve, pump = r6.targets
-    check = runner.check(valve, TestRef("TS_Valve"), project, baseline=False)
+    check = runner.check((Suite(valve, TestRef("TS_Valve")),), project, baseline=False)
     suites = (Suite(valve, TestRef("TS_Valve")), Suite(pump, TestRef("TS_Pump")))
     evaluators = {
         M_VALVE.id: ("TS_Valve",),
@@ -450,7 +451,7 @@ def test_execute_keeps_the_logs_when_the_plc_faults(
     runner = _runner(backend, tmp_path)
     run = _plan(r6, project, tmp_path, runner)
     prepared = runner.prepare(run)
-    with pytest.raises(ToolFailure, match="runtime fault"):
+    with pytest.raises(ToolFailure, match="no readable operating state"):
         runner.execute(prepared)
     assert (run.workdir / MESSAGES).is_file()
 
@@ -465,8 +466,16 @@ def test_execute_reports_the_recorded_r5_runtime_fault(
     backend.messages = recorded.read_text(encoding="utf-8")
     runner = _runner(backend, tmp_path)
     prepared = runner.prepare(_plan(r6, project, tmp_path, runner))
-    with pytest.raises(ToolFailure, match=r"runtime fault \(Value cannot be null\.\)"):
+    with pytest.raises(ToolFailure) as failure:
         runner.execute(prepared)
+    # 4129 = 4096 + 32 + 1: bit 32 is set, the exception state
+    assert str(failure.value) == (
+        "the PLC application went into the exception state (OperatingState 4129): "
+        "Value cannot be null.; one of the 3 mutants in this run causes it; find it with runs of "
+        "single mutants (`mt4plc run --mutant ID`), then exclude it with "
+        '`mt4plc mutants exclude ID --reason "PLC runtime fault"`; '
+        f"see {prepared.run.workdir / MESSAGES}"
+    )
 
 
 def test_rendered_tests_are_written_into_the_harness_copy(
@@ -482,7 +491,9 @@ def test_rendered_tests_are_written_into_the_harness_copy(
     )
     report = _report(_case("fbTestSuiteReal_T1", "Test_Open"))
     backend = FakeBackend(report)
-    record = _runner(backend, tmp_path).check(r6.targets[0], TestRef("TS_Gen", rendered), project)
+    record = _runner(backend, tmp_path).check(
+        (Suite(r6.targets[0], TestRef("TS_Gen", rendered)),), project
+    )
     assert record.baseline_ok is True
     harness = _app(backend.compiled_roots[1])
     assert (harness / "TS_Gen.fb.st").is_file()
@@ -549,7 +560,7 @@ def test_prepare_fails_when_a_function_block_helper_is_not_declared_in_the_targe
     m_pump = Mutant("m_0000000d", SourceRef("FB_Pump", "FB_Pump.fb.st"), 16, 25, "LCR", "AND", "OR")
     runner = _runner(FakeBackend(), tmp_path)
     valve = dataclasses.replace(r6.targets[0], mutate_helpers=("FB_Pump",))
-    check = runner.check(valve, TestRef("TS_Valve"), project, baseline=False)
+    check = runner.check((Suite(valve, TestRef("TS_Valve")),), project, baseline=False)
     run = RunPlan(
         project, tmp_path / "state" / "work" / "r0002", check,
         (Suite(valve, TestRef("TS_Valve")),), (m_pump,), {m_pump.id: ("TS_Valve",)},
@@ -599,9 +610,9 @@ class RecordingBackend(FakeBackend):
         (logs / "p35_inventory.txt").write_text("Application\n", encoding="utf-8")
         return super().materialize(project_root, project35, logs)
 
-    def execute(self, project35: Path, result: Path, messages: Path) -> None:
+    def execute(self, project35: Path, result: Path, messages: Path, run_s: int) -> None:
         self.args.append(("execute", (project35, result, messages)))
-        super().execute(project35, result, messages)
+        super().execute(project35, result, messages, run_s)
         (result.parent / "plc_dump.bin").write_bytes(b"\x00\x01")
 
     def versions(self, compiled: Compiled) -> dict[str, str]:
@@ -621,7 +632,7 @@ def test_check_gives_each_tool_step_its_folder_and_log(
 ) -> None:
     report = _report(_case("fbTestSuiteReal_T1", "Test_Open"))
     backend = RecordingBackend(report)
-    record = _runner(backend, tmp_path).check(r6.targets[0], TestRef("TS_Valve"), project)
+    record = _runner(backend, tmp_path).check((Suite(r6.targets[0], TestRef("TS_Valve")),), project)
 
     assert record.ok is True
     assert record.messages == ()
@@ -642,6 +653,7 @@ def test_check_gives_each_tool_step_its_folder_and_log(
     assert backend.args[3][1] == (harness, t_folder / "out", t_folder / "c4cli_harness.log")
     assert backend.args[4][1] == (harness, t_folder / PROJECT35, t_folder)
     assert backend.args[5][1] == (t_folder / PROJECT35, t_folder / RESULT, t_folder / MESSAGES)
+    assert backend.run_seconds == [60]  # a check runs the PLC for the default time
 
 
 def test_check_failures_are_false_not_just_falsy_and_name_the_log(
@@ -649,7 +661,7 @@ def test_check_failures_are_false_not_just_falsy_and_name_the_log(
 ) -> None:
     output = "Identifier 'G1' not defined \nC:\\x\\PLC_PRG.prg.st (11, 0, length: 2)\n"
     backend = RecordingBackend(compile_outputs=(output,))
-    record = _runner(backend, tmp_path).check(r6.targets[0], TestRef("TS_Valve"), project)
+    record = _runner(backend, tmp_path).check((Suite(r6.targets[0], TestRef("TS_Valve")),), project)
     assert record.ok is False
     assert record.inventory == ()
     compile_log = backend.args[1][1][2]
@@ -657,7 +669,9 @@ def test_check_failures_are_false_not_just_falsy_and_name_the_log(
 
     bad_harness = "'Open' is no component \nC:\\w\\TS_Valve_Shadow.fb.st (3, 4, length: 4)\n"
     backend = RecordingBackend(compile_outputs=("", bad_harness))
-    record = _runner(backend, tmp_path / "2").check(r6.targets[0], TestRef("TS_Valve"), project)
+    record = _runner(backend, tmp_path / "2").check(
+        (Suite(r6.targets[0], TestRef("TS_Valve")),), project
+    )
     assert record.ok is False
     assert record.messages[-1] == f"c4-cli log: {backend.args[3][1][2]}"
 
@@ -673,7 +687,7 @@ def test_check_lists_at_most_max_compile_messages_diagnostics(
         for i in range(count)
     )
     record = _runner(RecordingBackend(compile_outputs=(output,)), tmp_path).check(
-        r6.targets[0], TestRef("TS_Valve"), project
+        (Suite(r6.targets[0], TestRef("TS_Valve")),), project
     )
     assert len(record.messages) == MAX_COMPILE_MESSAGES + 1
     assert record.messages[MAX_COMPILE_MESSAGES - 1].endswith(
@@ -696,7 +710,9 @@ def test_a_copy_with_a_library_cache_is_not_restored(
     (root / ".library-cache" / "lib" / "a.library").write_bytes(b"LIB")
     cached = open_project(root, project.settings)
     backend = RecordingBackend()
-    _runner(backend, tmp_path).check(r6.targets[0], TestRef("TS_Valve"), cached, baseline=False)
+    _runner(backend, tmp_path).check(
+        (Suite(r6.targets[0], TestRef("TS_Valve")),), cached, baseline=False
+    )
     assert [step for step, _ in backend.args] == ["compile", "materialize"]
 
 
@@ -741,7 +757,7 @@ def test_the_default_lock_is_the_machine_lock_with_its_wait_and_message(
     runner = CodesysRunner(
         lambda codesys: FakeBackend(), environ={"LOCALAPPDATA": str(tmp_path)}, clock=Steps()
     )
-    runner.check(r6.targets[0], TestRef("TS_Valve"), project, baseline=False)
+    runner.check((Suite(r6.targets[0], TestRef("TS_Valve")),), project, baseline=False)
     assert taken == [
         (
             "mt4plc check FB_Valve",
@@ -776,7 +792,7 @@ def test_execute_needs_a_codesys_project_and_its_own_state_messages(
     with pytest.raises(UsageError, match=r"^execute needs a run prepared by the codesys runner$"):
         runner.execute(PreparedRun(run, {}, state=None))
     with pytest.raises(TypeError, match=r"needs a CODESYS project, not object$"):
-        runner.check(r6.targets[0], TestRef("TS_Valve"), object())  # type: ignore[arg-type]
+        runner.check((Suite(r6.targets[0], TestRef("TS_Valve")),), object())  # type: ignore[arg-type]
 
 
 # ---- prepare
@@ -848,7 +864,7 @@ def test_prepare_writes_rendered_tests_into_new_folders_as_utf8(
     backend = RecordingBackend()
     runner = _runner(backend, tmp_path)
     valve, _ = r6.targets
-    check = runner.check(valve, TestRef("TS_Valve"), project, baseline=False)
+    check = runner.check((Suite(valve, TestRef("TS_Valve")),), project, baseline=False)
     run = RunPlan(
         project, tmp_path / "state" / "work" / "r0003", check,
         (Suite(valve, TestRef("TS_Gen", rendered)),), (M_VALVE,), {M_VALVE.id: ("TS_Gen",)},
@@ -1056,7 +1072,8 @@ def test_execute_lists_at_most_ten_mutants_without_a_result(
         runner.execute(prepared)
     assert str(failure.value) == (
         f"the test report has no complete result for {count} mutant(s) ({listed}); the run "
-        f"cannot be completed; see {prepared.run.workdir / RESULT}"
+        "cannot be completed within 60 s; if the tests need longer, raise it with "
+        f"`mt4plc run --timeout SECONDS`; see {prepared.run.workdir / RESULT}"
     )
 
 
@@ -1071,12 +1088,16 @@ def test_a_runtime_fault_message_is_read_as_utf8_with_replacement(
     backend.messages = ""
     original_execute = backend.execute
 
-    def execute(project35: Path, result: Path, messages: Path) -> None:
-        original_execute(project35, result, messages)
+    def execute(project35: Path, result: Path, messages: Path, run_s: int) -> None:
+        original_execute(project35, result, messages, run_s)
         messages.write_bytes(b"RUNTIME ERROR:Xml \xc3\xa9 \xff\n")
 
     backend.execute = execute  # type: ignore[method-assign]
-    with pytest.raises(ToolFailure, match="runtime fault \\(Xml \u00e9 \ufffd\\)"):
+    with pytest.raises(
+        ToolFailure,
+        match=r"^the PLC run job reported an error and recorded no readable operating state "
+        r"\(Xml \u00e9 \ufffd\); ",
+    ):
         runner.execute(prepared)
 
 
@@ -1103,3 +1124,554 @@ def test_a_suite_takes_its_mutants_by_evaluator_and_orders_helpers_as_configured
     assert mine == [own]
     # configured order (case-insensitive), then helpers that are not configured
     assert helpers == [("Fn_C", [c]), ("Fn_A", [a]), ("Fn_B", [b]), ("Fn_Z", [z])]
+
+
+# ---------------------------------------------------------------------- phase 4b
+# One check runs one harness with every target's baseline suite (author decision 2026-12-10); a
+# runtime fault names the state and the mutant to exclude; `run --timeout` bounds the PLC run.
+# Suite names: the harness numbers the targets T1, T2, ... in suite order (as in a run).
+R5_FAULT = R6.parents[2] / "codesys_outputs" / "codesys_messages_r5_runtime_fault.log"
+EXCLUDE = '`mt4plc mutants exclude {} --reason "PLC runtime fault"`'
+
+
+def _both(r6: Config) -> tuple[Suite, Suite]:
+    valve, pump = r6.targets
+    return Suite(valve, TestRef("TS_Valve")), Suite(pump, TestRef("TS_Pump"))
+
+
+def test_check_runs_one_harness_with_the_baseline_suite_of_every_target(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    report = _report(
+        _case("fbTestSuiteReal_T1", "Test_Open"), _case("fbTestSuiteReal_T2", "Test_Run")
+    )
+    backend = FakeBackend(report)
+    record = _runner(backend, tmp_path).check(_both(r6), project)
+
+    assert [step for step, _ in backend.calls] == [
+        "restore", "compile", "materialize", "compile", "materialize", "restart", "execute",
+    ]  # fmt: skip
+    harness = _app(backend.compiled_roots[1])
+    runner_text = (harness / "MUT_RUNNER.prg.st").read_text(encoding="utf-8")
+    assert "fbTestSuiteReal_T1 : TS_Valve_Shadow;" in runner_text
+    assert "fbTestSuiteReal_T2 : TS_Pump_Shadow;" in runner_text
+    assert "fbTestSuiteMutant_" not in runner_text
+    assert (harness / "TS_Valve_Shadow.fb.st").is_file()
+    assert (harness / "TS_Pump_Shadow.fb.st").is_file()
+    assert record.ok is True
+    assert record.baseline_ok is True
+    assert record.messages == ()
+    assert backend.run_seconds == [60]
+    # one harness, one restart, one baseline run: each stage once, one tick each
+    assert record.timings_s == {
+        "compile": 1.0, "build": 1.0, "harness": 1.0, "restart": 1.0, "baseline": 1.0,
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("cases", "messages"),
+    [
+        (
+            [_case("fbTestSuiteReal_T1", "Test_Open"),
+             _case("fbTestSuiteReal_T2", "Test_Run", failed=True)],
+            ("TS_Pump: Test_Run",),
+        ),
+        (
+            [_case("fbTestSuiteReal_T2", "Test_Run", failed=True),
+             _case("fbTestSuiteReal_T1", "Test_Open", failed=True)],
+            ("TS_Valve: Test_Open", "TS_Pump: Test_Run"),  # in suite order
+        ),
+        (
+            [_case("fbTestSuiteReal_T1", "Test_Open")],
+            ("TS_Pump: no result for the unmutated tests within 60 s; if the tests need "
+             "longer, raise it with `mt4plc check --timeout SECONDS`",),
+        ),
+    ],
+)  # fmt: skip
+def test_check_names_each_target_whose_baseline_fails(
+    r6: Config,
+    project: CodesysProject,
+    tmp_path: Path,
+    cases: list[str],
+    messages: tuple[str, ...],
+) -> None:
+    record = _runner(FakeBackend(_report(*cases)), tmp_path).check(_both(r6), project)
+    assert record.ok is True
+    assert record.baseline_ok is False
+    assert record.messages == messages
+
+
+def test_check_takes_the_lock_once_and_names_every_target(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    labels: list[str] = []
+
+    @contextlib.contextmanager
+    def lock(label: str) -> Iterator[None]:
+        labels.append(label)
+        yield
+
+    backend = FakeBackend(
+        _report(_case("fbTestSuiteReal_T1", "Test_Open"), _case("fbTestSuiteReal_T2", "Test_Run"))
+    )
+    runner = CodesysRunner(
+        lambda codesys: backend, environ={"LOCALAPPDATA": str(tmp_path)}, lock=lock, clock=Steps()
+    )
+    runner.check(_both(r6), project)
+    assert labels == ["mt4plc check FB_Valve FB_Pump"]
+
+
+def test_a_check_for_other_targets_builds_its_harness_in_its_own_folder(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = RecordingBackend(_report(_case("fbTestSuiteReal_T1", "Test_Open")))
+    runner = _runner(backend, tmp_path)
+    valve, pump = _both(r6)
+    runner.check((valve,), project)
+    runner.check((pump,), project)
+    harnesses = [args[0] for step, args in backend.args if step == "compile"][1:]
+    assert len(harnesses) == 2
+    assert harnesses[0].parent != harnesses[1].parent
+    assert harnesses[0].parent.parent == harnesses[1].parent.parent  # both in the check's folder
+
+
+def test_a_runtime_fault_in_check_is_a_failed_baseline(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = RecordingBackend('<testsuites tests="0" errors="0" />')
+    backend.messages = R5_FAULT.read_text(encoding="utf-8")
+    record = _runner(backend, tmp_path).check(_both(r6), project)
+    messages = backend.args[-1][1][2]
+    assert record.ok is True
+    assert record.baseline_ok is False
+    assert record.inventory == ("Application", "FB_Valve", "Open")
+    assert record.messages == (
+        "the PLC application went into the exception state (OperatingState 4129): "
+        f"Value cannot be null.; see {messages}",
+    )
+
+
+def _valve_report() -> str:
+    """TS_Valve's baseline suite and M_VALVE's suite, both passing."""
+    return _report(
+        _case("fbTestSuiteReal_T1", "Test_Open"),
+        _case("fbTestSuiteMutant_m_0000000a_T1", "Test_Open"),
+    )
+
+
+def _single(
+    r6: Config,
+    project: CodesysProject,
+    tmp_path: Path,
+    runner: CodesysRunner,
+    timeout_s: float | None = None,
+) -> RunPlan:
+    valve = r6.targets[0]
+    check = runner.check((Suite(valve, TestRef("TS_Valve")),), project, baseline=False)
+    return RunPlan(
+        project, tmp_path / "state" / "work" / "r0004", check,
+        (Suite(valve, TestRef("TS_Valve")),), (M_VALVE,), {M_VALVE.id: ("TS_Valve",)},
+        timeout_s,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("messages", "fault"),
+    [
+        ("RUNTIME ERROR: boom\nOperatingState: 32\n",
+         "the PLC application went into the exception state (OperatingState 32): boom"),
+        ("OperatingState: 33\nRUNTIME ERROR: boom\n",
+         "the PLC application went into the exception state (OperatingState 33): boom"),
+        ("RUNTIME ERROR: boom\nOperatingState:  4129 \n",
+         "the PLC application went into the exception state (OperatingState 4129): boom"),
+        ("RUNTIME ERROR: first\nRUNTIME ERROR: second\nOperatingState: 32\nOperatingState: 1\n",
+         "the PLC application went into the exception state (OperatingState 32): first"),
+    ],
+)  # fmt: skip
+def test_a_runtime_fault_of_one_mutant_names_the_state_and_how_to_exclude_it(
+    r6: Config, project: CodesysProject, tmp_path: Path, messages: str, fault: str
+) -> None:
+    backend = FakeBackend('<testsuites tests="0" errors="0" />')
+    backend.messages = messages
+    runner = _runner(backend, tmp_path)
+    prepared = runner.prepare(_single(r6, project, tmp_path, runner))
+    with pytest.raises(ToolFailure) as failure:
+        runner.execute(prepared)
+    assert str(failure.value) == (
+        f"{fault}; mutant m_0000000a causes it; exclude it with "
+        f"{EXCLUDE.format('m_0000000a')}; see {prepared.run.workdir / MESSAGES}"
+    )
+    assert (prepared.run.workdir / MESSAGES).is_file()
+
+
+def test_a_runtime_fault_with_no_mutant_left_points_at_the_unmutated_tests(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = FakeBackend('<testsuites tests="0" errors="0" />')
+    backend.messages = "RUNTIME ERROR: boom\nOperatingState: 32\n"
+    runner = _runner(backend, tmp_path)
+    prepared = runner.prepare(_single(r6, project, tmp_path, runner))
+    prepared = dataclasses.replace(prepared, compile_errors={M_VALVE.id: "Type mismatch"})
+    with pytest.raises(ToolFailure) as failure:
+        runner.execute(prepared)
+    assert str(failure.value) == (
+        "the PLC application went into the exception state (OperatingState 32): boom; "
+        "no mutant ran, so the unmutated tests fault; fix them, then `mt4plc check`; "
+        f"see {prepared.run.workdir / MESSAGES}"
+    )
+
+
+def test_a_runtime_fault_counts_only_the_mutants_that_ran(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = FakeBackend('<testsuites tests="0" errors="0" />')
+    backend.messages = "RUNTIME ERROR: boom\nOperatingState: 4129\n"
+    runner = _runner(backend, tmp_path)
+    prepared = runner.prepare(_plan(r6, project, tmp_path, runner))
+    prepared = dataclasses.replace(prepared, compile_errors={M_VALVE.id: "Type mismatch"})
+    with pytest.raises(ToolFailure, match=r"; one of the 2 mutants in this run causes it; "):
+        runner.execute(prepared)
+
+
+def test_an_operating_state_without_a_runtime_error_is_no_fault(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = FakeBackend(_valve_report())
+    backend.messages = "Captured at: x\nOperatingState: 32\nruntime error: lower case\n"
+    runner = _runner(backend, tmp_path)
+    result = runner.execute(runner.prepare(_single(r6, project, tmp_path, runner)))
+    assert result.baseline == {"TS_Valve": True}
+
+
+@pytest.mark.parametrize(
+    ("timeout_s", "seconds"), [(None, 60), (90.5, 91), (60.0, 60), (60.01, 61), (0.2, 1), (1, 1)]
+)
+def test_run_bounds_the_plc_run_by_its_timeout_rounded_up(
+    r6: Config, project: CodesysProject, tmp_path: Path, timeout_s: float | None, seconds: int
+) -> None:
+    from mt4plc.platforms.codesys.runner import run_seconds
+
+    assert run_seconds(timeout_s) == seconds
+    backend = FakeBackend(_valve_report())
+    runner = _runner(backend, tmp_path)
+    run = _single(r6, project, tmp_path, runner, timeout_s)
+    runner.execute(runner.prepare(run))
+    assert backend.run_seconds == [seconds]
+
+
+def test_a_run_without_a_messages_log_has_no_fault(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    class NoLog(FakeBackend):
+        def execute(self, project35: Path, result: Path, messages: Path, run_s: int) -> None:
+            result.write_text(self.report, encoding="utf-8")
+
+    runner = _runner(NoLog(_valve_report()), tmp_path)
+    run = _single(r6, project, tmp_path, runner)
+    result = runner.execute(runner.prepare(run))
+    assert result.baseline == {"TS_Valve": True}
+    assert not (run.workdir / MESSAGES).exists()
+
+
+# ---------------------------------------------------------------------- phase 4b, round 2
+@pytest.mark.parametrize(("timeout_s", "seconds"), [(None, 60), (90.5, 91), (0.2, 1), (120, 120)])
+def test_check_bounds_the_baseline_run_by_its_timeout_rounded_up(
+    r6: Config, project: CodesysProject, tmp_path: Path, timeout_s: float | None, seconds: int
+) -> None:
+    # check --timeout (author decision 2026-12-11): the same meaning and default as run --timeout.
+    report = _report(
+        _case("fbTestSuiteReal_T1", "Test_Open"), _case("fbTestSuiteReal_T2", "Test_Run")
+    )
+    backend = FakeBackend(report)
+    record = _runner(backend, tmp_path).check(_both(r6), project, timeout_s=timeout_s)
+    assert record.baseline_ok is True
+    assert backend.run_seconds == [seconds]
+
+
+def test_a_check_without_a_baseline_runs_no_plc_whatever_the_timeout(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = FakeBackend()
+    record = _runner(backend, tmp_path).check(_both(r6), project, baseline=False, timeout_s=5)
+    assert record.baseline_ok is None
+    assert backend.run_seconds == []
+
+
+ADDED = "(* an object added by the test; its text is not read here *)\n"
+
+
+def _with_objects(r6: Config, tmp_path: Path, *names: str) -> CodesysProject:
+    """A copy of R6 with the named files added to its application folder."""
+    root = Path(shutil.copytree(r6.project_path, tmp_path / "copy" / r6.project_path.name))
+    for name in names:
+        (root / APP / name).write_bytes(ADDED.encode())
+    return r6.platform.open_project(root, r6.settings)  # type: ignore[return-value]
+
+
+class _NoBackend:
+    """A backend factory that must not be called: a refused project reaches no tool."""
+
+    def __init__(self) -> None:
+        self.called = False
+
+    def __call__(self, project: CodesysProject) -> FakeBackend:
+        self.called = True
+        return FakeBackend()
+
+
+def _refusing_runner(tmp_path: Path, factory: _NoBackend) -> CodesysRunner:
+    return CodesysRunner(
+        factory, environ={"LOCALAPPDATA": str(tmp_path / "local")}, lock=_no_lock, clock=Steps()
+    )
+
+
+@pytest.mark.parametrize("name", ["G.gvl", "E.enum", "S.struct", "U.union", "LOUD.GVL"])
+def test_check_refuses_a_project_with_a_gvl_or_a_dut_other_than_an_alias(
+    r6: Config, tmp_path: Path, name: str
+) -> None:
+    # Author decision 2026-12-10: the CODESYS 3.5 build does not carry GVLs and non-alias DUTs
+    # yet, so check and run refuse such a project (exit 5) before any tool step.
+    copy = _with_objects(r6, tmp_path, name)
+    factory = _NoBackend()
+    with pytest.raises(PlatformNotSupported) as error:
+        _refusing_runner(tmp_path, factory).check(_both(r6), copy)
+    assert str(error.value) == (
+        f"{copy.root} holds objects that the CODESYS 3.5 build does not carry yet: "
+        f"Application.iecapp^/{name} (GVLs *.gvl and DUTs *.enum, *.struct, *.union); check, "
+        "run and verify refuse such a project for now, reading it and `mutants generate` do not"
+    )
+    assert factory.called is False
+    assert not (tmp_path / "local").exists()
+
+
+def test_the_refusal_names_every_such_object_in_path_order(r6: Config, tmp_path: Path) -> None:
+    copy = _with_objects(r6, tmp_path, "Z.union", "A.gvl", "M.alias", "C.enum")
+    with pytest.raises(
+        PlatformNotSupported,
+        match=re.escape(
+            "carry yet: Application.iecapp^/A.gvl, Application.iecapp^/C.enum, "
+            "Application.iecapp^/Z.union (GVLs"
+        ),
+    ):
+        _refusing_runner(tmp_path, _NoBackend()).check(_both(r6), copy, baseline=False)
+
+
+def test_an_alias_is_carried_so_a_project_with_one_is_checked(r6: Config, tmp_path: Path) -> None:
+    copy = _with_objects(r6, tmp_path, "Speed.alias")
+    assert copy.declarations() == (ADDED,)  # read as a declaration, and not refused
+    backend = FakeBackend()
+    record = _runner(backend, tmp_path).check(_both(r6), copy, baseline=False)
+    assert record.ok is True
+    assert [step for step, _ in backend.calls] == ["restore", "compile", "materialize"]
+
+
+def test_prepare_refuses_a_project_with_a_gvl_even_with_a_valid_check(
+    r6: Config, tmp_path: Path
+) -> None:
+    copy = _with_objects(r6, tmp_path, "G.gvl")
+    check = CheckRecord(copy.source_hash(), ok=True, baseline_ok=True)
+    valve = r6.targets[0]
+    run = RunPlan(
+        copy, tmp_path / "w", check, (Suite(valve, TestRef("TS_Valve")),), (M_VALVE,),
+        {M_VALVE.id: ("TS_Valve",)},
+    )  # fmt: skip
+    factory = _NoBackend()
+    with pytest.raises(PlatformNotSupported, match=re.escape("Application.iecapp^/G.gvl (GVLs")):
+        _refusing_runner(tmp_path, factory).prepare(run)
+    assert factory.called is False
+    assert not (tmp_path / "local").exists()
+
+
+def test_prepare_asks_for_a_check_before_it_refuses_the_objects(r6: Config, tmp_path: Path) -> None:
+    copy = _with_objects(r6, tmp_path, "G.gvl")
+    run = RunPlan(copy, tmp_path / "w", None, (), (), {})
+    with pytest.raises(CheckRequired):
+        _refusing_runner(tmp_path, _NoBackend()).prepare(run)
+
+
+# Finding 1 (provisional): verify refuses what check and run refuse, through the platform.
+def test_the_codesys_platform_refuses_a_gvl_for_verify_with_the_same_message(
+    r6: Config, tmp_path: Path
+) -> None:
+    from mt4plc.platforms.codesys import CODESYS
+
+    copy = _with_objects(r6, tmp_path, "Limits.gvl", "Speed.alias")
+    with pytest.raises(PlatformNotSupported) as error:
+        CODESYS.refuse_unsupported(copy)
+    assert str(error.value) == (
+        f"{copy.root} holds objects that the CODESYS 3.5 build does not carry yet: "
+        "Application.iecapp^/Limits.gvl (GVLs *.gvl and DUTs *.enum, *.struct, *.union); check, "
+        "run and verify refuse such a project for now, reading it and `mutants generate` do not"
+    )
+
+
+def test_the_codesys_platform_refuses_nothing_in_a_project_without_them(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    from mt4plc.platforms.codesys import CODESYS
+
+    CODESYS.refuse_unsupported(project)  # R6: POUs only
+    CODESYS.refuse_unsupported(_with_objects(r6, tmp_path, "Speed.alias"))  # an alias is carried
+
+
+def test_the_refusal_needs_a_codesys_project(r6: Config, tmp_path: Path) -> None:
+    from mt4plc.platforms.codesys import CODESYS
+    from tests.platforms.fake import FakeProject
+
+    with pytest.raises(TypeError, match="needs a CODESYS project, not FakeProject"):
+        CODESYS.refuse_unsupported(FakeProject({}))
+
+
+# Finding 3: one harness runs every suite in DEFAULT_RUN_S unless --timeout says otherwise; a suite
+# that did not finish has no result, and the message says how to give the tests more time.
+def test_a_check_whose_baseline_suite_did_not_finish_names_its_timeout(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = FakeBackend(_report(_case("fbTestSuiteReal_T1", "Test_Open")))
+    record = _runner(backend, tmp_path).check(_both(r6), project, timeout_s=89.2)
+    assert record.baseline_ok is False
+    assert record.messages == (
+        "TS_Pump: no result for the unmutated tests within 90 s; if the tests need longer, "
+        "raise it with `mt4plc check --timeout SECONDS`",
+    )
+
+
+def test_a_failing_suite_next_to_an_unfinished_one_keeps_its_own_message(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = FakeBackend(_report(_case("fbTestSuiteReal_T1", "Test_Open", failed=True)))
+    record = _runner(backend, tmp_path).check(_both(r6), project)
+    assert record.messages == (
+        "TS_Valve: Test_Open",
+        "TS_Pump: no result for the unmutated tests within 60 s; if the tests need longer, "
+        "raise it with `mt4plc check --timeout SECONDS`",
+    )
+
+
+def test_a_run_whose_baseline_suite_did_not_finish_is_incomplete_and_names_run_timeout(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    # The mutant's suite ran, the baseline suite did not: the run cannot be completed (exit 4),
+    # rather than "the unmutated tests failed".
+    backend = FakeBackend(_report(_case("fbTestSuiteMutant_m_0000000a_T1", "Test_Open")))
+    runner = _runner(backend, tmp_path)
+    prepared = runner.prepare(_single(r6, project, tmp_path, runner, timeout_s=120))
+    with pytest.raises(ToolFailure) as failure:
+        runner.execute(prepared)
+    assert str(failure.value) == (
+        "the test report has no result for the unmutated tests of TS_Valve; the run cannot be "
+        "completed within 120 s; if the tests need longer, raise it with "
+        f"`mt4plc run --timeout SECONDS`; see {prepared.run.workdir / RESULT}"
+    )
+
+
+def test_a_run_missing_both_mutant_and_baseline_suites_names_both(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    runner = _runner(FakeBackend(_report()), tmp_path)
+    prepared = runner.prepare(_single(r6, project, tmp_path, runner, timeout_s=0.5))
+    with pytest.raises(ToolFailure) as failure:
+        runner.execute(prepared)
+    assert str(failure.value) == (
+        "the test report has no complete result for 1 mutant(s) (m_0000000a) and no result for "
+        "the unmutated tests of TS_Valve; the run cannot be completed within 1 s; if the tests "
+        f"need longer, raise it with `mt4plc run --timeout SECONDS`; see "
+        f"{prepared.run.workdir / RESULT}"
+    )
+
+
+def test_a_run_without_both_baseline_suites_names_both_test_fbs_in_target_order(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    # Every mutant suite ran, neither baseline suite did (finding 3, both R6 targets).
+    report = _all_suites_report(without="fbTestSuiteReal_")
+    runner = _runner(FakeBackend(report), tmp_path)
+    prepared = runner.prepare(_plan(r6, project, tmp_path, runner))
+    with pytest.raises(ToolFailure) as failure:
+        runner.execute(prepared)
+    assert str(failure.value) == (
+        "the test report has no result for the unmutated tests of TS_Valve, TS_Pump; the run "
+        "cannot be completed within 60 s; if the tests need longer, raise it with "
+        f"`mt4plc run --timeout SECONDS`; see {prepared.run.workdir / RESULT}"
+    )
+
+
+# ---------------------------------------------------------------------- phase 4b code review
+# Finding 5: the run job also writes RUNTIME ERROR when an online call timed out while the PLC
+# was in a normal (nonzero) state. Only bit 32 (0x20) of the recorded state is a runtime fault.
+NOT_ANSWERED = (
+    "the PLC did not answer in time (OperatingState {state}): Operation has timed out; this is "
+    "not caused by the tests or a mutant; run again; see {log}"
+)
+NO_STATE = (
+    "the PLC run job reported an error and recorded no readable operating state ({detail}); "
+    "mt4plc cannot tell a runtime fault of the tests or a mutant from a PLC that did not answer "
+    "in time; run again; see {log}"
+)
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        "4097",  # a normal run's state (bit 12 and bit 0; 0x1001): no bit 32
+        "1",
+        "64",  # bit 64 is not bit 32
+        "4063",  # 0xFDF: every bit up to 2048 except 32
+        "0",
+    ],
+)
+def test_a_timeout_in_a_normal_state_is_a_tool_failure_that_blames_no_mutant(
+    r6: Config, project: CodesysProject, tmp_path: Path, state: str
+) -> None:
+    backend = FakeBackend('<testsuites tests="0" errors="0" />')
+    backend.messages = f"RUNTIME ERROR: Operation has timed out\nOperatingState: {state}\n"
+    runner = _runner(backend, tmp_path)
+    prepared = runner.prepare(_single(r6, project, tmp_path, runner))
+    with pytest.raises(ToolFailure) as failure:
+        runner.execute(prepared)
+    log = prepared.run.workdir / MESSAGES
+    assert str(failure.value) == NOT_ANSWERED.format(state=state, log=log)
+    assert log.is_file()  # the logs are kept
+
+
+@pytest.mark.parametrize(
+    ("messages", "detail"),
+    [
+        ("RUNTIME ERROR: boom\n", "boom"),
+        ("RUNTIME ERROR: boom\nOperatingState: unknown\n", "boom"),
+        ("RUNTIME ERROR: boom\nOperatingState: -32\n", "boom"),
+    ],
+)
+def test_a_runtime_error_without_a_readable_state_blames_no_mutant_either(
+    r6: Config, project: CodesysProject, tmp_path: Path, messages: str, detail: str
+) -> None:
+    backend = FakeBackend('<testsuites tests="0" errors="0" />')
+    backend.messages = messages
+    runner = _runner(backend, tmp_path)
+    prepared = runner.prepare(_single(r6, project, tmp_path, runner))
+    with pytest.raises(ToolFailure) as failure:
+        runner.execute(prepared)
+    log = prepared.run.workdir / MESSAGES
+    assert str(failure.value) == NO_STATE.format(detail=detail, log=log)
+
+
+def test_a_timeout_in_a_normal_state_during_check_is_a_tool_failure_not_a_failed_baseline(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = RecordingBackend('<testsuites tests="0" errors="0" />')
+    backend.messages = "RUNTIME ERROR: Operation has timed out\nOperatingState: 4097\n"
+    with pytest.raises(ToolFailure) as failure:
+        _runner(backend, tmp_path).check(_both(r6), project)
+    log = backend.args[-1][1][2]  # the messages log the baseline run wrote
+    assert str(failure.value) == NOT_ANSWERED.format(state="4097", log=log)
+
+
+def test_check_without_a_readable_state_is_a_tool_failure_too(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    backend = RecordingBackend('<testsuites tests="0" errors="0" />')
+    backend.messages = "RUNTIME ERROR: boom\n"
+    with pytest.raises(ToolFailure) as failure:
+        _runner(backend, tmp_path).check(_both(r6), project)
+    log = backend.args[-1][1][2]
+    assert str(failure.value) == NO_STATE.format(detail="boom", log=log)

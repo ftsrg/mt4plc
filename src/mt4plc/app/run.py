@@ -28,7 +28,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from mt4plc.app.check import covers, require_valid_check
+from mt4plc.app.check import covers, require_timeout, require_valid_check
 from mt4plc.app.events import MUTANT_RESULT, Event, log, stage
 from mt4plc.app.mutants import current_state, select_targets, verdicts
 from mt4plc.app.plans import find_plan
@@ -177,15 +177,19 @@ def _override(ws: Workspace, selection: Selection, plan: str) -> tuple[Override,
     return Override(test_plan, path, target), selection
 
 
-def check_override(ws: Workspace, session: Session, suite: Suite) -> tuple[CheckRecord, bool]:
+def check_override(
+    ws: Workspace, session: Session, suite: Suite, *, timeout_s: float | None
+) -> tuple[CheckRecord, bool]:
     """The check of the tests ``run --plan`` gives ``suite``'s target (compile, baseline), and
     whether it is new (``False``: a check kept in ``session`` is reused).
 
-    It is the check ``check`` makes for one target, with the plan's tests instead of the
-    configured ones (``Runner.check``). The caller keeps a new one in the session's
-    ``plan_checks``, for these sources, this config and this plan. A failed check raises
-    :class:`ToolFailure`, a failed baseline :class:`BaselineFailed`; neither is reused, so the
-    next ``run --plan`` tries again.
+    It is the check ``check`` makes (``Runner.check``: one harness, one baseline run), with the
+    plan's suite only (provisional, TODO.md): the other targets' configured suites are covered by
+    the project's check. ``timeout_s`` (``run --timeout``) bounds its baseline run as it bounds
+    ``check``'s; a baseline that faults on the PLC is a failed baseline, as in ``check``. The
+    caller keeps a new one in the session's ``plan_checks``, for these sources, this config and
+    this plan. A failed check raises :class:`ToolFailure`, a failed baseline
+    :class:`BaselineFailed`; neither is reused, so the next ``run --plan`` tries again.
     """
     assert suite.tests.rendered is not None  # the override always renders a plan
     key = (
@@ -198,7 +202,7 @@ def check_override(ws: Workspace, session: Session, suite: Suite) -> tuple[Check
         log(ws.on_event, "the plan's tests are unchanged since their last check; reusing it")
         return known, False
     with stage(ws.on_event, f"check {suite.target.fb} (--plan)"):
-        result = ws.platform.runner.check(suite.target, suite.tests, ws.project, baseline=True)
+        result = ws.platform.runner.check((suite,), ws.project, baseline=True, timeout_s=timeout_s)
     record = dataclasses.replace(
         result, started_at=ws.now_iso(), config_hash=key[1], plan_ids=key[2], source_hash=key[0]
     )
@@ -230,6 +234,7 @@ def run(
     (``mutants exclude``, ``plan import``); the run record is added to the session as it is at the
     end (``Workspace.update_session``), so their saves are kept.
     """
+    require_timeout(timeout_s)
     ws = open_workspace(config_path, services)
     override = None
     if plan is not None:
@@ -246,7 +251,7 @@ def run(
         plan_checks: list[CheckRecord] = []
         if override is not None:
             (suite,) = [s for s in planned.suites if _is_involved(override.target, [s.target])]
-            record_check, new = check_override(ws, planned.session, suite)
+            record_check, new = check_override(ws, planned.session, suite, timeout_s=timeout_s)
             if new:
                 plan_checks.append(record_check)
             if not record_check.ok or record_check.baseline_ok is False:

@@ -231,6 +231,8 @@ def verify_plcverif(
     if nusmv_timeout_s <= 0:
         raise UsageError("--nusmv-timeout must be a positive number of seconds")
     ws = open_workspace(config_path, services)
+    # Provisional (phase 4b code review): what check and run refuse, verify refuses too.
+    ws.platform.refuse_unsupported(ws.project)
     found, skipped = _select(ws, ws.load_session(), resolver(ws.project), targets)
     if skipped:
         log(

@@ -58,6 +58,11 @@ class Evaluation:
     failures: dict[str, tuple[str, ...]]  # test FB -> failed baseline tests, or why there is none
     results: dict[str, MutantResult]  # mutant id -> verdict
     missing: tuple[str, ...] = field(default=())  # mutants with no complete result
+    no_baseline: tuple[str, ...] = field(default=())  # test FBs whose baseline suite has no result
+
+
+# Why a baseline failed when the report has no suite for it (the run may have ended too early).
+NO_BASELINE_RESULT = "no result for the unmutated tests"
 
 
 def _local(tag: str) -> str:
@@ -86,15 +91,19 @@ def evaluate(path: Path, targets: Sequence[RunTarget]) -> Evaluation:
     A baseline passes when its suite has at least one test and none failed. A mutant is ``dead``
     when a test of any evaluating suite fails, ``live`` when all of them ran and passed. A mutant
     one of whose suites is missing from the report gets no verdict and is listed in ``missing``.
+    A target whose baseline suite is missing fails its baseline with :data:`NO_BASELINE_RESULT`,
+    and its test FB is listed in ``no_baseline`` (in target order).
     """
     suites = _cases(path)
     baseline: dict[str, bool] = {}
     failures: dict[str, tuple[str, ...]] = {}
+    no_baseline: list[str] = []
     for number, target in enumerate(targets, start=1):
         cases = suites.get((None, number))
         failed: tuple[str, ...]
         if not cases:
-            passed, failed = False, ("no result for the unmutated tests",)
+            passed, failed = False, (NO_BASELINE_RESULT,)
+            no_baseline.append(target.test_fb)
         else:
             failed = tuple(name for name, bad in cases if bad)
             passed = not failed
@@ -121,7 +130,9 @@ def evaluate(path: Path, targets: Sequence[RunTarget]) -> Evaluation:
         killing = tuple(kills[mutant_id])
         status = MutantStatus.DEAD if killing else MutantStatus.LIVE
         results[mutant_id] = MutantResult(status, tuple(by), killing)
-    return Evaluation(baseline, failures, results, tuple(sorted(incomplete)))
+    return Evaluation(
+        baseline, failures, results, tuple(sorted(incomplete)), tuple(dict.fromkeys(no_baseline))
+    )
 
 
 @dataclass(frozen=True)

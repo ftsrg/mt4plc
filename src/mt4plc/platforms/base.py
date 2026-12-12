@@ -7,6 +7,9 @@ operators, mutant identity, ``apply``, plans, PLCverif, session, reports, CLI) i
 Adaptations of the §3.2 sketch, each needed to make the types concrete:
 
 * ``Runner.check`` takes ``baseline`` (keyword, default ``True``) for ``check --no-baseline``.
+* ``Runner.check`` takes the :class:`Suite` of every target at once (phase 4b, author decision
+  2026-12-10): one check builds one harness with every target's baseline suite and runs it once,
+  as a run does (plan §3.3a); the record holds the result of every suite.
 * ``TestRef`` names the test FB a check or run uses: the user's own (in the project) or one
   rendered from a plan (:class:`RenderedTests`, never written into the user's sources).
 * ``RunPlan`` carries the check record, so every runner can refuse ``prepare`` without a valid
@@ -23,12 +26,16 @@ Adaptations of the §3.2 sketch, each needed to make the types concrete:
   instance of ``fb``). It raises ``ConfigError``; the default checks nothing.
 * ``Project.declarations`` (phase 5, provisional): the texts of the source objects that are not
   POUs (data types, global variables), which PLCverif needs next to the POUs it analyses.
+* ``Platform.refuse_unsupported`` (phase 4b code review, provisional): raises
+  ``PlatformNotSupported`` for a project the platform can read but not yet check, run or verify
+  (on ``codesys``: GVLs and non-alias DUTs, which the CODESYS 3.5 build does not carry yet).
+  ``verify`` calls it; the default refuses nothing.
 """
 
 from __future__ import annotations
 
 import importlib
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -171,9 +178,20 @@ class RunResult:
 
 class Runner(Protocol):
     def check(
-        self, target: Target, tests: TestRef, project: Project, *, baseline: bool = True
+        self,
+        suites: Sequence[Suite],
+        project: Project,
+        *,
+        baseline: bool = True,
+        timeout_s: float | None = None,
     ) -> CheckRecord:
-        """Compile the unmodified project and run the unmutated tests (plan §3.3)."""
+        """Compile the unmodified project and run every suite's unmutated tests (plan §3.3).
+
+        ``baseline_ok`` is ``True`` when every suite passed, ``False`` when one failed (its
+        messages name the failing test FBs), ``None`` when no baseline ran. ``timeout_s`` bounds
+        the baseline run as :attr:`RunPlan.timeout_s` bounds a run (``None``: the platform's
+        default; ``check --timeout``, phase 4b).
+        """
         ...
 
     def prepare(self, run: RunPlan) -> PreparedRun:
@@ -196,6 +214,10 @@ def no_extra_rules(project: Project, target: Target) -> None:
     """The default :attr:`Platform.validate_target`: the platform adds no config rule."""
 
 
+def refuses_nothing(project: Project) -> None:
+    """The default :attr:`Platform.refuse_unsupported`: every project the platform reads is fine."""
+
+
 @dataclass(frozen=True)
 class Platform:
     name: str  # "codesys" | "matiec"
@@ -205,6 +227,8 @@ class Platform:
     runner: Runner  # check / prepare / execute
     # The platform's part of config rule 3 for one target; raises ConfigError (plan §3.1).
     validate_target: Callable[[Project, Target], None] = no_extra_rules
+    # Refuses (PlatformNotSupported, exit 5) a project it can read but not yet verify (provisional).
+    refuse_unsupported: Callable[[Project], None] = refuses_nothing
 
 
 class PlatformRegistry(Mapping[str, Platform]):

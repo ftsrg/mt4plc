@@ -422,3 +422,81 @@ nox > Session tests was successful in 5 minutes.
 
 `nox -s gates` (every package, `platforms` included) was not run: the brief asked for the phase 6
 packages, and a full `platforms` run takes about 3 hours on one job.
+
+## Merge with main (phase 4b, 2026-12-12)
+
+`git merge main` (main at 7c7e890, phase 4b merged) into `phase-6-reports` at 2afca87. No rebase.
+
+### Conflicts and how they were resolved
+
+| File | Phase 6 side | Phase 4b side | Resolution |
+| --- | --- | --- | --- |
+| `src/mt4plc/app/run.py` (imports) | `covers` from `app.check` | `require_timeout` from `app.check` | both imported |
+| `src/mt4plc/app/run.py` (`run()`) | `run --plan` implemented | stub `run --plan is not available yet`, then `require_timeout(timeout_s)` | stub dropped, `require_timeout` kept as the first step |
+| `src/mt4plc/app/verify.py` | `_select(..., resolver(ws.project), targets)` (`--target`, `app.jobs.resolver`) | `ws.platform.refuse_unsupported(ws.project)` first, then `_select(..., _resolver(...))` | `refuse_unsupported` first, then the phase 6 `_select` with `targets` |
+| `src/mt4plc/cli/main.py` (`run` parser) | `--plan PLAN` with its help | `--timeout` with its help | the phase 6 `--plan` and the phase 4b `--timeout` |
+| `TODO.md` ("Decided") | the 2026-12-11 `run --plan` and overall-verdict entries | the 2026-12-10/11 phase 4b answers | both texts, the phase 6 entries first |
+
+Merged without conflict: `pyproject.toml`, `tests/unit/app/test_usecases.py`,
+`tests/unit/app/test_verify.py`, `tests/unit/cli/test_cli.py` and the phase 4b files.
+
+### Adaptation to phase 4b's `Runner.check`
+
+`Runner.check` is now `check(suites, project, *, baseline, timeout_s)`: one harness for the given
+suites, a baseline that faults on the PLC is `baseline_ok = False` (exit 3), and `timeout_s` bounds
+the baseline run. `app/run.check_override` is the one caller to adapt:
+
+- it calls `runner.check((suite,), ws.project, baseline=True, timeout_s=timeout_s)`: one harness
+  holding the plan's suite only (provisional, new TODO.md item "`run --plan`: what the plan check
+  builds": the other targets' configured suites are covered by the project's `check`, and the cache
+  key (sources, config, plan) stays exact);
+- `timeout_s` is a required keyword, and `run` passes its `--timeout` (none: `None`, the platform's
+  default);
+- a faulting plan baseline goes through the existing `_require_override_ok`: `BaselineFailed`
+  (exit 3) with the runner's message, nothing recorded as a run, the failed check kept and not reused.
+
+The triager's `(record, new)` return and `verdicts` without defaults were kept as they are.
+
+### Tests
+
+- `tests/unit/app/test_run_plan.py`: the two fake runners (`_with_check`, the stage test) moved to
+  the new signature; `_with_runner` helper; `_AskedRunner` records (baseline, (target, test FB) per
+  suite, timeout), with defaults (no baseline, 99 s) that differ from what `run --plan` must pass.
+- New `test_the_plan_check_is_one_harness_of_the_plans_suite_with_the_run_timeout`: `run --plan
+  --timeout 12.5` with FB_Conveyor and FB_Pump asks one check of `((FB_Conveyor, TS_FB_Conveyor_807e84cf),)`
+  with the baseline and 12.5 s; the run then evaluates both targets (FB_Pump with `TS_Pump`).
+  Fails on the pre-adaptation code (old signature; the timeout was not passed).
+- `test_the_check_of_a_plan_is_a_stage_with_the_baseline_and_is_recorded` now also asserts the
+  timeout `None` without `--timeout` (not the fake's 99.0).
+- New `test_a_plan_baseline_that_faults_on_the_plc_is_a_failed_baseline`: a runner fault message
+  in a failed plan baseline gives `BaselineFailed`, exit 3, with that message, and no run.
+
+Expected values worked out by hand from the selection and the fake runner; none taken from a run.
+
+### Snapshots
+
+No snapshot changed (20 passed, none updated).
+
+### `nox -s tests` after the merge
+
+Run on the merge, Windows, 2026-12-12 (no CODESYS, no mutate):
+
+```
+Required test coverage of 90% reached. Total coverage: 99.42%
+20 snapshots passed.
+========== 4115 passed, 4 skipped, 2 deselected in 326.76s (0:05:26) ==========
+branch coverage per package (gate 95 %)
+ok    config      99.52 %
+ok    model      100.00 %
+ok    analysis   100.00 %
+ok    mutation   100.00 %
+ok    plans      100.00 %
+ok    app         99.86 %
+ok    report     100.00 %
+ok    plcverif   100.00 %
+ok    core       100.00 %
+gate passed
+nox > Session tests was successful in 6 minutes.
+```
+
+No CODESYS runs.
