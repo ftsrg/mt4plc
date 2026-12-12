@@ -1580,6 +1580,22 @@ def test_a_run_missing_both_mutant_and_baseline_suites_names_both(
     )
 
 
+def test_a_run_without_both_baseline_suites_names_both_test_fbs_in_target_order(
+    r6: Config, project: CodesysProject, tmp_path: Path
+) -> None:
+    # Every mutant suite ran, neither baseline suite did (finding 3, both R6 targets).
+    report = _all_suites_report(without="fbTestSuiteReal_")
+    runner = _runner(FakeBackend(report), tmp_path)
+    prepared = runner.prepare(_plan(r6, project, tmp_path, runner))
+    with pytest.raises(ToolFailure) as failure:
+        runner.execute(prepared)
+    assert str(failure.value) == (
+        "the test report has no result for the unmutated tests of TS_Valve, TS_Pump; the run "
+        "cannot be completed within 60 s; if the tests need longer, raise it with "
+        f"`mt4plc run --timeout SECONDS`; see {prepared.run.workdir / RESULT}"
+    )
+
+
 # ---------------------------------------------------------------------- phase 4b code review
 # Finding 5: the run job also writes RUNTIME ERROR when an online call timed out while the PLC
 # was in a normal (nonzero) state. Only bit 32 (0x20) of the recorded state is a runtime fault.
