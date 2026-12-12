@@ -781,7 +781,7 @@ HANGING = """
 def test_a_timeout_kills_only_the_started_process_tree(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 3)
+    monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 6)
     # a bystander that is *named* CODESYS.exe: an image-name kill (`taskkill /IM CODESYS.exe`)
     # would take it down, a kill of the started tree must not
     ping = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "PING.EXE"
@@ -1576,7 +1576,7 @@ class TestWaiting:
     def test_a_timeout_reports_the_output_without_secrets_and_removes_the_files(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 3)
+        monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 6)
         body = """
             import json, os, sys, time
             script = [a.split("=", 1)[1] for a in sys.argv if a.startswith("--runscript=")][0]
@@ -1605,7 +1605,7 @@ SLEEPER = """
     import json, os, sys, time
     script = [a.split("=", 1)[1] for a in sys.argv if a.startswith("--runscript=")][0]
     json.dump({"script": script, "pid": os.getpid()}, open(os.environ["REC"], "w"))
-    hang(8)
+    hang(120)  # until the test kills it, never by itself
 """
 
 REAL_RUN = subprocess.run
@@ -1641,14 +1641,14 @@ class TestKillingTheTree:
     """Contract: `taskkill /F /T /PID <pid>` (exit code ignored), then `process.kill()` if the
     process is still running; a `taskkill` that cannot start leaves `_run_script` as `OSError`.
 
-    ``subprocess.run`` is replaced for the `taskkill` command only; the stand-in sleeps 8 s, so
-    a tree that is not killed ends by itself shortly after the 2 s timeout.
+    ``subprocess.run`` is replaced for the `taskkill` command only; the stand-in waits until it is
+    killed (cleanup kills it), and the 6 s timeout leaves room for a slow start under load.
     """
 
     def _setup(
         self, monkeypatch: pytest.MonkeyPatch, fake_taskkill: Callable[[Any], Any]
     ) -> list[Any]:
-        monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 2)
+        monkeypatch.setattr(Codesys35Adapter, "SCRIPT_TIMEOUT_SECONDS", 6)
         seen: list[Any] = []
 
         def run(command: Any, *args: Any, **kwargs: Any) -> Any:
