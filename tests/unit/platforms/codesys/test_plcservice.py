@@ -446,17 +446,17 @@ class TestSystrayFallback:
 
 
 class TestFailedRestart:
-    def test_a_stop_that_never_completes_is_a_tool_failure_after_one_timeout(
+    def test_a_stop_that_never_completes_is_a_tool_failure_after_the_stop_wait(
         self, world: World
     ) -> None:
-        """P-4b1: the stop phase is bounded by ``timeout``; no start command runs."""
+        """P-4b1/P-4b5: the stop phase is bounded by STOP_TIMEOUT_SECONDS, not ``timeout``."""
         world.stop_delay = 10_000.0
         start = world.now
         logs: list[str] = []
         with pytest.raises(ToolFailure):
             service(logs=logs).restart_codesys_control_service(timeout=2.0, settle_delay=7.77)
         elapsed = world.now - start
-        assert 2.0 <= elapsed <= 3.5  # one polling phase of ``timeout`` seconds
+        assert 120.0 <= elapsed <= 121.5  # one stop wait of 120 s; ``timeout=2.0`` is ignored
         assert 7.77 not in world.sleeps
         assert world.sc_verbs() == ["stop"]
         assert logs
@@ -490,7 +490,7 @@ class TestFailedRestart:
         with pytest.raises(ToolFailure) as caught:
             service(None).restart_codesys_control_service(timeout=1.0)
         assert str(caught.value) == (
-            f"the virtual PLC service '{NAME}' did not stop (status RUNNING), "
+            f"the virtual PLC service '{NAME}' did not stop within 120 s (status RUNNING), "
             "so it cannot be restarted; sc.exe could not stop it, and a user without "
             "administrator rights needs MT4PLC_PLC_SYSTRAY (the path of "
             "CODESYSControlSysTray.exe) to restart it"
@@ -584,7 +584,7 @@ class TestCommandsThatCannotRun:
     ) -> None:
         """P-4b1 replaces the old quirk (``True`` although nothing was restarted)."""
         world.run_error = FileNotFoundError("sc.exe")
-        with pytest.raises(ToolFailure, match=r"did not stop \(status RUNNING\)"):
+        with pytest.raises(ToolFailure, match=r"did not stop within 120 s \(status RUNNING\)"):
             service().restart_codesys_control_service(timeout=1.0)
         assert world.state == "RUNNING"
 
@@ -630,7 +630,7 @@ class TestFinalStatus:
         """P-4b1: ``UNKNOWN`` every time never shows STOPPED, so the stop phase fails."""
         world.query_error = OSError("sc query failed")
         logs: list[str] = []
-        with pytest.raises(ToolFailure, match=r"did not stop \(status UNKNOWN\)"):
+        with pytest.raises(ToolFailure, match=r"did not stop within 120 s \(status UNKNOWN\)"):
             service(logs=logs).restart_codesys_control_service(timeout=1.0, settle_delay=7.77)
         assert 7.77 not in world.sleeps
         assert logs
@@ -678,9 +678,10 @@ HINT = (
 )
 
 
-def not_stopped(status: str, *, hint: bool = False) -> str:
+def not_stopped(status: str, *, hint: bool = False, seconds: int = 120) -> str:
+    """The P-4b5 text (it replaced the P-4b2 text, which had no ``within <n> s``)."""
     text = (
-        f"the virtual PLC service '{NAME}' did not stop (status {status}), "
+        f"the virtual PLC service '{NAME}' did not stop within {seconds} s (status {status}), "
         "so it cannot be restarted"
     )
     return text + HINT if hint else text
@@ -714,10 +715,15 @@ class TestTheServiceMustGoThroughStopped:
         assert world.sc_verbs() == ["stop"]
         assert world.systray_calls() == [["stop"]]
 
-    def test_the_stop_phase_is_bounded_by_the_timeout(self, world: World) -> None:
+    def test_the_stop_phase_is_bounded_by_the_stop_wait_not_the_timeout(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """P-4b5: driven through the constant; a large ``timeout`` does not lengthen the stop."""
+        monkeypatch.setattr(plcservice, "STOP_TIMEOUT_SECONDS", 3)
         world.stop_delay = 10_000.0
         start = world.now
-        restart_fails(service(), timeout=3.0, settle_delay=7.77)
+        error = restart_fails(service(), timeout=50.0, settle_delay=7.77)
+        assert str(error) == not_stopped("STOP_PENDING", seconds=3)
         assert 3.0 <= world.now - start <= 4.5
         assert 7.77 not in world.sleeps
 
@@ -816,9 +822,9 @@ class TestTheServiceMustGoThroughStopped:
 # At module level, not in the class: mutmut runs a test from a second instance, which a class
 # method under @given fails (Hypothesis' differing_executors health check).
 @settings(deadline=None, max_examples=30)
-@given(stop_delay=st.floats(min_value=7.0, max_value=60.0))
-def test_a_stop_slower_than_the_timeout_is_always_a_tool_failure(stop_delay: float) -> None:
-    """P-4b1 (part of TestTheServiceMustGoThroughStopped)."""
+@given(stop_delay=st.floats(min_value=5.5, max_value=60.0))
+def test_a_stop_slower_than_the_stop_wait_is_always_a_tool_failure(stop_delay: float) -> None:
+    """P-4b1/P-4b5 (part of TestTheServiceMustGoThroughStopped); the stop wait is set to 5 s."""
     w = World()
     w.stop_delay = stop_delay
     with pytest.MonkeyPatch.context() as mp:
@@ -827,9 +833,10 @@ def test_a_stop_slower_than_the_timeout_is_always_a_tool_failure(stop_delay: flo
         mp.setattr(time, "monotonic", w.clock)
         mp.setattr(time, "time", w.clock)
         mp.setattr(time, "perf_counter", w.clock)
+        mp.setattr(plcservice, "STOP_TIMEOUT_SECONDS", 5)
         with pytest.raises(ToolFailure) as caught:
-            PlcService(NAME, None).restart_codesys_control_service(timeout=5.0)
-    assert str(caught.value) == not_stopped("STOP_PENDING")
+            PlcService(NAME, None).restart_codesys_control_service(timeout=50.0)
+    assert str(caught.value) == not_stopped("STOP_PENDING", seconds=5)
     assert w.sc_verbs() == ["stop"]
 
 
@@ -993,20 +1000,24 @@ class TestTheSystrayIsUsableExactlyWhenSetAndExisting:
 
 # ---- phase 4b code review fix (P-4b4)
 # docs/contracts/codesys-plcservice.md, "Code review fix (phase 4b, round 3)": a STOPPED from the
-# one status query after the polling counts as stopped. The boundary is P-V3: with timeout=5.0 the
-# polls cover the first 4.5 s, the extra query comes at 5.0 s.
+# one status query after the polling counts as stopped. The boundary (P-V3, P-4b5): with the
+# stop wait set to 5 s the polls cover the first 4.5 s, the extra query comes at 5.0 s.
 
 
 class TestTheStatusAfterThePollingCounts:
-    """P-4b4."""
+    """P-4b4, with the stop wait set to 5 s through the constant (P-4b5)."""
+
+    @pytest.fixture(autouse=True)
+    def short_stop_wait(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(plcservice, "STOP_TIMEOUT_SECONDS", 5)
 
     def test_stopped_only_in_the_query_after_the_last_poll_goes_on_to_the_start(
         self, world: World
     ) -> None:
-        world.stop_delay = 5.0  # exactly timeout: no poll sees it, the extra query does
+        world.stop_delay = 5.0  # exactly the stop wait: no poll sees it, the extra query does
         world.start_delay = 1.0
         logs: list[str] = []
-        assert service(logs=logs).restart_codesys_control_service(timeout=5.0) is True
+        assert service(logs=logs).restart_codesys_control_service(timeout=1.0) is True
         assert world.sc_verbs() == ["stop", "start"]
         assert world.state == "RUNNING"
         lines = [m for m in logs if "Status after stop attempt" in m]
@@ -1034,8 +1045,8 @@ class TestTheStatusAfterThePollingCounts:
         self, world: World
     ) -> None:
         world.stop_delay = 5.5  # after the extra query too
-        error = restart_fails(service(), timeout=5.0)
-        assert str(error) == not_stopped("STOP_PENDING")
+        error = restart_fails(service(), timeout=50.0)
+        assert str(error) == not_stopped("STOP_PENDING", seconds=5)
         assert world.sc_verbs() == ["stop"]
 
     def test_control_never_stopped_keeps_the_documented_message_and_no_start(
@@ -1043,9 +1054,9 @@ class TestTheStatusAfterThePollingCounts:
     ) -> None:
         world.stop_delay = 10_000.0
         logs: list[str] = []
-        error = restart_fails(service(logs=logs), timeout=5.0)
+        error = restart_fails(service(logs=logs), timeout=50.0)
         assert error.exit_code == 4
-        assert str(error) == not_stopped("STOP_PENDING")
+        assert str(error) == not_stopped("STOP_PENDING", seconds=5)
         assert "(status STOPPED)" not in str(error)
         assert world.sc_verbs() == ["stop"]
         assert any("Status after stop attempt" in m for m in logs)
@@ -1054,8 +1065,10 @@ class TestTheStatusAfterThePollingCounts:
         self, world: World
     ) -> None:
         world.sc_fails_plain = True  # the stop does nothing
-        error = restart_fails(service(), timeout=5.0)
-        assert str(error) == not_stopped("RUNNING", hint=True)  # P-4b2: sc failed, no systray
+        error = restart_fails(service(), timeout=50.0)
+        assert str(error) == not_stopped(
+            "RUNNING", hint=True, seconds=5
+        )  # P-4b2: sc failed, no systray
         assert world.sc_verbs() == ["stop"]
 
 
@@ -1064,7 +1077,7 @@ class TestTheStatusAfterThePollingCounts:
 def test_a_stop_between_the_last_poll_and_the_extra_query_always_passes(
     stop_delay: float,
 ) -> None:
-    """P-4b4 (part of TestTheStatusAfterThePollingCounts); the last poll is at 4.5 s."""
+    """P-4b4 (part of TestTheStatusAfterThePollingCounts); stop wait 5 s, last poll at 4.5 s."""
     w = World()
     w.stop_delay = stop_delay
     with pytest.MonkeyPatch.context() as mp:
@@ -1073,6 +1086,147 @@ def test_a_stop_between_the_last_poll_and_the_extra_query_always_passes(
         mp.setattr(time, "monotonic", w.clock)
         mp.setattr(time, "time", w.clock)
         mp.setattr(time, "perf_counter", w.clock)
-        result = PlcService(NAME, None).restart_codesys_control_service(timeout=5.0)
+        mp.setattr(plcservice, "STOP_TIMEOUT_SECONDS", 5)
+        result = PlcService(NAME, None).restart_codesys_control_service(timeout=1.0)
+    assert result is True
+    assert w.sc_verbs() == ["stop", "start"]
+
+
+# ---- phase 4b round 3b (P-4b5)
+# docs/contracts/codesys-plcservice.md, "Stop wait": the stop phase has its own wait,
+# STOP_TIMEOUT_SECONDS = 120; ``timeout`` bounds only the wait for RUNNING.
+
+
+class TestTheStopPhaseHasItsOwnWait:
+    """P-4b5."""
+
+    def test_the_constant_is_120_seconds_as_an_int(self) -> None:
+        assert plcservice.STOP_TIMEOUT_SECONDS == 120
+        assert type(plcservice.STOP_TIMEOUT_SECONDS) is int
+
+    @pytest.mark.parametrize("timeout", [1.0, 20.0, 500.0])
+    def test_a_service_that_never_stops_fails_after_exactly_120_s_whatever_timeout_is(
+        self, world: World, timeout: float
+    ) -> None:
+        world.stop_delay = 100_000.0
+        start = world.now
+        error = restart_fails(service(), timeout=timeout, settle_delay=7.77)
+        assert world.now - start == 120.0
+        assert world.sleeps == [0.5] * 240
+        assert 7.77 not in world.sleeps
+        assert world.sc_verbs() == ["stop"]
+        assert error.exit_code == 4
+
+    @pytest.mark.parametrize("timeout", [0.5, 1.0, 5.0])
+    def test_a_small_timeout_does_not_cut_the_stop_short(
+        self, world: World, timeout: float
+    ) -> None:
+        world.stop_delay = 60.0
+        world.start_delay = 0.0
+        assert service().restart_codesys_control_service(timeout=timeout) is True
+        assert world.sc_verbs() == ["stop", "start"]
+
+    def test_the_default_arguments_wait_for_a_stop_of_60_s_and_then_start_at_once(
+        self, world: World
+    ) -> None:
+        """The case seen on the machine (phase 4b round 3 re-check)."""
+        world.stop_delay = 60.0
+        assert service().restart_codesys_control_service() is True
+        assert world.sc_verbs() == ["stop", "start"]
+        assert world.state == "RUNNING"
+
+    def test_timeout_still_bounds_the_start_phase(self, world: World) -> None:
+        world.stop_delay = 60.0
+        world.start_delay = 100_000.0
+        start = world.now
+        assert service().restart_codesys_control_service(timeout=3.0, settle_delay=7.77) is False
+        # the stop phase ends when STOPPED is seen (60 s); then 2 * timeout sleeps of 0.5 s
+        assert world.now - start == pytest.approx(60.0 + 3.0, abs=0.5)
+        assert world.sleeps[-6:] == [0.5] * 6
+        assert 7.77 not in world.sleeps
+
+    def test_a_start_that_takes_longer_than_timeout_is_false_after_a_long_stop(
+        self, world: World
+    ) -> None:
+        world.stop_delay = 90.0  # longer than any ``timeout``
+        world.start_delay = 5.0
+        assert service().restart_codesys_control_service(timeout=4.0) is False
+        assert world.sc_verbs() == ["stop", "start"]
+
+    def test_the_constant_is_read_when_the_call_runs(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(plcservice, "STOP_TIMEOUT_SECONDS", 10)
+        world.stop_delay = 100_000.0
+        start = world.now
+        error = restart_fails(service(), timeout=500.0)
+        assert world.now - start == 10.0
+        assert str(error) == not_stopped("STOP_PENDING", seconds=10)
+
+    @pytest.mark.parametrize("stop_delay", [60.0, 119.5, 120.0])
+    def test_a_stop_up_to_and_including_exactly_120_s_passes(
+        self, world: World, stop_delay: float
+    ) -> None:
+        """120.0 s is seen only by the extra status query (P-4b4)."""
+        world.stop_delay = stop_delay
+        world.start_delay = 1.0
+        logs: list[str] = []
+        assert service(logs=logs).restart_codesys_control_service(timeout=5.0) is True
+        assert world.sc_verbs() == ["stop", "start"]
+        line = next(m for m in logs if "Status after stop attempt" in m)
+        assert "STOPPED" in line
+
+    def test_a_stop_at_120_5_s_raises_with_stop_pending(self, world: World) -> None:
+        world.stop_delay = 120.5
+        error = restart_fails(service(), timeout=5.0)
+        assert str(error) == (
+            f"the virtual PLC service '{NAME}' did not stop within 120 s (status STOP_PENDING), "
+            "so it cannot be restarted"
+        )
+        assert world.sc_verbs() == ["stop"]
+
+    def test_the_message_names_the_seconds_and_keeps_the_suffix_under_its_conditions(
+        self, world: World
+    ) -> None:
+        world.sc_denied = True
+        error = restart_fails(service(None), timeout=5.0)
+        assert str(error) == (
+            f"the virtual PLC service '{NAME}' did not stop within 120 s (status RUNNING), "
+            "so it cannot be restarted" + HINT
+        )
+
+    def test_the_progress_line_is_still_logged_before_the_raise(self, world: World) -> None:
+        world.stop_delay = 100_000.0
+        logs: list[str] = []
+        restart_fails(service(logs=logs), timeout=5.0)
+        lines = [m for m in logs if "Status after stop attempt" in m]
+        assert len(lines) == 1
+        assert "STOP_PENDING" in lines[0]
+
+    def test_an_already_stopped_service_has_no_stop_phase_and_timeout_bounds_the_start(
+        self, world: World
+    ) -> None:
+        world.state = "STOPPED"
+        world.start_delay = 100_000.0
+        start = world.now
+        assert service().restart_codesys_control_service(timeout=5.0) is False
+        assert world.now - start == 5.0
+        assert world.sleeps == [0.5] * 10
+
+
+@settings(deadline=None, max_examples=30)
+@given(timeout=st.floats(min_value=0.5, max_value=300.0))
+def test_the_stop_wait_never_depends_on_timeout(timeout: float) -> None:
+    """P-4b5: a stop of 100 s passes for every ``timeout``."""
+    w = World()
+    w.stop_delay = 100.0
+    w.start_delay = 0.0
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(subprocess, "run", w.run)
+        mp.setattr(time, "sleep", w.sleep)
+        mp.setattr(time, "monotonic", w.clock)
+        mp.setattr(time, "time", w.clock)
+        mp.setattr(time, "perf_counter", w.clock)
+        result = PlcService(NAME, None).restart_codesys_control_service(timeout=timeout)
     assert result is True
     assert w.sc_verbs() == ["stop", "start"]

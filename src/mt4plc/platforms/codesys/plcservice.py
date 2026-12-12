@@ -31,6 +31,12 @@ one helper (``_systray_usable``).
 Fix (phase 4b code review): the status read once more after the polling ("Status after stop
 attempt") counts too. A service that reached ``STOPPED`` just after the last poll was refused with
 "did not stop (status STOPPED)".
+
+Change (phase 4b round 3b, provisional, TODO.md): the wait for ``STOPPED`` has its own bound,
+:data:`STOP_TIMEOUT_SECONDS`, instead of ``timeout``. On a loaded machine the service took about a
+minute to stop, after the 20 s ``timeout`` had already given up; since the stop must now reach
+``STOPPED``, that slow stop was fatal. The wait for ``RUNNING`` still uses ``timeout``. The
+message names the seconds waited.
 """
 
 from __future__ import annotations
@@ -43,6 +49,11 @@ from pathlib import Path
 
 from mt4plc.errors import ToolFailure
 from mt4plc.platforms.codesys.tools import PLC_SYSTRAY as PLC_SYSTRAY_VARIABLE
+
+# mt4plc (phase 4b round 3b, provisional): how long the stop phase waits for STOPPED, in seconds.
+# The start phase keeps ``timeout``. 120 s is 1.5 times the slowest stop seen (about 60-80 s on a
+# machine short of memory); a normal stop ends the wait as soon as STOPPED is seen.
+STOP_TIMEOUT_SECONDS = 120
 
 
 def _ignore(message: str) -> None:
@@ -90,8 +101,8 @@ class PlcService:
     def _not_stopped_message(self, status: str, sc_failed: bool) -> str:
         """Why the restart stopped: the service never reached STOPPED (phase 4b)."""
         message = (
-            f"the virtual PLC service '{self.plc_service_name}' did not stop (status {status}), "
-            "so it cannot be restarted"
+            f"the virtual PLC service '{self.plc_service_name}' did not stop within "
+            f"{STOP_TIMEOUT_SECONDS} s (status {status}), so it cannot be restarted"
         )
         if sc_failed and not self._systray_usable():
             message += (
@@ -121,9 +132,10 @@ class PlcService:
                     self._command([str(self.plc_systray_bin), "stop"])
 
             # Wait for STOPPED status
+            # mt4plc (phase 4b round 3b): the stop has its own, longer wait (STOP_TIMEOUT_SECONDS).
             stopped = False
             start_t = time.time()
-            while time.time() - start_t < timeout:
+            while time.time() - start_t < STOP_TIMEOUT_SECONDS:
                 if self.get_codesys_service_status() == "STOPPED":
                     stopped = True
                     break
