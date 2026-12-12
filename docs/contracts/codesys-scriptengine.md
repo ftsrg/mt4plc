@@ -375,3 +375,33 @@ stand-in" is the S-T7 executable; it can find the marker and error file paths in
   and tells the code which mutant is active through the environment, which the child inherits. A
   child that imports the installed package never runs a mutant, so the `daemon=True` mutants of
   `_Drain.__init__` survive.
+
+## Checkpoint 6 fix: the readers close their streams
+
+Found by the checkpoint 6 triager (`docs/phase-reports/checkpoint6-gates.md`, "For the author",
+item 1); fixed in the copied code by author decision 2026-12-12 (`docs/phase-reports/fix-drain-flake.md`).
+The interface, inputs, outputs and error cases above are unchanged; S-T6, S-T8 to S-T10 still hold.
+The same stand-in and `_Drain` setup as S-T6 (a `subprocess.Popen(..., text=True)` child, stdout
+and stderr piped, a grandchild that inherits the pipes).
+
+- **S-U10 (`_Drain`: each reader closes its stream when it ends).**
+  1. Each reader closes the stream it reads (`process.stdout`, `process.stderr`) when it ends:
+     at the end of the stream, and also when reading fails. `collect` does not close the streams
+     itself and still does not wait longer than `JOIN_SECONDS` per reader (S-T6).
+  2. No grandchild: when `collect` returns, `process.stdout.closed` and `process.stderr.closed`
+     are both `True`.
+  3. A grandchild holds the pipes after the child exits (set `JOIN_SECONDS` small, e.g. 0.5 s;
+     the grandchild lives a few seconds, or the test kills it after `collect` returns):
+     `collect` returns while the grandchild still runs, with the output read so far, and the
+     streams may still be open then. Within a few seconds after the grandchild has ended, both
+     streams are closed (`.closed` is `True`) without anything else closing them (the test must
+     not close them itself, nor call `wait`/`communicate`, before checking).
+  4. No `ResourceWarning` escapes after such a timeout: once the grandchild has ended and the
+     test holds no reference to the process or the `_Drain`, garbage collection
+     (`gc.collect()`) raises no `ResourceWarning` and nothing reaches `sys.unraisablehook`. One
+     way to observe it without depending on the timing of other tests: a separate Python process
+     (as in S-T10, importing the code under test per S-U9) run with `-W error::ResourceWarning`
+     (or `-X dev`) that collects, waits until the grandchild has ended, drops its references,
+     runs `gc.collect()`, and exits 0 with no `ResourceWarning` and no `Exception ignored` in its
+     stderr. Before the fix it printed `ResourceWarning: unclosed file <_io.TextIOWrapper
+     name=... encoding=...>` there.
