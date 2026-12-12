@@ -335,7 +335,7 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
       instance name as assumed is for the phase 4b R6 `check`/`run` to show. If a suite name does
       not end with its instance name, the fallback is `FIND(...) > 0` with a following-character
       test. Recommendation: confirm on R6 before the next release.
-- [ ] **Build leftovers in a fixture break the R6 tests.** **(decided 2026-12-12, checkpoint 6: (b) a test with a clear message and (c) a rule in AGENTS.md; to do)** After the phase 4 merge, `nox -s tests`
+- [x] **Build leftovers in a fixture break the R6 tests.** **(decided 2026-12-12, checkpoint 6: (b) a test with a clear message and (c) a rule in AGENTS.md; done on branch checkpoint6-followups: `tests/test_fixtures_clean.py`, AGENTS.md "CODESYS")** After the phase 4 merge, `nox -s tests`
       on main failed (18 failed, 6 errors in `test_harness.py`, `test_harness_triage.py`,
       `test_runner.py`): `tests/fixtures/reference/R6_handmade/R6_handmade.fbsdev` held git-ignored
       `.library-cache/` and `Application.iecapp^/.compileContexts/` from a c4-cli build run on the
@@ -685,7 +685,7 @@ Later:
       else equivalent if all are, else never-run. Stale: a dead verdict only when every dead
       target verdict is stale; any other when any target verdict is stale. Documented in
       `model/status.py`. Open only for confirmation.
-- [ ] **A stale `equivalent` verdict cannot be refreshed** **(decided 2026-12-12, checkpoint 6: (a) verify also takes stale equivalents; to do)** when its run verdict was `dead` or the
+- [x] **A stale `equivalent` verdict cannot be refreshed** **(decided 2026-12-12, checkpoint 6: (a) verify also takes stale equivalents; done on branch checkpoint6-followups, `app/verify._select`)** when its run verdict was `dead` or the
       mutant is not live: `verify --mutants` takes only `live` (author 2026-12-10), and the stale
       equivalent hides the live run verdict. A stale equivalent of a live mutant still counts as
       `equivalent (stale)`, not `live`, so verify does not select it. Options: (a) verify also takes
@@ -726,9 +726,11 @@ Later:
       rejects once used (see "SampleObjects source forms" under Phase 4b).
 - [ ] **Ask the PLCverif authors about the builtin library** (author, checkpoint 6): the CLI job does
       not resolve `LIMIT` or `INT_TO_REAL` although the jar ships `lib/builtin.scl` (all 23 R3 jobs).
-- [ ] **`plcservice` contract wording** (checkpoint 6: write the behaviour as found): P-V1's
-      `check=False` (only falsy is pinned), whether a sleep comes before the first status poll,
-      P-V2's warning per poll on a failing status query, and "decoded as UTF-8 by the fake".
+- [x] **`plcservice` contract wording** (checkpoint 6: write the behaviour as found; done on
+      branch checkpoint6-followups, doc only: P-V1, the new "Polling" paragraph, P-V2): P-V1's
+      `check=False` (only falsy is pinned), whether a sleep comes before the first status poll
+      (none: the first poll comes at once), P-V2's warning per poll on a failing status query,
+      and "decoded as UTF-8 by the fake" (now: the test stand-in decodes as UTF-8).
 - [ ] **Licence of mt4plc itself**: TBD (author). Needed before the repo is pushed to the research
       group's GitHub org. Constraint: compatible with fixtures that include GPLv3 sources.
 - [ ] **Fixture licences** (TBD, author): G4LTL-ST examples (R1, GPLv3 per the folder name), OSCAT
