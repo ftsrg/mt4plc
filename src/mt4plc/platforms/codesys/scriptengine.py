@@ -45,6 +45,11 @@ Changes beyond imports and names (listed in the phase 4 report):
   takes ``timeout_seconds``, and ``run_campaign_in_project`` gives a run longer than the default
   that much more than ``SCRIPT_TIMEOUT_SECONDS`` (and calls ``_run_script`` as before otherwise).
   Contract clauses S-4b1 to S-4b4.
+* fix (checkpoint 6 triage finding, author 2026-12-12, contract S-U10): each ``_Drain`` reader
+  closes its stream when it ends (``finally``), and ``collect`` no longer closes streams. Before,
+  a stream whose reader outlived ``collect`` (a grandchild held the pipe) was left unclosed, and
+  its ``ResourceWarning`` fired later in unrelated code (under ``filterwarnings = error``: in an
+  unrelated test).
 """
 
 import codecs
@@ -267,11 +272,11 @@ class _Drain:
         self.out: list[str] = []
         self.err: list[str] = []
         self.readers = [
-            (threading.Thread(target=self._read, args=(stream, sink), daemon=True), stream)
+            threading.Thread(target=self._read, args=(stream, sink), daemon=True)
             for stream, sink in ((process.stdout, self.out), (process.stderr, self.err))
             if stream is not None
         ]
-        for reader, _ in self.readers:
+        for reader in self.readers:
             reader.start()
 
     @staticmethod
@@ -285,19 +290,23 @@ class _Drain:
         decoder = io.IncrementalNewlineDecoder(
             codecs.getincrementaldecoder(text.encoding)(), translate=True
         )
-        for data in iter(lambda: pipe.read1(8192), b""):
-            sink.append(decoder.decode(data))
-        sink.append(decoder.decode(b"", final=True))
+        try:
+            for data in iter(lambda: pipe.read1(8192), b""):
+                sink.append(decoder.decode(data))
+            sink.append(decoder.decode(b"", final=True))
+        finally:
+            # The reader closes its stream when it ends, also when that is long after `collect`
+            # gave up on it (a grandchild held the pipe): a stream left to the garbage collector
+            # raises a ResourceWarning in whatever code runs at that moment.
+            stream.close()
 
     def collect(self) -> tuple[str, str]:
         """Wait for the process and the readers; the output read so far."""
         self.process.wait()
-        for reader, stream in self.readers:
+        # A reader still blocked in read() (a grandchild holds the pipe) is not waited for
+        # longer: it closes its stream itself when the pipe ends.
+        for reader in self.readers:
             reader.join(self.JOIN_SECONDS)
-            # A reader still blocked in read() (a grandchild holds the pipe) keeps the stream's
-            # lock, so close() would wait for it: leave that stream to the daemon thread.
-            if not reader.is_alive():
-                stream.close()
         return "".join(self.out), "".join(self.err)
 
 

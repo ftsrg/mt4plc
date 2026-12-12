@@ -375,3 +375,56 @@ stand-in" is the S-T7 executable; it can find the marker and error file paths in
   and tells the code which mutant is active through the environment, which the child inherits. A
   child that imports the installed package never runs a mutant, so the `daemon=True` mutants of
   `_Drain.__init__` survive.
+
+## Checkpoint 6 fix: the readers close their streams
+
+Found by the checkpoint 6 triager (`docs/phase-reports/checkpoint6-gates.md`, "For the author",
+item 1); fixed in the copied code by author decision 2026-12-12 (`docs/phase-reports/fix-drain-flake.md`).
+The interface, inputs, outputs and error cases above are unchanged; S-T6, S-T8 to S-T10 still hold.
+The same stand-in and `_Drain` setup as S-T6 (a `subprocess.Popen(..., text=True)` child, stdout
+and stderr piped, a grandchild that inherits the pipes).
+
+- **S-U10 (`_Drain`: each reader closes its stream when it ends).**
+  1. Each reader closes the stream it reads (`process.stdout`, `process.stderr`) when it ends:
+     at the end of the stream, and also when reading fails. `collect` does not close the streams
+     itself and still does not wait longer than `JOIN_SECONDS` per reader (S-T6).
+  2. No grandchild: when `collect` returns, `process.stdout.closed` and `process.stderr.closed`
+     are both `True`.
+  3. A grandchild holds the pipes after the child exits (set `JOIN_SECONDS` small, e.g. 0.5 s;
+     the grandchild lives a few seconds, or the test kills it after `collect` returns):
+     `collect` returns while the grandchild still runs, with the output read so far, and the
+     streams may still be open then. Within a few seconds after the grandchild has ended, both
+     streams are closed (`.closed` is `True`) without anything else closing them (the test must
+     not close them itself, nor call `wait`/`communicate`, before checking).
+  4. No `ResourceWarning` escapes after such a timeout: once the grandchild has ended and the
+     test holds no reference to the process or the `_Drain`, garbage collection
+     (`gc.collect()`) raises no `ResourceWarning` and nothing reaches `sys.unraisablehook`. One
+     way to observe it without depending on the timing of other tests: a separate Python process
+     (as in S-T10, importing the code under test per S-U9) run with `-W error::ResourceWarning`
+     (or `-X dev`) that collects, waits until the grandchild has ended, drops its references,
+     runs `gc.collect()`, and exits 0 with no `ResourceWarning` and no `Exception ignored` in its
+     stderr. Before the fix it printed `ResourceWarning: unclosed file <_io.TextIOWrapper
+     name=... encoding=...>` there.
+
+## Mutation triage clauses (fix-drain-flake rerun)
+
+Found by the triager's targeted rerun of the `_run_script` and `_Drain` mutants after the S-U10
+fix (`docs/phase-reports/fix-drain-flake.md`, "Mutation rerun (triager)"). The behaviour is the
+one described above; these clauses only make it testable where the mutation run runs (WSL). The
+same POSIX stand-in as S-U6.
+
+- **S-U11 (the result after a marker with code 0).** The job writes `0` to the marker, writes
+  `OUT` to stdout and `ERR` to stderr (no line breaks, two different non-empty texts), and keeps
+  running (so `_run_script` ends it, as in S-U6 item 2). The result is a
+  `subprocess.CompletedProcess` with `returncode == 0`, `stdout == "OUT"`, `stderr == "ERR"`, and
+  `args` the command that was started, exactly as in S-U6 item 1 (the `list2cmdline` text with
+  `--profile="<profile>"`). The same holds for an empty marker (code 0, S-U6 "empty -> 0"). S-U6
+  item 1 covers the other code-0 path (the job exits 0 without a marker); this path returns its
+  own `CompletedProcess` and is not tested on POSIX today.
+- **S-U12 (S-T10 must be seen by the mutation run).** mutmut runs a mutant only against the tests
+  whose own process called the mutated function while it collected its stats. The S-T10 test
+  calls `_Drain` only in its child process, so mutmut never runs it for the `_Drain.__init__`
+  mutants, although it fails for each of them when run (checked for `daemon=None`, `daemon`
+  dropped and `daemon=False`). The S-T10 test must therefore also construct a `_Drain` in the
+  test process itself (for example on a short child with no grandchild, collected and checked as
+  in S-T6), in addition to the separate-process check it has. Its assertions stay as they are.
