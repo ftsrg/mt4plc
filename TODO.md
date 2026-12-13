@@ -838,6 +838,9 @@ Later:
       Author 2026-12-13: start minimal, see "Remote repo" below; the rest stays open.
 
 ### Remote repo (author 2026-12-13: the org repo exists and is public; CI minimal first)
+Author 2026-12-13: noted as needed; not worked on now (the release review comes first). Nothing is
+pushed until these are done.
+
 **Public means, before the first push:**
 - [ ] **The history is published too.** Removing a file in a new commit leaves it in the history,
       so whatever goes public must be clean in every commit: the CODESYS API reference, any fixture
