@@ -27,7 +27,7 @@ Phase 2 (done on branch `phase-2-core`, see `docs/phase-reports/phase-2.md`):
       the contract tests run on R6's CRLF files.
 
 Phase 2 follow-ups (open; each needs the author):
-- [ ] **Interfaces added in phase 2** (checkpoint 2: not reviewed yet): `Project.children`,
+- [x] **Interfaces added in phase 2** **(reviewed 2026-12-13, release review)** (checkpoint 2: not reviewed yet): `Project.children`,
       `Platform.validate_target`, `PouInterface.locals`, `Mutant.file_hash`, `analysis.find_candidates`,
       `OPERATOR_TEXTS`, `expected.toml` schema `mt4plc.expected/1` (phase 2 report, Interfaces changed).
 - [x] **Object suffixes in the source hash**: an object saved with a suffix not seen in R1–R6 (a GVL,
@@ -48,13 +48,13 @@ Phase 3:
       one has the same rows, in the same order, identical in every column except the id. The merged
       plan's origin records the ids of the merged plans. (Done on `phase-3-plans`; the points below
       are what the author's sentence left open.)
-- [ ] **Merge: where the origin is recorded** (provisional). `plan merge a b [c ...] -o out` writes
+- [x] **Merge: where the origin is recorded** **(confirmed 2026-12-13, release review)** (provisional). `plan merge a b [c ...] -o out` writes
       only a CSV, so the origin `{"source": "merge", "plans": "<id>,<id>"}` lives on the returned
       `TestPlan`; the command prints `import it with --origin merge:<ids>` and `plan import
       --origin merge:<ids>` accepts it. Options: (a) as built; (b) `plan merge` also imports the
       result into the session when there is one (needs a config; today merge needs none).
       Recommendation: (a), add (b) as `--import` later if wanted.
-- [ ] **Merge: two different cases with the same name** (provisional). `test0` in both plans with
+- [x] **Merge: two different cases with the same name** **(confirmed 2026-12-13, release review)** (provisional). `test0` in both plans with
       different rows: the later one is renamed to the smallest free `<stem><n>` (`test0` -> `test2`
       when `test0`, `test1` exist), so the merged plan has unique case names. Options: (a) as built;
       (b) renumber every case `test0..testN`; (c) refuse. Recommendation: (a): names of cases that
@@ -62,7 +62,7 @@ Phase 3:
       Review fix: the names of all input cases are reserved first, so a renamed case never takes
       the name of a later case that keeps its own (`merge(A=[test1], B=[test1, test0])` gives
       `test1, test2, test0`; B's `test0` is not renamed).
-- [ ] **Rendered tests: when they are rendered again** (provisional). The rendering depends on the
+- [x] **Rendered tests: when they are rendered again** **(confirmed 2026-12-13, release review)** (provisional). The rendering depends on the
       project (the FB's interface gives the variable types and the `VAR_IN_OUT` arguments), not only
       on the plan id. As built: `Workspace.render` renders every time (`plan render`, `check`, `run`
       via `test_ref`) and rewrites the store when the result differs from what is stored, so
@@ -70,7 +70,7 @@ Phase 3:
       (b) key the store on plan id + renderer version + a hash of the FB interface, render only on a
       miss; (c) render once and trust the store. Recommendation: (a) until rendering is slow
       (it is a few milliseconds for R1-R6); (b) if the store has to be shared between projects.
-- [ ] **Rendered store: path length** (provisional). The store lives at
+- [x] **Rendered store: path length** **(confirmed 2026-12-13, release review)** (provisional). The store lives at
       `.mt4plc/rendered/<64 hex>/files/<project-relative path>`; below the config folder that is 149
       characters for R6 and 183 for R1, over MAX_PATH (260) from a config folder of 77-111
       characters, and long paths are off on this machine. As built: every read and write goes through
@@ -81,16 +81,16 @@ Phase 3:
       path is still shown to the user and recorded in the session; tools that open the files
       (c4-cli, an editor) get the same limit as anywhere else on this machine. Recommendation: (a);
       (b) if a tool that cannot use the extended form has to read the store.
-- [ ] **Test method names** (provisional; `codesys/renderer.py`). Plan case `testN` becomes the method
+- [x] **Test method names** **(confirmed 2026-12-13, release review)** (provisional; `codesys/renderer.py`). Plan case `testN` becomes the method
       `TestN` (the campaign's name, so the rendered suites equal the recorded R1–R5 ones); a case
       not starting with `test` gets `Test_` in front; a name over 24 characters, or one that clashes
       case-insensitively, gets the campaign's hash name `m_<md5[:8]>`. Alternative: always `m_<hash>`
       (the campaign's names when it appended tests) or `Test_<case>` (the fake platform).
       Recommendation: as built; the manifest maps case to method either way.
-- [ ] **Line endings of rendered CODESYS files** (provisional): LF only (mt4plc writes LF). The
+- [x] **Line endings of rendered CODESYS files** **(confirmed 2026-12-13, release review)** (provisional): LF only (mt4plc writes LF). The
       campaign wrote CRLF (Windows default) and CODESYS 4 writes CRLF. The R1 build in the phase 3
       report shows whether c4-cli accepts LF.
-- [ ] **Plan reader strictness** (provisional). The campaign's parsers skip a row with fewer than 5
+- [x] **Plan reader strictness** **(confirmed 2026-12-13, release review)** (provisional). The campaign's parsers skip a row with fewer than 5
       fields silently; mt4plc refuses it (`line N: expected 5 fields`). The campaign also lowercases
       the direction; mt4plc accepts only `i` / `o`. A row with an empty value or case name is refused.
       Recommendation: keep strict (an LLM plan with a broken row should be fixed or dropped
@@ -98,7 +98,7 @@ Phase 3:
 - [x] **`run --plan <id>`** (§3.6) **(done in phase 6, author 2026-12-11, see "Decided")**: it
       overrides the plan's target's tests for one run, after a check of the plan's tests; the run
       records the plan id. Follow-up items in "Phase 6" below.
-- [ ] **Array values** (`n(x)` repetition) are expanded when a plan is read, up to 65 536 elements
+- [x] **Array values** **(confirmed 2026-12-13, release review)** (`n(x)` repetition) are expanded when a plan is read, up to 65 536 elements
       (larger plans are refused). The MatIEC renderer (release 2) truncates arrays to 250 elements in
       the campaign; that belongs to that renderer, not to the plan.
 - [x] **For phase 5**: PLCverif's counterexample CSV names the FB `sut` (`sut.x0`), not the target FB;
@@ -185,10 +185,10 @@ Phase 4 (branch `phase-4-runner`, see `docs/phase-reports/phase-4.md`):
       the new `outcomes.gate_errors` (message + location blocks, 80-column wrapping undone). The
       copied function stays, unused. Options: delete it, or keep it for reference. Recommendation:
       delete it at the next clean-up.
-- [ ] **Helper copies are `<helper>_HMut_<id>`** (provisional, part of the approved multi-target
+- [x] **Helper copies are `<helper>_HMut_<id>`** **(confirmed 2026-12-13, release review)** (provisional, part of the approved multi-target
       change): a target FB listed as another target's helper (§3.3a) would otherwise get two objects
       `<FB>_Mut_<id>`. Confirm the name.
-- [ ] **CoUnit `<error>` counts as a failing test** (provisional): CoUnit has only been seen writing
+- [x] **CoUnit `<error>` counts as a failing test** **(confirmed 2026-12-13, release review)** (provisional): CoUnit has only been seen writing
       `<failure>`; the runner treats `<error>` like `<failure>` (a kill, or a failed baseline test).
 - [x] **Runtime faults** (provisional; release 1 decided 2026-12-10, done in phase 4b: the user
       excludes the faulting mutant, the message names the state and the exclude command;
@@ -214,13 +214,13 @@ Phase 4 (branch `phase-4-runner`, see `docs/phase-reports/phase-4.md`):
       or the whole `run` including the builds. Today the option is accepted and ignored, without
       a message. Recommendation: define it as the PLC run's wait (the job's 60 s), and until then
       warn when it is given.
-- [ ] **Work folders** (provisional): builds run in `%LOCALAPPDATA%\mt4plc\w\<key>` (short paths
+- [x] **Work folders** **(confirmed 2026-12-13, release review)** (provisional): builds run in `%LOCALAPPDATA%\mt4plc\w\<key>` (short paths
       for CODESYS 3.5; `c<source hash>` for checks, `r<run workdir>` for runs), emptied when reused
       and never deleted; the run's logs and xUnit report are copied into `.mt4plc/work/<run>`.
       Options: delete the build folder after a successful run; keep the last one for debugging.
-- [ ] **Rendered test files** (provisional, with phase 3): `RenderedTests.files` paths are taken as
+- [x] **Rendered test files** **(confirmed 2026-12-13, release review)** (provisional, with phase 3): `RenderedTests.files` paths are taken as
       relative to the `.fbsdev` folder and written into the harness copy only.
-- [ ] **Machine settings lookup** (provisional, `config/env.py`): the real environment, then
+- [x] **Machine settings lookup** **(confirmed 2026-12-13, release review)** (provisional, `config/env.py`): the real environment, then
       `.env` in the folder of the project, then `.env` in the repository root (nearest `.git`); in
       a linked git worktree also the main working tree's root.
 - [x] **`check` runs one baseline per target** (done in phase 4b, decided 2026-12-10: one harness
@@ -249,12 +249,12 @@ Phase 4 code review (open; see "Review fixes" in `docs/phase-reports/phase-4.md`
       `baseline_ok = false` and the fault message, exit 3; (b) keep exit 4 (the tool could not
       tell whether the tests pass). Recommendation: (a): the fault comes from the user's FB or
       tests without any mutant, so it is the baseline that is invalid.
-- [ ] **A mutant that compiles in c4-cli but fails the CODESYS 3.5 build** (review; the plan is
+- [x] **A mutant that compiles in c4-cli but fails the CODESYS 3.5 build** **(decided 2026-12-13, release review: (a) until a case is seen, then (b))** (review; the plan is
       silent): only the c4-cli gate turns a mutant into `compile_error`. If the 3.5 build of the
       gated harness fails, the whole run fails (`ToolFailure`, exit 4). Not seen on R1-R6.
       Options: (a) as now; (b) map the 3.5 build messages to mutants like the gate, and retry
       without them; (c) bisect the mutants. Recommendation: (a) until a case is seen, then (b).
-- [ ] **Warnings in the c4-cli gate** (provisional, review H2): c4-cli's messages carry no
+- [x] **Warnings in the c4-cli gate** **(decided 2026-12-13, release review: keep; record a real warning when the author has an example)** (provisional, review H2): c4-cli's messages carry no
       severity word, and implicit narrowing conversions are errors in c4-cli (recorded probe,
       `c4cli_r6_conversion_errors.log`), so no warning output has been recorded. The gate drops
       the "will be reported in future versions" messages and compares the number of messages
@@ -314,7 +314,7 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
       `None` there (the test case has a failure or an error), so `if detail is not None else ""` is
       dead (mutants 56, 65). Options: simplify as changes beyond §9.0, or keep. Recommendation:
       keep for release 1 (each costs one survivor, no behaviour).
-- [ ] **Three new-code equivalent survivors** (checkpoint 3 clean-up). (1) `runner._tool_backend`
+- [ ] **Three new-code equivalent survivors** **(decided 2026-12-13, release review: (1) and (2) after release 1; (3) kept)** (checkpoint 3 clean-up). (1) `runner._tool_backend`
       2: decided 2026-12-10, "`_tool_backend` moves into `backend.py`". Not done by the gate
       clean-up, because phase 4b changes `runner.py`; whoever owns `runner.py` next should do it.
       (2) `runner.CodesysRunner._original` 42, `_Original(None, False, ...)` on a failed compile:
@@ -356,7 +356,7 @@ Phase 4 mutation triage (open; see "Mutation gate (triager)" in `docs/phase-repo
       lock's `msvcrt` calls, `to_extended_path`'s `nt` branch) are either tested with a patched
       `os.name` where that is safe (clause L-T2) or listed as exclusions / moved into small
       `do_not_mutate` modules. Recommendation: (1) and (2) first, then decide (3) on the numbers.
-- [ ] **Rendered CoUnit tests are written with the platform's newline** (`runner._write_rendered`:
+- [ ] **Rendered CoUnit tests are written with the platform's newline** **(decided 2026-12-13, release review: (a), after release 1)** (`runner._write_rendered`:
       `encoding=ENCODING`, no `newline`), so on Windows they get CRLF, against the "mt4plc writes
       no CR" rule of phase 1. c4-cli compiles either. Options: (a) add `newline="\n"`; (b) keep.
       Recommendation: (a), with a test under `windows_text_defaults`.
@@ -490,7 +490,7 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       results stay); (b) only when `src/` changed since the clone's previous commit; (c) keep,
       and let the triager rerun the undetected mutants with fresh stats (done here).
       Recommendation: (a).
-- [ ] **Fresh mutmut stats: emptied durations, not a moved file** (provisional, checkpoint 6
+- [ ] **Fresh mutmut stats: emptied durations, not a moved file** **(confirmed 2026-12-13, release review; fix the `.prev` backup after release 1)** (provisional, checkpoint 6
       follow-ups; agreed with the coordinator, for the author to confirm). Moving
       `mutants/mutmut-stats.json` aside, as answer (a) put it, makes mutmut 3.10 take its
       full-run path (`collect_or_load_stats` with no file loaded), which skips
@@ -544,7 +544,7 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       rerun (triager)"):** S-U10 tested (056f065, 8d49c67); in WSL, mutmut's `_run_script` test
       order on the unmutated code passed 21 of 21 runs (1 alone, 20 as 4 in parallel); mutant 317
       is now a survivor. The two follow-ups below are new.
-- [ ] **A `_Drain` reader that fails before its `try` leaves its stream open** (triager,
+- [ ] **A `_Drain` reader that fails before its `try` leaves its stream open** **(decided 2026-12-13, release review: (a), after release 1, with the S-U11/S-U12 tests)** (triager,
       fix-drain-flake rerun, 2026-12-12; copied code, proposal only). `_Drain._read` sets up
       `text`, `pipe` and the decoder before the `try`/`finally` that closes the stream. The real
       code never fails there, but 17 mutants do (`_Drain.__init__` 5, 6, 8, 9, 12, `_Drain._read`
@@ -562,7 +562,7 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       calls `_Drain` only in its child process, so mutmut's stats do not map it to `_Drain` and
       the mutants survive. Contract clause S-U12 asks the clean-room tester to also construct a
       `_Drain` in the test process. Then rerun these 3 by name.
-- [ ] **Clean-room tests for S-U11 and S-U12 are not written yet** (deferred by the author,
+- [ ] **Clean-room tests for S-U11 and S-U12 are not written yet** **(decided 2026-12-13, release review: after release 1, together with the `try` change)** (deferred by the author,
       2026-12-13: "leave them in to-do and do phase 7"). S-U11 covers `_run_script` 345, 347, 348,
       351, 352 (the `CompletedProcess` after a marker with code 0; on POSIX only the code-0 path
       without a marker is tested). S-U12 is the item above. Next: the clean-room tester writes
@@ -570,7 +570,7 @@ Phase 4b (open; see `docs/phase-reports/phase-4b.md`):
       (and the 17 of the item two above, if (a) is taken) by name.
 
 Phase 5 (open; see `docs/phase-reports/phase-5.md`):
-- [ ] **`Project.declarations()`** (provisional, shared interface): PLCverif needs the project's TYPE
+- [x] **`Project.declarations()`** **(confirmed 2026-12-13, release review)** (provisional, shared interface): PLCverif needs the project's TYPE
       and GVL sources (R3's `oscat_delay_buf` alias). The plan has no way to list sources that are
       not POUs, so `declarations()` was added to the `Project` protocol. It returns the texts of the
       `*.st` / `*.alias` objects that are not POUs, in path order. Options: (a) keep it; (b) let
@@ -602,13 +602,13 @@ Phase 5 (open; see `docs/phase-reports/phase-5.md`):
       Recommendation: (b) together with the staleness item below; (a) until then.
 - [x] **`--mutants` values**: done in phase 5b (author: only `live`). Other values are usage
       errors (exit 2).
-- [ ] **`verify plcverif` holds the run lock** (provisional): PLCverif does not use CODESYS, but
+- [x] **`verify plcverif` holds the run lock** **(confirmed 2026-12-13, release review)** (provisional): PLCverif does not use CODESYS, but
       it writes under `.mt4plc/work` and to the session. Recommendation: keep it.
-- [ ] **Emitted plans go to `.mt4plc/plans/<fb>_plcverif_<short id>.csv`** (provisional; the plan
+- [x] **Emitted plans go to `.mt4plc/plans/<fb>_plcverif_<short id>.csv`** **(confirmed 2026-12-13, release review)** (provisional; the plan
       gives no path). The writer goes through the seam `app.verify.write_plan`, which uses
       `mt4plc.plans.write_csv`. Recommendation: phase 3 confirms that this is its writer, or
       switches the seam to it.
-- [ ] **`config/env.py`** (new in phase 5; dotenv lookup order: environment, then the project
+- [x] **`config/env.py`** **(confirmed 2026-12-13, release review)** (new in phase 5; dotenv lookup order: environment, then the project
       folder, then the repo root). Phase 4's branch has its own `config/env.py`. Phase 5's handles:
       `KEY=VALUE`, `export`, `#` comment lines, ` #` inline comments after unquoted values, single
       or double quotes (with an optional `# comment` after them), a leading UTF-8 BOM, CRLF, last
@@ -756,7 +756,7 @@ Later:
       the project score each mutant's combined verdict (so a shared helper mutant killed only by
       another target's tests counts as live for this target). Line scores and the kill matrix use
       the combined verdict in the report's scope. Confirm.
-- [ ] **Runs list ages** are coarse (`<1 min`, `12 min`, `5 h`, `3 d`) in the console and HTML;
+- [x] **Runs list ages** **(confirmed 2026-12-13, release review)** are coarse (`<1 min`, `12 min`, `5 h`, `3 d`) in the console and HTML;
       the JSON has `age_s`. The report lists every run that evaluated a reported mutant, `run --plan`
       ones too.
 - [x] **`split_by_target` and a `dead` result without killing tests** **(decided 2026-12-12, checkpoint 6: keep)**: a part is dead only when it
@@ -774,7 +774,7 @@ Later:
 
 #### Phase 7 (docs; found while writing `README.md`, `docs/architecture.md`, `docs/adding-a-platform.md`)
 
-- [ ] **Release 2 needs several test FBs per target; the core has one** (plan §3.1 shows the matiec
+- [ ] **Release 2 needs several test FBs per target; the core has one** **(decided 2026-12-13, release review: in release 2 the core takes a list of test FBs; CODESYS keeps a list of one)** (plan §3.1 shows the matiec
       config `test = ["FB_TEST_1", "FB_TEST_2"]`, §3.4 renders one test FB per plan case). As built,
       `Target.test` is one string (`config/schema.py`, `config/load.py`), and `TestRef.test_fb`,
       `Manifest.test_fb`, `RunResult.baseline` keys and `split_by_target` (killing tests qualified
@@ -785,8 +785,9 @@ Later:
       a change outside `platforms/matiec/`. Recommendation: decide together with the open item
       "Release 2 (MatIEC)"; (a) keeps the release 2 done criterion, (b) is the cleaner model.
       Written into `docs/adding-a-platform.md`, "Known gaps".
-- [ ] **"No change outside `platforms/matiec/`, the registry and the docs" (plan §5 row 8) cannot hold
-      for tests and gate config.** `tests/contract/test_platform_contract.py` lists its platforms
+- [x] **"No change outside `platforms/matiec/`, the registry and the docs" (plan §5 row 8) cannot hold
+      for tests and gate config.** **(decided 2026-12-13, release review: read as "no production
+      code outside them")** `tests/contract/test_platform_contract.py` lists its platforms
       explicitly (`fake`, `codesys`) instead of taking them from `PLATFORMS`; the release 1
       rejection tests (`tests/unit/config/test_load.py`, `tests/unit/cli/test_cli.py`,
       `tests/unit/platforms/test_base.py`, `tests/e2e/test_pipeline.py`) must go; `pyproject.toml`
@@ -795,14 +796,14 @@ Later:
       config and `.env.example` allowed, each listed in the phase report); (b) make the contract
       tests take every registered platform plus a per-platform fixture registry, so that a new
       platform needs no test edit there. Recommendation: (a), with (b) as an optional clean-up.
-- [ ] **A missing tool setting has two exit codes.** A missing or wrong CODESYS setting
+- [ ] **A missing tool setting has two exit codes.** **(decided 2026-12-13, release review: PLCverif's becomes a `ConfigError` (exit 2), after release 1)** A missing or wrong CODESYS setting
       (`MT4PLC_C4CLI`, `MT4PLC_CODESYS35`, `MT4PLC_PLC_SERVICE`) is a `ConfigError`, exit 2
       (`platforms/codesys/tools.py`); a missing or wrong PLCverif setting (`MT4PLC_PLCVERIF`,
       `MT4PLC_NUSMV`) is a `ToolFailure`, exit 4 (`app/verify.tool_from_env`). Plan §3.6: 2 is
       usage/config, 4 is tool failure. Options: (a) keep (the README documents both); (b) PLCverif's
       becomes a `ConfigError` (exit 2); (c) both become exit 4. Recommendation: (b): an unset key is
       a configuration problem, as for CODESYS.
-- [ ] **nox and pre-commit are not project dependencies** (`pyproject.toml` dev group has neither); on
+- [x] **nox and pre-commit are not project dependencies** **(decided 2026-12-13, release review: keep, as documented)** (`pyproject.toml` dev group has neither); on
       the author's machine they are uv tools. The README now says `uv tool install nox` and
       `uv tool install pre-commit`. Options: (a) keep, as documented; (b) add them to the dev group.
       Recommendation: (a); the nox sessions build their own environments with uv anyway.
@@ -833,7 +834,7 @@ Later:
       a private repo; drop it or replace it with a fetch script before going public.
 - [x] **Org repo visibility** (decided 2026-12-13: **public**). So the fixture licences, the
       CODESYS API reference and the personal paths below must be handled before the first push.
-- [ ] **CI**: GitHub Actions on Linux calling `nox -s tests` / `nox -s gates`. Open: whether CODESYS
+- [ ] **CI** **(2026-12-13, release review: the plan's full mutation run is done when CI runs mutation on Linux)**: GitHub Actions on Linux calling `nox -s tests` / `nox -s gates`. Open: whether CODESYS
       integration tests ever run in CI (Windows runner, licences, credentials from CI secrets).
       Author 2026-12-13: start minimal, see "Remote repo" below; the rest stays open.
 
@@ -908,6 +909,17 @@ items below.
       at init); conversion time on large projects (SEQUENCE_8 > 3600 s).
 
 ## Decided
+- 2026-12-13 (author, release review page): **release 1 is accepted, without a tag yet.** The
+  release evidence is the changed-only mutation check (`docs/phase-reports/release-review-gates.md`);
+  the plan's full mutation run is done once CI runs mutation on Linux. Every remaining provisional
+  answer of phases 3-6 is confirmed as built, and the phase 2 interfaces are reviewed. Phase 7
+  findings: release 2 widens the core to a list of test FBs; "no change outside" means no
+  production code; PLCverif's missing setting becomes exit 2 after release 1; nox and pre-commit
+  stay uv tools. After release 1: the `_Drain` `try` change with the S-U11/S-U12 tests, the
+  fresh-stats `.prev` fix, LF for rendered CoUnit files, the two `runner.py` clean-ups. Kept: the
+  3.5-build and c4-cli warning handling until a case is seen, the third `SC.EXE` survivor
+  (`get_codesys_service_status` 11, left on purpose). Reviewed: the gates, R1-R6, the HTML
+  reports, the README walkthrough, the docs and ADRs, the phase 2 interfaces. Open: the licence.
 - 2026-12-12 (author, checkpoint 6 page): every provisional choice of phases 4b, 5b and 6 is
   confirmed as built, except: **`verify` also takes mutants whose verdict in scope is a stale
   `equivalent`**; **`tools/mutate_wsl.sh` always collects fresh mutmut stats**; **exclusion rows
