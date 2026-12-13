@@ -831,12 +831,35 @@ Later:
       Only matters for a public repo; then add NOTICE.md or replace with fetch scripts.
       Same for `.claude/skills/codesys-python-api/` (scraped CODESYS API reference, 5 MB): fine in
       a private repo; drop it or replace it with a fetch script before going public.
-- [ ] **Org repo visibility** (private or public): decides whether the fixture licences matter.
+- [x] **Org repo visibility** (decided 2026-12-13: **public**). So the fixture licences, the
+      CODESYS API reference and the personal paths below must be handled before the first push.
 - [ ] **CI**: GitHub Actions on Linux calling `nox -s tests` / `nox -s gates`. Open: whether CODESYS
       integration tests ever run in CI (Windows runner, licences, credentials from CI secrets).
       Author 2026-12-13: start minimal, see "Remote repo" below; the rest stays open.
 
-### Remote repo (author 2026-12-13: the org repo exists; CI minimal first)
+### Remote repo (author 2026-12-13: the org repo exists and is public; CI minimal first)
+**Public means, before the first push:**
+- [ ] **The history is published too.** Removing a file in a new commit leaves it in the history,
+      so whatever goes public must be clean in every commit: the CODESYS API reference, any fixture
+      that may not be redistributed, personal paths. Also public with the history: the commit
+      author e-mail on all 412 commits, and the `Claude-Session:` links in the agents' commit
+      messages. Options: (a) publish a fresh history (one squashed commit of the cleaned tree;
+      the full history stays local); (b) rewrite the history with `git filter-repo` (drop paths,
+      replace texts, change the author e-mail); (c) push as is. Recommendation: (a), simple and
+      safe; (b) if the per-phase history should be public.
+- [ ] **Third-party content inventory.** Each item needs a known licence that allows redistribution,
+      with its notice in `tests/fixtures/reference/NOTICE.md`, or a fetch script instead:
+      R1 (G4LTL-ST, GPLv3 per the folder name, 576 files), R2 and R4 (OSCAT), R3 (PLC-BEAD),
+      R5 (LLM-CodeGen-TestGen, Koziolek et al.), `SampleObjects`, the recorded PLCverif outputs.
+      Also `.claude/skills/codesys-python-api/` (scraped CODESYS documentation, copyright of
+      CODESYS GmbH: drop it from the public tree, or a fetch script). Also
+      `src/mt4plc/analysis/grammar/st.g4`: copied from the old repo with no header; its origin
+      (written by the author, or taken from elsewhere) decides its licence.
+- [ ] **mt4plc's own licence** (author, open): see "Licence of mt4plc itself" above. A permissive
+      licence (MIT or Apache-2.0) for the code works alongside GPLv3 fixtures if those keep their
+      own notice (aggregation, the tests only read them); GPLv3 for everything is the simple
+      copyleft choice. The research group or university may have a default; check it first.
+
 The three items above (licence, visibility, fixture licences) now block the first push: the
 licence must be chosen before it, and the visibility decides the fixture-licence and personal-path
 items below.
@@ -853,6 +876,7 @@ items below.
       and `tools/smoke/s1_c4cli_build.py` / `s4_plc_login.py` (hardcoded source paths). Options:
       (a) leave them in a private repo; (b) before going public, replace them with placeholders, and
       make the two smoke scripts take the path as an argument. Recommendation: (a) now, (b) at publish.
+      Now public (2026-12-13): (b) is required before the first push.
 - [ ] **Minimal CI** (proposal). One GitHub Actions workflow, on push and pull request:
       checkout, `astral-sh/setup-uv`, Python 3.12, `uv tool install nox`, `nox -s tests`. No
       secrets (the `codesys` and `plcverif` tests are not in `nox -s tests`), no mutation, no
