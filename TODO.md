@@ -834,6 +834,36 @@ Later:
 - [ ] **Org repo visibility** (private or public): decides whether the fixture licences matter.
 - [ ] **CI**: GitHub Actions on Linux calling `nox -s tests` / `nox -s gates`. Open: whether CODESYS
       integration tests ever run in CI (Windows runner, licences, credentials from CI secrets).
+      Author 2026-12-13: start minimal, see "Remote repo" below; the rest stays open.
+
+### Remote repo (author 2026-12-13: the org repo exists; CI minimal first)
+The three items above (licence, visibility, fixture licences) now block the first push: the
+licence must be chosen before it, and the visibility decides the fixture-licence and personal-path
+items below.
+- [ ] **Who pushes.** `AGENTS.md` says "Never push", and `.claude/settings.json` denies
+      `git push`. Options: (a) keep: agents commit and merge locally, the author pushes `main`;
+      (b) let the orchestrator push `main` after a merge (change both files). Recommendation: (a).
+      Only `main` exists locally; the phase branches were merged and deleted.
+- [ ] **Pre-push check (plan §6.4).** Fixtures: no personal paths in tracked files under
+      `tests/fixtures` (checked 2026-12-13, clean); credentials were rejected per commit by the
+      pre-commit hooks from the first commit. Still to do once: run detect-secrets and the `.env`
+      password check over **the whole history**, not only the tree, since the history is pushed.
+- [ ] **Personal paths outside the fixtures** (only if the repo goes public): 9 tracked files name
+      the author's home folder: the plan, `TODO.md`, `docs/reference-pins.md`, four phase reports,
+      and `tools/smoke/s1_c4cli_build.py` / `s4_plc_login.py` (hardcoded source paths). Options:
+      (a) leave them in a private repo; (b) before going public, replace them with placeholders, and
+      make the two smoke scripts take the path as an argument. Recommendation: (a) now, (b) at publish.
+- [ ] **Minimal CI** (proposal). One GitHub Actions workflow, on push and pull request:
+      checkout, `astral-sh/setup-uv`, Python 3.12, `uv tool install nox`, `nox -s tests`. No
+      secrets (the `codesys` and `plcverif` tests are not in `nox -s tests`), no mutation, no
+      nightly `gates`, no lint job (pre-commit runs ruff and mypy locally). Open point: the coverage
+      gate was only ever measured on Windows; on Linux the Windows-only branches (e.g. `msvcrt` in
+      the lock, `CREATE_NEW_PROCESS_GROUP`) are not taken, and a per-package branch gate may fail.
+      Options: (a) Linux runner, as the plan says, after one `nox -s tests` run in WSL shows the
+      gates pass there; (b) a `windows-latest` runner, the same as the local contract (slower, more
+      runner minutes in a private repo). Recommendation: (a) if the WSL run passes, else (b) until
+      the coverage question is settled. Later: nightly `gates` on Linux (then mutmut no longer
+      needs WSL, plan §6.4), a lint job, and a CI note in the README's Development section.
 - [ ] **Release 2 (MatIEC)**: config and validation rules for user-written test FBs (one or several,
       naming, how they are invoked); MatIEC version and build on WSL; the harness design (one build per
       mutant?); gcov in or out.
