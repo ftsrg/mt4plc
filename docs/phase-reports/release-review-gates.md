@@ -7,9 +7,12 @@ author asked for a mutation run of only what changed since each package's last f
 cached WSL results reused. The release evidence per package is therefore the score of its last
 full run, listed below.
 
-**Status: the rerun was not started.** The rerun list holds **1821 mutants**, all in `platforms`.
-That is more than the limit set for this task (about 1500 mutants or about 4 hours), so the run
-waits for a decision. See "Rerun list" and "Decision needed".
+**This is not the plan's full run.** The rerun list holds **1821 mutants**, all in `platforms`,
+more than the limit set for this task (about 1500). The coordinator chose option 2 (below): the
+1731 kills of 00b724e stand, because the mutants are the same code; only the **90 mutants that
+survived at 00b724e** were rerun. Result: **55 killed, 35 survived**, every one of the 35 an
+equivalent argued in an earlier report. New `platforms` figure: **97.04 %** by the requested
+arithmetic, **98.13 %** per mutant (see "New `platforms` figure").
 
 ## Last full run per package
 
@@ -166,22 +169,119 @@ added tests. The lines removed are timeouts in `scriptengine` tests, outside the
 The 2 tests dropped at checkpoint 6 for `platforms` (S-U6 item 6 and M-U2's read half) were
 added after 00b724e and dropped again; their functions were rerun at f0b85a2 and 8d49c67.
 
-## Decision needed
+## Decision taken: option 2
 
-Options, for the coordinator or the author:
+Three options were put to the coordinator: run all 1821; keep the 1731 kills of 00b724e and rerun
+only the 90 survivors; or run nothing more. The coordinator chose **option 2** (2026-12-13): the
+author's decision was "changed only", and the comparison above shows the 1821 mutants are the
+same code as at 00b724e, so their 1731 kills stand. Since then, tests were only added, or changed
+in modules that later runs covered. The kills are not rechecked against today's tests; that is
+the weak point of this option, and why it is not a full run.
 
-1. **Run the 1821 mutants**, one job, as planned (the estimate is 1 to 2 hours, from earlier
-   per-mutant rates; it is the count, not the time, that is over the limit).
-2. **Take the 00b724e results for the 1731 kills** (same mutant code, tests only added), and run
-   only the **90 mutants that survived at 00b724e**, to see what the checkpoint 3 clean-room tests
-   kill now. This is minutes, not hours. Its weak point is that a kill at 00b724e is not
-   rechecked against today's tests.
-3. **Run nothing more** and cite 96.42 % at 00b724e for `platforms`, with this section as the
-   argument that its code has not changed in the uncovered functions.
+## Rerun of the 90 (2026-12-13)
 
-Recommendation: option 1 if WSL is free for 2 hours; otherwise option 2. Either way `platforms`
-is far above the gate: even counting the 17 suspicious `_Drain` mutants as undetected, it moves
-by about 0.3 points.
+How it was run, as `tools/mutate_wsl.sh` does, with the tree brought in by `tar` because the
+worktree guard refuses `git fetch` in WSL:
+
+1. `git archive` of fff0778 (this branch: `main` plus this report; `src/` and `tests/` equal
+   `main`'s);
+2. a new clone `~/mt4plc-mutate/release-review-gates`: `mutants/` copied from
+   `~/mt4plc-mutate/fix-drain-flake`, then the tar extracted;
+3. `uv sync --frozen --group mutation`; `tools/gates.py fresh-stats mutants` (4124 tests
+   forgotten, so every test was traced again);
+4. `prlimit --core=1:1 mutmut run --max-children 1` with the 90 names, exact (the old names mapped
+   to today's by mutant code: the same numbers, except `_write_pou_copy` 115 and 118, now 112 and
+   115);
+5. `tools/gates.py suspicious` and one rerun of those once: it named the 17 known `_Drain` /
+   `_run_script` suspicious mutants from the copied cache, which stayed suspicious;
+6. `mutmut results --all true`.
+
+No mutmut or pytest process was alive in WSL before the run. One job; 934 s in all (11:04 to
+11:19). No CODESYS run.
+
+### Result: 55 killed, 35 survived
+
+| Module | Survived at 00b724e | Killed now | Still survive |
+|---|---:|---:|---:|
+| `c4cli` | 12 | 2 | 10 |
+| `conversion` | 3 | 0 | 3 |
+| `harness` | 33 | 21 | 12 |
+| `layout` | 5 | 2 | 3 |
+| `materializer` | 4 | 2 | 2 |
+| `plcservice` | 32 | 28 | 4 |
+| `results` | 1 | 0 | 1 |
+| **Total** | **90** | **55** | **35** |
+
+The 55 killed are the mutants of the clauses written for the clean-room tester since 00b724e:
+H-U8, H-U9, H-U10 (`harness`), L-U5 (`layout`), C-U1 (`c4cli`), the write half of M-U2
+(`materializer`; `cleanup-checkpoint3.md`), and P-V1, P-V2, P-V4, P-V5, P-V6 (`plcservice`;
+`phase-4b.md`). Also killed: `restart_codesys_control_service` 16 and 61 (`"SC.EXE"`), which
+phase 4b listed as equivalent; a later test pins the program name's spelling.
+
+### The 35 survivors: all argued as equivalent before
+
+No new survivor; each was argued in an earlier report (copied code: no pragma, no row, as
+before). Diffs checked with `mutmut show`.
+
+| Mutants | Change | Argument |
+|---|---|---|
+| `conversion.convert_source_file` 38, 63; `_declaration_end` 8 | pattern lower-cased | `(?i)`: case does not matter. `cleanup-checkpoint3.md`, "Survivors left on purpose" (`conversion`) |
+| `c4cli.compile` 36, 43, 49 | `text=None`/dropped/`False` | `encoding` is given, so the pipes are text anyway. `cleanup-checkpoint3.md`, "Copied code, equivalent" |
+| `c4cli.compile` 40, 47 | `check=None`/dropped | the default is `False`. Same place |
+| `c4cli.compile` 64, 66 | `"\n"` also when one stream is empty | only an empty line at one end; the patterns match whole non-empty lines. Same place |
+| `c4cli.compile` 101, 102 | `Build complete` pattern lower/upper-cased | the call passes `re.IGNORECASE`. `cleanup-checkpoint3.md`, "Survivors left on purpose" (`c4cli`) |
+| `c4cli.compile` 103 | `has_error = None` | only tested for truth. Same place |
+| `harness.generate_native_artifacts` 219, 220 | shadow-suite header pattern lower/upper-cased | the call passes `re.IGNORECASE`. Same place (`harness`) |
+| `harness._interface_variables` 7 | pattern lower-cased | `(?i)`. Same place |
+| `harness._interface_variables` 13, 16 | `split(":=")`, `split(":=", 2)` | element 0 is the same for any maxsplit. Same place |
+| `harness._mutated_source` 34 | `found = None` | only tested for truth. Same place |
+| `harness._write_interface_from_pou` 33, 36, 47, 50; `_write_pou_copy` 112, 115 (115, 118 at 00b724e) | `encoding=None`/dropped | fixed ASCII text; every encoding Python picks is an ASCII superset. `cleanup-checkpoint3.md`, "Copied code, equivalent" |
+| `layout.discover_codesys4_project` 6 | `rglob(None)` | adds the root, which the name filter drops. `cleanup-checkpoint3.md`, "Survivors left on purpose" (`layout`) |
+| `layout._task_groups` 139, 141 | `watchdogEnable` default `None`/dropped | under `bool(...)`, the same as `False`. Same place |
+| `materializer.materialize` 78, 81 | `encoding=None`/dropped | `json.dumps` output, which escapes non-ASCII. `cleanup-checkpoint3.md`, "Copied code, equivalent" |
+| `results.parse_xunit_statuses` 20 | `classname` default `"XXXX"` | neither suite pattern matches it; the name is used for nothing else. Same place |
+| `plcservice._command` 5, 10 | `check=None`/dropped | the default is `False`, tested only for truth. `phase-4b.md`, `plcservice.py` equivalents |
+| `plcservice.get_codesys_service_status` 11 | `"SC.EXE"` | Windows looks up program names without regard to case. Same place |
+| `plcservice.restart_codesys_control_service` 33 | `stopped = None` | read only as `not stopped`; still holds with P-4b4 (`phase-4b.md`, round 2) |
+
+No new contract clause, no new pragma, no new exclusion row.
+
+**Possible follow-up, not done:** `get_codesys_service_status` 11 is the same `"SC.EXE"` change
+that a later test now kills in `restart_codesys_control_service` (16 and 61). If the clean-room
+tests pin the spelling there, the same could be done for the status query; that is a choice for
+the author (it pins text, not behaviour), so it stays a survivor left on purpose.
+
+## New `platforms` figure
+
+**This is not the plan's full run.** Two ways of counting, both from recorded results:
+
+**As requested (00b724e plus today's rerun).** At 00b724e: 5895 killed + 30 timeout = 5925
+detected of 6145. Today's rerun turns 55 survivors into kills:
+
+- 5925 + 55 = 5980 detected of 6145 = **97.31 %**;
+- the 17 suspicious `_Drain` / `_run_script` mutants were killed at 00b724e and are suspicious
+  now (`fix-drain-flake.md`); `tools/gates.py` counts suspicious as undetected, so they belong in
+  the count: 5980 - 17 = 5963 of 6145 = **97.04 %**.
+
+**Per mutant (cross-check).** Today's mutant set (6218 `platforms` mutants at `main`), each with
+its latest recorded result: 608 from today's clone (this rerun plus the targeted runs at f0b85a2
+and 8d49c67 in its cache), 5593 from 00b724e (the same name, or for `_write_pou_copy` the same
+code), and the 17 `_kill_tree` mutants that the removed row-54 pragma added, killed at f0b85a2
+(`checkpoint6-gates.md`; their cache entries were reset by the later test changes, and
+`_kill_tree` has not changed since):
+
+- killed 6076, timeout 26, survived 99, suspicious 17;
+- (6076 + 26) / 6218 = 6102 / 6218 = **98.13 %**.
+
+It is higher than the requested arithmetic because the targeted runs also killed mutants that
+survived at 00b724e (66 `_run_script` survivors, `fix-drain-flake.md`) and added killed mutants
+(the removed pragmas). The 116 undetected: `scriptengine` 30 survived + 17 suspicious, `harness`
+25, `c4cli` 10, `layout` 7, `results` 7, `conversion` 4, `counit` 4, `plcservice` 4,
+`materializer` 3, `project` 2, `base`, `outcomes`, `runner` 1 each. Every one comes from a run
+whose report triaged it (an argued equivalent, or a clause for the clean-room tester, such as
+S-U11 and S-U12); outside the 90, I did not recheck which of those clauses have tests by now.
+
+The release table uses the lower figure, **97.04 %**.
 
 ## Release table
 
@@ -196,7 +296,7 @@ by about 0.3 points.
 | `report` | 7fd435c, full; unchanged since | 99.91 % | 85 % | pass |
 | `plcverif` | 7fd435c, full; unchanged since | 99.83 % | 85 % | pass |
 | `core` | 00b724e, full; unchanged since | 100.00 % | 85 % | pass |
-| `platforms` | 00b724e, full; changed functions rerun at f0b85a2 and 8d49c67; **1821 format-only mutants not rerun (pending)** | 96.42 % | 85 % | pass (on the 00b724e evidence) |
+| `platforms` | 00b724e, full (96.42 %); changed functions rerun at f0b85a2 and 8d49c67; of the 1821 format-only mutants, the 1731 kills kept (same code) and the 90 survivors rerun today (55 killed); 17 suspicious counted as undetected | 97.04 % | 85 % | pass |
 
 The targeted reruns left survivors that are already triaged and listed in their reports
 (checkpoint6-gates: 17; fix-drain-flake: 19 survived, 17 suspicious). The known open items stay
@@ -232,9 +332,18 @@ gate passed
 
 ## Gate changes
 
-None. No threshold, pragma, exclusion row, snapshot or `do_not_mutate` entry was changed. No
-survivor was triaged here, because no mutant was run. No new contract clause, no new `TODO.md`
-item.
+None. No threshold, pragma, exclusion row, snapshot or `do_not_mutate` entry was changed. No new
+survivor, no new contract clause, no new `TODO.md` item. The 35 survivors of the rerun stay
+survivors left on purpose, with the arguments cited above.
+
+## For the author
+
+1. This is not the plan's full run. The `platforms` figure keeps the 1731 kills of 00b724e
+   without rechecking them, on the argument that the mutant code is the same (see "The mutants
+   are the same code as at 00b724e").
+2. `platforms`: 97.04 % (requested arithmetic) or 98.13 % (per mutant); gate 85 %.
+3. `get_codesys_service_status` 11 (`"SC.EXE"`) could be killed like 16 and 61 by pinning the
+   spelling; left as an equivalent.
 
 ## CODESYS runs
 
