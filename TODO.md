@@ -858,19 +858,29 @@ pushed until these are done.
 - [x] `st.g4`: the author's adaptation of `jc211/Siemens-SCL-Antlr-Grammar` for CODESYS syntax.
 
 **New blockers found 2026-12-16:**
-- [ ] **`st.g4` licence.** The upstream repo (one commit, 2019) has **no licence file**, so by default
+- [x] **`st.g4` licence.** The upstream repo (one commit, 2019) has **no licence file**, so by default
       all rights are reserved; 75 % of `st.g4`'s non-blank lines are identical to upstream lines. It
       cannot be published under Apache-2.0 as is (nor can the generated parser). Options: (a) ask
       the upstream author to add a permissive licence (an issue on the repo); (b) base the grammar
       on a permissively licensed one and port the CODESYS changes; (c) write it anew.
       Recommendation: (a) now, (b) if there is no answer.
-- [ ] **CODESYS device descriptions in the fixtures** (`Devices/.devDesc-cache/`, 18 files, CODESYS
+      **Author 2026-12-16: use it, citing the original repository** (header in `st.g4`, `NOTICE`).
+- [x] **CODESYS device descriptions in the fixtures** (`Devices/.devDesc-cache/`, 18 files, CODESYS
       GmbH's XML). c4-cli needs them to compile (fixture `SOURCE.md`). Options: (a) keep them with a
       note; (b) drop them from the history and the tree, and have the fixture copy step fill them in
       from the local CODESYS installation. Recommendation: (b), verified by one CODESYS build.
-- [ ] **The plan on `main`.** 259 references to "plan §…" / the plan / the old repo in src, tests and
+      **Author 2026-12-16: (b). Done** (`tests/device_cache.py`; `docs/phase-reports/publish-prep.md`).
+- [x] **The plan on `main`.** 259 references to "plan §…" / the plan / the old repo in src, tests and
       tools, more in the ADRs and contracts. Options: (a) keep the plan on `main` as a frozen design
       document; (b) only on the history branch, and reword the references. Recommendation: (a).
+      **Author 2026-12-16: (a).**
+
+**Done 2026-12-16** (`docs/phase-reports/publish-prep.md`): LICENSE, NOTICE, CITATION.cff, fixture
+licences (`tests/fixtures/reference/NOTICE.md`), README (licence, citing, acknowledgements, contact),
+the rewritten history and the squashed `main` in `../mt4plc-publish` (built by
+`../mt4plc-publish-kit/build_publish.sh`). Left for the author: `nox -s tests` on the public `main`
+(stopped for lack of memory), confirming the `.env` password check had a value, the push, the
+GitHub description and topics, making the repository public.
 
 **Public means, before the first push:**
 - [ ] **The history is published too.** Removing a file in a new commit leaves it in the history,
