@@ -1,0 +1,13 @@
+{
+    "references": {
+        "Standard": {
+            "$type": "Placeholder",
+            "placeholder": "Standard"
+        },
+        "CoUnit": {
+            "$type": "ManagedLibrary",
+            "libraryId": "co\u267be - A unittest framework for CODESYS, 1.2.0 (www.co5e.org)"
+        }
+    },
+    "placeholderOverrides": {}
+}

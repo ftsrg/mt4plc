@@ -1,0 +1,24 @@
+# R6: handmade CODESYS 4 reference project (plan §5.0). Format: plan §3.1.
+[project]
+platform = "codesys"
+path     = "R6_handmade.fbsdev"
+
+[[target]]
+fb             = "FB_Valve"
+mutate_helpers = ["Fn_Clamp"]
+test           = "TS_Valve"
+
+[[target]]
+fb             = "FB_Pump"
+mutate_helpers = ["Fn_Clamp"]   # shared with FB_Valve (§3.3a): Fn_Clamp mutants are evaluated by both suites
+test           = "TS_Pump"
+
+# Fn_Unused is deliberately listed nowhere: it must produce no mutants.
+
+[mutation]
+operators = ["AOR", "ROR", "LCR"]
+skip_division_mod = true
+
+[codesys]
+gateway = "Gateway-1"   # provisional: the values from the plan §3.1 example; the author's machine settings (§9.1)
+device  = "0001"

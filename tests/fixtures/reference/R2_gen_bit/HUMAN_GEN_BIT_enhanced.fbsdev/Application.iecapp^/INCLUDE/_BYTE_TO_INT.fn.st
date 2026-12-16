@@ -1,0 +1,9 @@
+FUNCTION _BYTE_TO_INT : INT
+  VAR_INPUT
+    IN : BYTE;
+  END_VAR
+
+  _BYTE_TO_INT := USINT_TO_INT(BYTE_TO_USINT(IN));
+
+  (*From OSCAT Library, www.oscat.de*)
+END_FUNCTION

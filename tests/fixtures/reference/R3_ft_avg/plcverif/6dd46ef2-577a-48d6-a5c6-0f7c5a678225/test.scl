@@ -1,0 +1,22 @@
+FUNCTION_BLOCK aggr
+VAR_INPUT
+  IN : REAL;
+  E : BOOL;
+  N : INT;
+  RST : BOOL;
+END_VAR
+VAR_OUTPUT
+  outputs_match : BOOL;
+END_VAR
+VAR
+  original : FT_AVG;
+  mutant : FT_AVG_Mut_6dd46ef2_577a_48d6_a5c6_0f7c5a678225;
+  AVG_o, AVG_m : REAL;
+END_VAR
+BEGIN
+  original(IN := IN, E := E, N := N, RST := RST);
+  AVG_o := original.AVG;
+  mutant(IN := IN, E := E, N := N, RST := RST);
+  AVG_m := mutant.AVG;
+  outputs_match := (AVG_o = AVG_m);
+END_FUNCTION_BLOCK

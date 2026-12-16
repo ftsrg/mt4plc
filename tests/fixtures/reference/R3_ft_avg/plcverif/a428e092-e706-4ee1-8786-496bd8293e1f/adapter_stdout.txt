@@ -1,0 +1,19 @@
+Loaded project with 5 POUs and 0 ITFs
+Traceback (most recent call last):
+  File "<USERPROFILE>\Egyetem\student-serban-bsc\new-src\src\plcmutation\cli\main.py", line 550, in main
+    return handler(args)
+  File "<USERPROFILE>\Egyetem\student-serban-bsc\new-src\src\plcmutation\cli\main.py", line 457, in cmd_plcverif_analyze
+    source_files = manager.prepare_plcverif_sources(
+        pou_name=args.pou_name,
+        mutant_id=args.mutant_id,
+        output_dir=args.output_dir,
+    )
+  File "<USERPROFILE>\Egyetem\student-serban-bsc\new-src\src\plcmutation\core\manager.py", line 1121, in prepare_plcverif_sources
+    _mutated_source(original_source, mutant),
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<USERPROFILE>\Egyetem\student-serban-bsc\new-src\src\plcmutation\adapters\codesys4_mutation.py", line 786, in _mutated_source
+    raise Codesys4MutationError(
+    ...<3 lines>...
+    )
+plcmutation.adapters.codesys4_mutation.Codesys4MutationError: Mutation token mismatch in INC1 at 8:11: expected '-', found ''
+Error: Mutation token mismatch in INC1 at 8:11: expected '-', found ''

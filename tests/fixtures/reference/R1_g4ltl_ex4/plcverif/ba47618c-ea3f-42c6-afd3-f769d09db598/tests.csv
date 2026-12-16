@@ -1,0 +1,12 @@
+mutant-ba47618c,state0,i,sut.x0,TRUE
+mutant-ba47618c,state0,i,sut.x1,TRUE
+mutant-ba47618c,state0,i,sut.x2,TRUE
+mutant-ba47618c,state0,i,sut.x3,FALSE
+mutant-ba47618c,state0,o,sut.y0,FALSE
+mutant-ba47618c,state0,o,sut.y1,FALSE
+mutant-ba47618c,state1,i,sut.x0,TRUE
+mutant-ba47618c,state1,i,sut.x1,TRUE
+mutant-ba47618c,state1,i,sut.x2,FALSE
+mutant-ba47618c,state1,i,sut.x3,FALSE
+mutant-ba47618c,state1,o,sut.y0,FALSE
+mutant-ba47618c,state1,o,sut.y1,FALSE

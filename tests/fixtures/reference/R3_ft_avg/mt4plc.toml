@@ -1,0 +1,18 @@
+# R3_ft_avg: campaign reference project (plan §5.0). Format: plan §3.1.
+# Target and mutation settings: the campaign run's (expected.toml [project]).
+[project]
+platform = "codesys"
+path     = "human_plcbead_FT_AVG_enhanced.fbsdev"
+
+[[target]]
+fb             = "FT_AVG"
+mutate_helpers = ["DELAY", "INC1"]
+test           = "FT_AVG_Tests"
+
+[mutation]
+operators = ["AOR", "ROR", "LCR"]
+skip_division_mod = true
+
+[codesys]
+gateway = "Gateway-1"   # provisional: the values from the plan §3.1 example, as in R6
+device  = "0001"

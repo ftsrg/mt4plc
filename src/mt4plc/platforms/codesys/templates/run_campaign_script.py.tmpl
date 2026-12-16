@@ -1,0 +1,242 @@
+# -*- coding: utf-8 -*-
+import time
+import json
+import os
+
+project_path = __PROJECT_PATH__
+result_path = __RESULT_PATH__
+messages_path = __MESSAGES_PATH__
+phase_path = __PHASE_PATH__
+remote_result_path = __REMOTE_RESULT_PATH__
+harnesses = __HARNESSES__
+gateway_name = __GATEWAY_NAME__
+device_address = __DEVICE_ADDRESS__
+runtime_diagnostic = None
+
+
+def write_phase(phase):
+    phase_directory = os.path.dirname(phase_path)
+    if phase_directory and not os.path.isdir(phase_directory):
+        os.makedirs(phase_directory)
+    with open(phase_path, 'w') as phase_file:
+        phase_file.write(phase + '\n')
+
+
+def write_codesys_messages(include_messages):
+    message_directory = os.path.dirname(messages_path)
+    if message_directory and not os.path.isdir(message_directory):
+        os.makedirs(message_directory)
+    with open(messages_path, 'w') as message_file:
+        message_file.write(
+            'Captured at: {0}\n'.format(time.strftime('%Y-%m-%d %H:%M:%S'))
+        )
+        if not include_messages:
+            return
+        if runtime_diagnostic is not None:
+            message_file.write(
+                'RUNTIME ERROR: {0}\n'
+                'Manual inspection is required for the affected test suite. '
+                'Exclude the erroneous mutants and rerun the campaign.\n'.format(
+                    runtime_diagnostic
+                )
+            )
+        try:
+            online_state = globals().get('online_application')
+            message_file.write(
+                'OperatingState: {0}\n'.format(
+                    getattr(online_state, 'operation_state', 'unknown')
+                )
+            )
+            messages = system.get_messages(None)
+            message_count = 0
+            for message in messages:
+                message_file.write(str(message) + '\n')
+                message_count += 1
+                if message_count >= 500:
+                    message_file.write(
+                        'Message capture stopped after 500 entries.\n'
+                    )
+                    break
+        except Exception as message_error:
+            message_file.write(
+                'Unable to read CODESYS message text: {0}\n'.format(
+                    message_error
+                )
+            )
+            try:
+                messages = system.get_message_objects(None)
+                message_count = 0
+                for message in messages:
+                    message_file.write(
+                        '[{0}] {1}\n'.format(
+                            getattr(message, 'severity', 'unknown'),
+                            getattr(message, 'text', str(message)),
+                        )
+                    )
+                    message_count += 1
+                    if message_count >= 500:
+                        message_file.write(
+                            'Message capture stopped after 500 entries.\n'
+                        )
+                        break
+            except Exception as fallback_error:
+                message_file.write(
+                    'Unable to read CODESYS message text: {0}\n'.format(
+                        fallback_error
+                    )
+                )
+
+
+def _operation_state():
+    online_state = globals().get('online_application')
+    for attribute_name in ('OperatingState', 'operation_state'):
+        try:
+            return int(getattr(online_state, attribute_name))
+        except Exception:
+            continue
+    return 0
+
+
+def _is_runtime_fault(error_text):
+    state = _operation_state()
+    return bool(state & 32) or (
+        'operation has timed out' in str(error_text).lower()
+        and state != 0
+    )
+
+
+def _write_runtime_diagnostic(error_text):
+    global runtime_diagnostic
+    runtime_diagnostic = str(error_text)
+    result_directory = os.path.dirname(result_path)
+    if result_directory and not os.path.isdir(result_directory):
+        os.makedirs(result_directory)
+    with open(result_path, 'w') as result_file:
+        result_file.write('<testsuites tests="0" errors="0" />')
+
+
+def _delete_previous_result():
+    try:
+        online_device.delete_file(remote_result_path)
+    except Exception:
+        pass
+
+
+write_codesys_messages(False)
+write_phase('opening project')
+project = projects.primary
+if project is None:
+    project = projects.open(project_path, None, True)
+    if project is None:
+        raise RuntimeError(
+            'CODESYS could not open the campaign project: ' + project_path
+        )
+devices = project.find('Device', True)
+if not devices:
+    # mt4plc (phase 0 S4): the device is found only by a recursive search.
+    devices = [c for c in project.get_children(True) if getattr(c, 'is_device', False)]
+
+if not devices:
+    raise RuntimeError('No device found in the CODESYS project')
+
+all_gateways = list(online.gateways)
+gateways = [gateway for gateway in all_gateways if gateway.name == gateway_name]
+if not gateways and len(all_gateways) == 1:
+    gateways = all_gateways
+
+if not gateways:
+    available_gateways = [gateway.name for gateway in all_gateways]
+    raise RuntimeError(
+        'CODESYS gateway not found: ' + gateway_name +
+        '; available gateways: ' + ', '.join(available_gateways)
+    )
+
+gateway = gateways[0]
+gateway_id = getattr(gateway, 'guid', None)
+if not gateway_id or str(gateway_id) == '00000000-0000-0000-0000-000000000000':
+    gateway_id = getattr(gateway, 'gateway_guid', None)
+if not gateway_id or str(gateway_id) == '00000000-0000-0000-0000-000000000000':
+    raise RuntimeError(
+        'Gateway has no usable GUID: ' + str(getattr(gateway, 'name', gateway))
+    )
+devices[0].set_gateway_and_address(gateway_id, device_address)
+
+application = project.active_application
+
+project.save()
+write_phase('using validated build')
+
+write_phase('creating online application')
+online_application = online.create_online_application(application)
+online_application.timeout = 30
+online_device = online_application.get_online_device()
+__CREDENTIALS_BLOCK__
+logged_in = False
+campaign_error = None
+is_runtime_fault = False
+try:
+    # OnlineChangeOption.Never is the documented enum value 0. Passing
+    # its value avoids importing OnlineUI.dll in the Script Engine.
+    write_phase('logging in')
+    online_application.login(0, True)
+    logged_in = True
+    write_phase('deleting previous result')
+    _delete_previous_result()
+    write_phase('downloading source')
+    online_application.source_download()
+    write_phase('resetting controller')
+    online_application.reset(ResetOption.Cold)
+    write_phase('starting application')
+    online_application.start()
+
+    # OperatingState.exception means the application stopped because of a
+    # runtime exception and requires a reset.
+    write_phase('running tests')
+    for _ in range(__RUN_SECONDS__):
+        if _operation_state() & 32:
+            raise RuntimeError(
+                'CODESYS application entered the exception state'
+            )
+        time.sleep(1)
+
+    result_directory = os.path.dirname(result_path)
+    if result_directory and not os.path.isdir(result_directory):
+        os.makedirs(result_directory)
+
+    with open(result_path, 'w') as result_file:
+        result_file.write('')
+
+    write_phase('stopping application')
+    online_application.stop()
+    time.sleep(2)
+    write_phase('uploading result')
+    online_device.upload_file(remote_result_path, result_path, True)
+except Exception as error:
+    campaign_error = error
+    is_runtime_fault = _is_runtime_fault(error)
+    if is_runtime_fault:
+        _write_runtime_diagnostic(error)
+finally:
+    write_phase('finalizing')
+    write_codesys_messages(True)
+    if logged_in:
+        try:
+            online_application.stop()
+        except Exception:
+            pass
+        try:
+            online_application.logout()
+        except Exception:
+            pass
+    try:
+        project.save()
+    except Exception:
+        pass
+    try:
+        project.close()
+    except Exception:
+        pass
+
+if campaign_error is not None and not is_runtime_fault:
+    raise RuntimeError('Campaign execution failed: ' + str(campaign_error))
+system.exit(0)

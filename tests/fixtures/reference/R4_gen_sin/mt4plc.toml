@@ -1,0 +1,18 @@
+# R4_gen_sin: campaign reference project (plan §5.0). Format: plan §3.1.
+# Target and mutation settings: the campaign run's (expected.toml [project]).
+[project]
+platform = "codesys"
+path     = "HUMAN_GEN_SIN_simple.fbsdev"
+
+[[target]]
+fb             = "GEN_SIN"
+mutate_helpers = []
+test           = "GEN_SIN_Tests"
+
+[mutation]
+operators = ["AOR", "ROR", "LCR"]
+skip_division_mod = true
+
+[codesys]
+gateway = "Gateway-1"   # provisional: the values from the plan §3.1 example, as in R6
+device  = "0001"

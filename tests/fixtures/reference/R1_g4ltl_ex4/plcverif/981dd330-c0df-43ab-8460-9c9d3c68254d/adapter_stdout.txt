@@ -1,0 +1,18 @@
+Loaded project with 3 POUs and 0 ITFs
+=== Mutation Testing Summary ===
+Total mutants: 66
+Killed: 26
+Survived: 40
+Errors: 0
+Timed out: 0
+Excluded: 0
+Equivalent: 15
+Mutation score: 39.39%
+Line score  #MLOC  %MLOC
+=0%             1  25.00%
+<50%            1  25.00%
+<100%           0   0.00%
+=100%           2  50.00%
+Total MLOC: 4
+Unscored lines: 0
+PLCverif test CSV written to <USERPROFILE>\c4-ws\G4LTL_Example_IndustrialAutomation_Example4_simple\mutation_output\plcverif-analysis\981dd330-c0df-43ab-8460-9c9d3c68254d\tests.csv

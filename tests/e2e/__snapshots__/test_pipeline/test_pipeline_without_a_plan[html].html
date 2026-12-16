@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>mt4plc mutation report</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 1.5em; color: #1b1b1b; }
+h1 { font-size: 1.4em; } h2 { font-size: 1.15em; margin-top: 1.6em; } h3 { font-size: 1em; }
+table { border-collapse: collapse; margin: 0.5em 0; }
+th, td { border: 1px solid #c8c8c8; padding: 2px 6px; text-align: left; vertical-align: top; }
+th { background: #f0f0f0; }
+td.num { text-align: right; }
+.meta { color: #555; }
+.note { color: #555; font-size: 0.9em; }
+code, .code { font-family: Consolas, "Courier New", monospace; font-size: 0.9em; }
+table.src td { border: none; padding: 0 6px; }
+table.src td.code { white-space: pre; }
+table.src tr.mutants td { padding-bottom: 4px; }
+.s-full { background: #b7e1b0; } .s-high { background: #d9efc2; }
+.s-mid { background: #f6e3a1; } .s-low { background: #f4b9a9; } .s-none { background: #ececec; }
+.st-dead { color: #1d6b1d; font-weight: 600; } .st-live { color: #a3261b; font-weight: 600; }
+.st-other { color: #555; } .stale { font-style: italic; }
+table.matrix td { text-align: center; min-width: 1.4em; }
+table.matrix th.mid { writing-mode: vertical-rl; transform: rotate(180deg); font-weight: normal; }
+.k { background: #b7e1b0; } .sv { background: #f4b9a9; }
+</style>
+</head>
+<body>
+<header>
+<h1>mt4plc mutation report</h1>
+<p class="meta">Platform fake; scores: current; scope: all targets; generated <time>.</p>
+<p class="meta">Runs: r0001.</p>
+</header>
+<section id="scores">
+<h2>Scores</h2>
+<table>
+<tr><th></th><th>tests</th><th>score</th><th>mutants</th><th>dead</th><th>live</th><th>compile_error</th><th>equivalent</th><th>excluded</th><th>never-run</th><th>obsolete</th><th>stale</th></tr>
+<tr><th>project</th><td></td><td class="num s-high">80.0 %</td><td class="num">12</td><td class="num">8</td><td class="num">2</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+<tr><th>FB_Conveyor</th><td>TS_Conveyor</td><td class="num s-mid">66.7 %</td><td class="num">8</td><td class="num">4</td><td class="num">2</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+<tr><th>FB_Pump</th><td>TS_Pump</td><td class="num s-mid">66.7 %</td><td class="num">6</td><td class="num">4</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+</table>
+<p class="note">Score = dead / (dead + live). Stale verdicts are left out of the scores (scores: current). A target's score uses that target's own verdicts on the mutants it owns; the project score uses each mutant's verdict over its targets (dead if any target's tests kill it).</p>
+</section>
+<section id="tests">
+<h2>Tests and plans</h2>
+<table>
+<tr><th>target</th><th>tests</th><th>score</th><th>mutants</th><th>dead</th><th>live</th><th>compile_error</th><th>equivalent</th><th>excluded</th><th>never-run</th><th>obsolete</th><th>stale</th></tr>
+<tr><td>FB_Conveyor</td><td>TS_Conveyor [configured]</td><td class="num s-mid">66.7 %</td><td class="num">8</td><td class="num">4</td><td class="num">2</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+<tr><td>FB_Pump</td><td>TS_Pump [configured]</td><td class="num s-mid">66.7 %</td><td class="num">6</td><td class="num">4</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr>
+</table>
+<p class="note">Every test FB and plan that evaluated a target, each scored on its own latest verdicts (plans run with <code>run --plan</code> included).</p>
+</section>
+<section id="lines">
+<h2>Line scores</h2>
+<p class="note">Each line with mutants shows its score and, per operator, dead/mutants. Open a line's mutants for their verdicts.</p>
+<h3>FB_Conveyor <span class="meta">(conveyor.st)</span></h3>
+<table class="src">
+<tr><th>line</th><th>score</th><th>AOR</th><th>LCR</th><th>ROR</th><th>code</th></tr>
+<tr id="conveyor.st:1"><td class="num">1</td><td></td><td></td><td></td><td></td><td class="code">FUNCTION_BLOCK FB_Conveyor</td></tr>
+<tr id="conveyor.st:2"><td class="num">2</td><td></td><td></td><td></td><td></td><td class="code">VAR_INPUT</td></tr>
+<tr id="conveyor.st:3"><td class="num">3</td><td></td><td></td><td></td><td></td><td class="code">    Start : BOOL;</td></tr>
+<tr id="conveyor.st:4"><td class="num">4</td><td></td><td></td><td></td><td></td><td class="code">    Speed : INT;</td></tr>
+<tr id="conveyor.st:5"><td class="num">5</td><td></td><td></td><td></td><td></td><td class="code">END_VAR</td></tr>
+<tr id="conveyor.st:6"><td class="num">6</td><td></td><td></td><td></td><td></td><td class="code">VAR_OUTPUT</td></tr>
+<tr id="conveyor.st:7"><td class="num">7</td><td></td><td></td><td></td><td></td><td class="code">    Running : BOOL;</td></tr>
+<tr id="conveyor.st:8"><td class="num">8</td><td></td><td></td><td></td><td></td><td class="code">    Level : INT;</td></tr>
+<tr id="conveyor.st:9"><td class="num">9</td><td></td><td></td><td></td><td></td><td class="code">END_VAR</td></tr>
+<tr id="conveyor.st:10"><td class="num">10</td><td class="num s-full">100.0 %</td><td></td><td class="num s-full">2/2</td><td class="num s-full">2/2</td><td class="code">Running := Start AND Speed &gt; 0;</td></tr>
+<tr class="mutants"><td></td><td colspan="5"><details><summary>4 mutants</summary><ul><li><code>m_f5201854</code> LCR col 18: <code>AND</code> &rarr; <code>OR</code> <span class="st-dead">dead</span> (r0001, <age> ago); killed by TS_Conveyor.Test_Run<br><span class="code">Running := Start OR Speed &gt; 0;</span></li><li><code>m_a10ee230</code> LCR col 18: <code>AND</code> &rarr; <code>XOR</code> <span class="st-dead">dead</span> (r0001, <age> ago); killed by TS_Conveyor.Test_Run<br><span class="code">Running := Start XOR Speed &gt; 0;</span></li><li><code>m_2f7095da</code> ROR col 28: <code>&gt;</code> &rarr; <code>&gt;=</code> <span class="st-dead">dead</span> (r0001, <age> ago); killed by TS_Conveyor.Test_Run<br><span class="code">Running := Start AND Speed &gt;= 0;</span></li><li><code>m_1d1f8ada</code> ROR col 28: <code>&gt;</code> &rarr; <code>&lt;=</code> <span class="st-dead">dead</span> (r0001, <age> ago); killed by TS_Conveyor.Test_Run<br><span class="code">Running := Start AND Speed &lt;= 0;</span></li></ul></details></td></tr>
+<tr id="conveyor.st:11"><td class="num">11</td><td class="num s-none">n/a</td><td class="num s-none">0/2</td><td></td><td></td><td class="code">Level := Fn_Scale(Speed) + 1; (* fake: no-compile *)</td></tr>
+<tr class="mutants"><td></td><td colspan="5"><details><summary>2 mutants</summary><ul><li><code>m_08c2c992</code> AOR col 26: <code>+</code> &rarr; <code>-</code> <span class="st-other">compile_error</span> (r0001, <age> ago)<br><span class="code">Level := Fn_Scale(Speed) - 1; (* fake: no-compile *)</span></li><li><code>m_5c99c273</code> AOR col 26: <code>+</code> &rarr; <code>*</code> <span class="st-other">compile_error</span> (r0001, <age> ago)<br><span class="code">Level := Fn_Scale(Speed) * 1; (* fake: no-compile *)</span></li></ul></details></td></tr>
+<tr id="conveyor.st:12"><td class="num">12</td><td></td><td></td><td></td><td></td><td class="code">END_FUNCTION_BLOCK</td></tr>
+</table>
+<h3>Fn_Scale <span class="meta">(conveyor.st)</span></h3>
+<table class="src">
+<tr><th>line</th><th>score</th><th>AOR</th><th>LCR</th><th>ROR</th><th>code</th></tr>
+<tr id="conveyor.st:14"><td class="num">14</td><td></td><td></td><td></td><td></td><td class="code">FUNCTION Fn_Scale : INT</td></tr>
+<tr id="conveyor.st:15"><td class="num">15</td><td></td><td></td><td></td><td></td><td class="code">VAR_INPUT</td></tr>
+<tr id="conveyor.st:16"><td class="num">16</td><td></td><td></td><td></td><td></td><td class="code">    X : INT;</td></tr>
+<tr id="conveyor.st:17"><td class="num">17</td><td></td><td></td><td></td><td></td><td class="code">END_VAR</td></tr>
+<tr id="conveyor.st:18"><td class="num">18</td><td class="num s-full">100.0 %</td><td class="num s-full">2/2</td><td></td><td></td><td class="code">Fn_Scale := X * 2;</td></tr>
+<tr class="mutants"><td></td><td colspan="5"><details><summary>2 mutants</summary><ul><li><code>m_a3e84798</code> AOR col 15: <code>*</code> &rarr; <code>+</code> <span class="st-dead">dead</span> (r0001, <age> ago); killed by TS_Pump.Test_Scale; targets: FB_Conveyor: <span class="st-live">live</span>; FB_Pump: <span class="st-dead">dead</span><br><span class="code">Fn_Scale := X + 2;</span></li><li><code>m_734f995e</code> AOR col 15: <code>*</code> &rarr; <code>-</code> <span class="st-dead">dead</span> (r0001, <age> ago); killed by TS_Pump.Test_Scale; targets: FB_Conveyor: <span class="st-live">live</span>; FB_Pump: <span class="st-dead">dead</span><br><span class="code">Fn_Scale := X - 2;</span></li></ul></details></td></tr>
+<tr id="conveyor.st:19"><td class="num">19</td><td></td><td></td><td></td><td></td><td class="code">END_FUNCTION</td></tr>
+</table>
+<h3>FB_Pump <span class="meta">(pump.st)</span></h3>
+<table class="src">
+<tr><th>line</th><th>score</th><th>AOR</th><th>LCR</th><th>ROR</th><th>code</th></tr>
+<tr id="pump.st:1"><td class="num">1</td><td></td><td></td><td></td><td></td><td class="code">FUNCTION_BLOCK FB_Pump</td></tr>
+<tr id="pump.st:2"><td class="num">2</td><td></td><td></td><td></td><td></td><td class="code">VAR_INPUT</td></tr>
+<tr id="pump.st:3"><td class="num">3</td><td></td><td></td><td></td><td></td><td class="code">    Demand : INT;</td></tr>
+<tr id="pump.st:4"><td class="num">4</td><td></td><td></td><td></td><td></td><td class="code">END_VAR</td></tr>
+<tr id="pump.st:5"><td class="num">5</td><td></td><td></td><td></td><td></td><td class="code">VAR_OUTPUT</td></tr>
+<tr id="pump.st:6"><td class="num">6</td><td></td><td></td><td></td><td></td><td class="code">    On : BOOL;</td></tr>
+<tr id="pump.st:7"><td class="num">7</td><td></td><td></td><td></td><td></td><td class="code">END_VAR</td></tr>
+<tr id="pump.st:8"><td class="num">8</td><td class="num s-full">100.0 %</td><td></td><td></td><td class="num s-full">2/2</td><td class="code">On := Fn_Scale(Demand) &gt;= 10;</td></tr>
+<tr class="mutants"><td></td><td colspan="5"><details><summary>2 mutants</summary><ul><li><code>m_09e335c8</code> ROR col 24: <code>&gt;=</code> &rarr; <code>&gt;</code> <span class="st-dead">dead</span> (r0001, <age> ago); killed by TS_Pump.Test_On, TS_Pump.Test_Scale<br><span class="code">On := Fn_Scale(Demand) &gt; 10;</span></li><li><code>m_2774848d</code> ROR col 24: <code>&gt;=</code> &rarr; <code>&lt;</code> <span class="st-dead">dead</span> (r0001, <age> ago); killed by TS_Pump.Test_On, TS_Pump.Test_Scale<br><span class="code">On := Fn_Scale(Demand) &lt; 10;</span></li></ul></details></td></tr>
+<tr id="pump.st:9"><td class="num">9</td><td class="num s-low">0.0 %</td><td class="num s-low">0/2</td><td></td><td></td><td class="code">Spare := Demand - 1;</td></tr>
+<tr class="mutants"><td></td><td colspan="5"><details><summary>2 mutants</summary><ul><li><code>m_a87c37dc</code> AOR col 17: <code>-</code> &rarr; <code>+</code> <span class="st-live">live</span> (r0001, <age> ago)<br><span class="code">Spare := Demand + 1;</span></li><li><code>m_fbaea53a</code> AOR col 17: <code>-</code> &rarr; <code>*</code> <span class="st-live">live</span> (r0001, <age> ago)<br><span class="code">Spare := Demand * 1;</span></li></ul></details></td></tr>
+<tr id="pump.st:10"><td class="num">10</td><td></td><td></td><td></td><td></td><td class="code">END_FUNCTION_BLOCK</td></tr>
+</table>
+</section>
+<section id="kill-matrix">
+<h2>Kill matrix</h2>
+<p class="note">K: the test kills the mutant; .: the test's FB evaluated the mutant and this test did not kill it; empty: not evaluated.</p>
+<table class="matrix">
+<tr><th>test</th><th class="mid">m_f5201854</th><th class="mid">m_a10ee230</th><th class="mid">m_2f7095da</th><th class="mid">m_1d1f8ada</th><th class="mid">m_08c2c992</th><th class="mid">m_5c99c273</th><th class="mid">m_a3e84798</th><th class="mid">m_734f995e</th><th class="mid">m_09e335c8</th><th class="mid">m_2774848d</th><th class="mid">m_a87c37dc</th><th class="mid">m_fbaea53a</th></tr>
+<tr><th>TS_Conveyor.Test_Run</th><td class="k">K</td><td class="k">K</td><td class="k">K</td><td class="k">K</td><td class="sv">.</td><td class="sv">.</td><td class="sv">.</td><td class="sv">.</td><td></td><td></td><td></td><td></td></tr>
+<tr><th>TS_Pump.Test_On</th><td></td><td></td><td></td><td></td><td></td><td></td><td class="sv">.</td><td class="sv">.</td><td class="k">K</td><td class="k">K</td><td class="sv">.</td><td class="sv">.</td></tr>
+<tr><th>TS_Pump.Test_Scale</th><td></td><td></td><td></td><td></td><td></td><td></td><td class="k">K</td><td class="k">K</td><td class="k">K</td><td class="k">K</td><td class="sv">.</td><td class="sv">.</td></tr>
+</table>
+</section>
+<section id="mutants">
+<h2>Mutants</h2>
+<table>
+<tr><th>id</th><th>where</th><th>operator</th><th>change</th><th>status</th><th>targets</th><th>run</th><th>killed by</th><th>PLCverif</th></tr>
+<tr><td><code>m_f5201854</code></td><td><a href="#conveyor.st:10">FB_Conveyor:10:18</a></td><td>LCR</td><td><code>AND</code> &rarr; <code>OR</code></td><td><span class="st-dead">dead</span></td><td>FB_Conveyor: <span class="st-dead">dead</span></td><td>r0001, <age> ago</td><td>TS_Conveyor.Test_Run</td><td></td></tr>
+<tr><td><code>m_a10ee230</code></td><td><a href="#conveyor.st:10">FB_Conveyor:10:18</a></td><td>LCR</td><td><code>AND</code> &rarr; <code>XOR</code></td><td><span class="st-dead">dead</span></td><td>FB_Conveyor: <span class="st-dead">dead</span></td><td>r0001, <age> ago</td><td>TS_Conveyor.Test_Run</td><td></td></tr>
+<tr><td><code>m_2f7095da</code></td><td><a href="#conveyor.st:10">FB_Conveyor:10:28</a></td><td>ROR</td><td><code>&gt;</code> &rarr; <code>&gt;=</code></td><td><span class="st-dead">dead</span></td><td>FB_Conveyor: <span class="st-dead">dead</span></td><td>r0001, <age> ago</td><td>TS_Conveyor.Test_Run</td><td></td></tr>
+<tr><td><code>m_1d1f8ada</code></td><td><a href="#conveyor.st:10">FB_Conveyor:10:28</a></td><td>ROR</td><td><code>&gt;</code> &rarr; <code>&lt;=</code></td><td><span class="st-dead">dead</span></td><td>FB_Conveyor: <span class="st-dead">dead</span></td><td>r0001, <age> ago</td><td>TS_Conveyor.Test_Run</td><td></td></tr>
+<tr><td><code>m_08c2c992</code></td><td><a href="#conveyor.st:11">FB_Conveyor:11:26</a></td><td>AOR</td><td><code>+</code> &rarr; <code>-</code></td><td><span class="st-other">compile_error</span></td><td>FB_Conveyor: <span class="st-other">compile_error</span></td><td>r0001, <age> ago</td><td></td><td></td></tr>
+<tr><td><code>m_5c99c273</code></td><td><a href="#conveyor.st:11">FB_Conveyor:11:26</a></td><td>AOR</td><td><code>+</code> &rarr; <code>*</code></td><td><span class="st-other">compile_error</span></td><td>FB_Conveyor: <span class="st-other">compile_error</span></td><td>r0001, <age> ago</td><td></td><td></td></tr>
+<tr><td><code>m_a3e84798</code></td><td><a href="#conveyor.st:18">Fn_Scale:18:15</a></td><td>AOR</td><td><code>*</code> &rarr; <code>+</code></td><td><span class="st-dead">dead</span></td><td>FB_Conveyor: <span class="st-live">live</span>; FB_Pump: <span class="st-dead">dead</span></td><td>r0001, <age> ago</td><td>TS_Pump.Test_Scale</td><td></td></tr>
+<tr><td><code>m_734f995e</code></td><td><a href="#conveyor.st:18">Fn_Scale:18:15</a></td><td>AOR</td><td><code>*</code> &rarr; <code>-</code></td><td><span class="st-dead">dead</span></td><td>FB_Conveyor: <span class="st-live">live</span>; FB_Pump: <span class="st-dead">dead</span></td><td>r0001, <age> ago</td><td>TS_Pump.Test_Scale</td><td></td></tr>
+<tr><td><code>m_09e335c8</code></td><td><a href="#pump.st:8">FB_Pump:8:24</a></td><td>ROR</td><td><code>&gt;=</code> &rarr; <code>&gt;</code></td><td><span class="st-dead">dead</span></td><td>FB_Pump: <span class="st-dead">dead</span></td><td>r0001, <age> ago</td><td>TS_Pump.Test_On, TS_Pump.Test_Scale</td><td></td></tr>
+<tr><td><code>m_2774848d</code></td><td><a href="#pump.st:8">FB_Pump:8:24</a></td><td>ROR</td><td><code>&gt;=</code> &rarr; <code>&lt;</code></td><td><span class="st-dead">dead</span></td><td>FB_Pump: <span class="st-dead">dead</span></td><td>r0001, <age> ago</td><td>TS_Pump.Test_On, TS_Pump.Test_Scale</td><td></td></tr>
+<tr><td><code>m_a87c37dc</code></td><td><a href="#pump.st:9">FB_Pump:9:17</a></td><td>AOR</td><td><code>-</code> &rarr; <code>+</code></td><td><span class="st-live">live</span></td><td>FB_Pump: <span class="st-live">live</span></td><td>r0001, <age> ago</td><td></td><td></td></tr>
+<tr><td><code>m_fbaea53a</code></td><td><a href="#pump.st:9">FB_Pump:9:17</a></td><td>AOR</td><td><code>-</code> &rarr; <code>*</code></td><td><span class="st-live">live</span></td><td>FB_Pump: <span class="st-live">live</span></td><td>r0001, <age> ago</td><td></td><td></td></tr>
+</table>
+</section>
+</body>
+</html>

@@ -1,0 +1,48 @@
+# --- secrets (never commit) ---
+.env
+*.env
+!.env.example
+campaign_config.yaml
+
+# --- python ---
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.hypothesis/
+.nox/
+dist/
+build/
+*.egg-info/
+
+# --- mutmut ---
+mutants/
+
+# --- mt4plc runtime state ---
+.mt4plc/
+
+# --- local-only agent state ---
+.claude/settings.local.json
+.claude/locks/
+.claude/worktrees/
+
+# --- CODESYS build/cache artefacts (never copy into fixtures) ---
+*.opt
+*.precompilecache
+*.compileinfo
+*.bootinfo
+*.bootinfo_guids
+.library-cache/
+# Device descriptions: CODESYS GmbH's files; filled into copies by tests/device_cache.py.
+.devDesc-cache/
+
+# --- editors / OS ---
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

@@ -1,0 +1,33 @@
+mt4plc
+Copyright 2026 Contributors to the mt4plc project
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Contributors
+------------
+Andrada Serban <serban.andrada@edu.bme.hu> (author)
+
+Third-party material
+--------------------
+src/mt4plc/analysis/grammar/st.g4
+  Adapted from the Siemens SCL ANTLR grammar by jc211,
+  https://github.com/jc211/Siemens-SCL-Antlr-Grammar (scl.g4), and changed to
+  support CODESYS Structured Text. The parser in src/mt4plc/analysis/generated/
+  is generated from it by ANTLR 4.13.2.
+
+antlr4-python3-runtime (runtime dependency, not bundled)
+  BSD 3-Clause License, https://github.com/antlr/antlr4
+
+tests/fixtures/reference/
+  Test data only, not part of the mt4plc program. The reference projects contain
+  third-party PLC source code under its own licence: G4LTL-ST examples (GPLv3),
+  OSCAT BASIC function blocks (OSCAT licence, www.oscat.de), and blocks from
+  Koziolek's LLM-CodeGen-TestGen (Apache-2.0). See
+  tests/fixtures/reference/NOTICE.md for each project.
+
+Trademarks
+----------
+CODESYS is a registered trademark of CODESYS GmbH. mt4plc is not affiliated
+with or endorsed by CODESYS GmbH. No CODESYS software, libraries or device
+descriptions are distributed with mt4plc; they come from the user's own
+CODESYS installation.

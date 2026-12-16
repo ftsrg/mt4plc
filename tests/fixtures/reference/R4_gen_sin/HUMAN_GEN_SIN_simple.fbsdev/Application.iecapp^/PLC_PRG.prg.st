@@ -1,0 +1,7 @@
+PROGRAM PLC_PRG
+VAR
+	ts_GEN_SIN_Tests : GEN_SIN_Tests;
+END_VAR
+
+coUnit.RUN();
+END_PROGRAM
