@@ -12,7 +12,8 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
 cli = os.environ.get("MT4PLC_C4CLI") or r"C:\Program Files\CODESYS-4\c4-cli.exe"
-src = Path(r"<USERPROFILE>\c4-ws\G4LTL_Example_IndustrialAutomation_Example4_simple")
+src = Path(os.environ.get("S1_SOURCE")
+           or Path.home() / "c4-ws" / "G4LTL_Example_IndustrialAutomation_Example4_simple")
 work = Path(tempfile.mkdtemp(prefix="s1_", dir="C:\\"))  # short root: project paths exceed MAX_PATH
 proj = work / "R1"
 EXT = "\\\\?\\"

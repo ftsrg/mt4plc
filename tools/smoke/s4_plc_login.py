@@ -20,9 +20,8 @@ load_dotenv(ROOT / ".env")
 exe = os.environ.get("MT4PLC_CODESYS35") or r"C:\Program Files\CODESYS 3.5.21.50\CODESYS\Common\CODESYS.exe"
 assert os.environ.get("MT4PLC_CODESYS_USER") and os.environ.get("MT4PLC_CODESYS_PASSWORD"), "credentials missing in .env"
 profile = next((Path(exe).resolve().parent.parent / "Profiles").glob("*.profile.xml")).stem.removesuffix(".profile")
-SRC_PROJECT = Path(os.environ.get(
-    "S4_PROJECT",
-    r"<USERPROFILE>\Egyetem\2026-27-1\dipterv-meresek\codesys35-ws\LLM_CodeGen-TestGen\LLM_CodeGen-TestGen.project"))
+SRC_PROJECT = Path(os.environ.get("S4_PROJECT") or Path.home() / "Egyetem" / "2026-27-1"
+                   / "dipterv-meresek" / "codesys35-ws" / "LLM_CodeGen-TestGen" / "LLM_CodeGen-TestGen.project")
 GATEWAY = os.environ.get("S4_GATEWAY", "Gateway-1")
 ADDRESS = os.environ.get("S4_ADDRESS", "0001")
 work = Path(tempfile.mkdtemp(prefix="s4_", dir="C:\\"))
