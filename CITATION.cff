@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use mt4plc, please cite it as below."
+title: "mt4plc: Mutation Testing for PLC Programs"
+type: software
+authors:
+  - family-names: Serban
+    given-names: Andrada
+    email: serban.andrada@edu.bme.hu
+    affiliation: Budapest University of Technology and Economics
+repository-code: "https://github.com/ftsrg/mt4plc"
+license: Apache-2.0
+abstract: >-
+  mt4plc is a mutation testing tool for PLC programs. It changes one operator at a time in the
+  function blocks under test, runs the unit tests against every mutant, and reports which mutants
+  the tests detect. Release 1 supports CODESYS 4 projects with CoUnit tests; an optional
+  PLCverif step checks live mutants for equivalence.
+keywords:
+  - mutation testing
+  - PLC
+  - IEC 61131-3
+  - Structured Text
+  - CODESYS
+  - software testing

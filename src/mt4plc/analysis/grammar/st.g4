@@ -1,3 +1,9 @@
+// CODESYS Structured Text grammar for mt4plc.
+//
+// Adapted from the Siemens SCL ANTLR grammar by jc211,
+// https://github.com/jc211/Siemens-SCL-Antlr-Grammar (scl.g4), and changed to support
+// CODESYS syntax. See NOTICE.
+
 grammar st;
 
 r: block*;

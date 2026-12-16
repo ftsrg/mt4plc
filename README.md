@@ -46,7 +46,7 @@ Requirements: Windows (for the `codesys` platform), [uv](https://docs.astral.sh/
 mt4plc uses Python 3.12; uv installs it if needed.
 
 ```powershell
-git clone <repository url> mt4plc
+git clone https://github.com/ftsrg/mt4plc.git
 cd mt4plc
 uv sync
 uv run mt4plc --help
@@ -205,9 +205,14 @@ From the repository root (the target folder must not exist yet; `Copy-Item` woul
 ```powershell
 New-Item -ItemType Directory -Force build\walkthrough | Out-Null
 Copy-Item -Recurse tests\fixtures\reference\R6_handmade build\walkthrough\R6
+uv run python -m tests.device_cache build\walkthrough\R6\R6_handmade.fbsdev
 cd build\walkthrough\R6
 uv run mt4plc init
 ```
+
+The second line copies the project's CODESYS device description from your CODESYS installation
+into the copy (`Devices/.devDesc-cache`): the repository does not redistribute CODESYS files, and
+c4-cli does not compile without it. Your own projects already have it.
 
 ```
 config ok: codesys project ...\build\walkthrough\R6\R6_handmade.fbsdev
@@ -506,3 +511,49 @@ The packages of `nox -s mutate` are `config`, `model`, `analysis`, `mutation`, `
   fails on build leftovers.
 - mutmut needs WSL with Ubuntu 24.04, Python 3.12 and uv; `nox -s mutate` starts it from Windows.
 - Never commit `.env`, credentials or personal paths.
+
+## Licence
+
+mt4plc is licensed under the [Apache License 2.0](LICENSE). Copyright 2026 Contributors to the
+mt4plc project. [`NOTICE`](NOTICE) lists the contributors and the third-party material: the ST
+grammar is adapted from [jc211/Siemens-SCL-Antlr-Grammar](https://github.com/jc211/Siemens-SCL-Antlr-Grammar),
+and the reference fixtures contain third-party PLC code under its own licence
+([`tests/fixtures/reference/NOTICE.md`](tests/fixtures/reference/NOTICE.md)).
+
+CODESYS is a trademark of CODESYS GmbH; mt4plc is not affiliated with it and ships no CODESYS
+software, libraries or device descriptions.
+
+## Citing mt4plc
+
+If you use mt4plc in your research, please cite it. GitHub's "Cite this repository" button reads
+[`CITATION.cff`](CITATION.cff); in BibTeX:
+
+```bibtex
+@software{mt4plc,
+  author  = {Serban, Andrada},
+  title   = {mt4plc: Mutation Testing for {PLC} Programs},
+  year    = {2026},
+  url     = {https://github.com/ftsrg/mt4plc},
+  license = {Apache-2.0}
+}
+```
+
+A paper about mt4plc will be added here once it is published.
+
+## Acknowledgements
+
+This work was supervised by Zoltán Micskei (Budapest University of Technology and Economics).
+
+This research was supported by the University Research Scholarship Programme (EKÖP26-2-BME),
+funded by the Ministry of Culture and Innovation and the National Research, Development and
+Innovation Fund of Hungary.
+
+mt4plc was developed with the help of AI coding agents (Claude Code), under the author's
+direction and review. The full development history, with the agent setup, the specification and
+the phase reports, is on the
+[`development-history`](https://github.com/ftsrg/mt4plc/tree/development-history) branch.
+
+## Contact
+
+Andrada Serban, <serban.andrada@edu.bme.hu>. Bugs and feature requests:
+[GitHub issues](https://github.com/ftsrg/mt4plc/issues).

@@ -3,6 +3,11 @@ name = "mt4plc"
 version = "0.1.0.dev0"
 description = "Mutation testing for PLC programs (CODESYS; MatIEC planned for release 2)"
 requires-python = ">=3.12,<3.13"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Andrada Serban", email = "serban.andrada@edu.bme.hu" }]
+readme = "README.md"
+keywords = ["mutation testing", "PLC", "IEC 61131-3", "Structured Text", "CODESYS"]
 dependencies = [
     # Runtime of the committed ANTLR parser; must match the tool version used to generate it.
     "antlr4-python3-runtime==4.13.2",
