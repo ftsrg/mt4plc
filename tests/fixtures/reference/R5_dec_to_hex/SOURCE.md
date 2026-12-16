@@ -19,7 +19,7 @@ The mutated working copies live in `<c4-ws>/HUMAN_DEC_TO_HEX_simple/mutation_out
 
 ## Copied
 
-- `HUMAN_DEC_TO_HEX_simple.fbsdev/`: 30 files, 279 KiB: the project sources (`*.st`, `*.alias`), `Libraries*.json`, `TaskConfiguration.json`, `ProjectInfo.json`, `Devices/*.json` and `Devices/.devDesc-cache/` (device descriptions; c4-cli cannot compile without them).
+- `HUMAN_DEC_TO_HEX_simple.fbsdev/`: 30 files, 279 KiB: the project sources (`*.st`, `*.alias`), `Libraries*.json`, `TaskConfiguration.json`, `ProjectInfo.json`, `Devices/*.json`. `Devices/.devDesc-cache/` (CODESYS GmbH's device descriptions; c4-cli cannot compile without them) was removed on 2026-12-16: a build copy gets it from the local CODESYS installation (`tests/device_cache.py`).
 - `HUMAN_DEC_TO_HEX_simple_passed.csv`: the Koziolek-style plan CSV (byte-identical to the pinned commit).
 - No `manual_exclusions.jsonl`: **`manual_exclusions.jsonl` has no row with `project = HUMAN_DEC_TO_HEX_simple`** (it has rows only for `_enhanced` and `_gpt4_simple`). The 8 excluded mutants of this pair are in `campaign.db` (`mutant_results.status = 'excluded'`) and are listed in `expected.toml` (`[[excluded]]`, with their campaign UUIDs).
 

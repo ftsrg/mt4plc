@@ -4,9 +4,10 @@ Usage (always under the machine lock):
     python tools/codesys_lock.py run --wait 1800 --label 'build <fixture>' -- \
         uv run --no-project --python 3.12 --with python-dotenv python tools/smoke/build_fixture.py <path/to/X.fbsdev>
 
-Steps, as found in phase 0: `c4-cli library restore <app>` (fills .library-cache), then
-`c4-cli bootapp compile <app> <outdir>` (as the old Codesys4Cli.compile). The fixture itself is never
-modified. Exit code: 0 when the compile reports success, else 1.
+Steps, as found in phase 0: the device cache filled from the local CODESYS installations
+(tests/device_cache.py; the fixtures carry no device descriptions since 2026-12-16), then
+`c4-cli library restore <app>` (fills .library-cache), then `c4-cli bootapp compile <app> <outdir>`
+(as the old Codesys4Cli.compile). The fixture itself is never modified. Exit code: 0 when the compile reports success, else 1.
 """
 
 from __future__ import annotations
@@ -23,6 +24,9 @@ from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
+sys.path.insert(0, str(ROOT))
+from tests.device_cache import fill  # noqa: E402  (needs ROOT on sys.path)
+
 CLI = os.environ.get("MT4PLC_C4CLI") or r"C:\Program Files\CODESYS-4\c4-cli.exe"
 EXT = "\\\\?\\"
 
@@ -41,6 +45,8 @@ def main(fbsdev: Path) -> int:
     try:
         dst = work / fbsdev.name
         shutil.copytree(EXT + str(fbsdev), EXT + str(dst))
+        for path in fill(dst):
+            print(f"device description: {path.relative_to(dst)}")
         app = dst / "Application.iecapp^"
         out = work / "out"
         out.mkdir()

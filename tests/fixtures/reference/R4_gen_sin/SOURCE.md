@@ -20,7 +20,7 @@ The mutated working copies live in `<c4-ws>/HUMAN_GEN_SIN_simple/mutation_output
 
 ## Copied
 
-- `HUMAN_GEN_SIN_simple.fbsdev/`: 34 files, 282 KiB: the project sources (`*.st`, `*.alias`), `Libraries*.json`, `TaskConfiguration.json`, `ProjectInfo.json`, `Devices/*.json` and `Devices/.devDesc-cache/` (device descriptions; c4-cli cannot compile without them).
+- `HUMAN_GEN_SIN_simple.fbsdev/`: 34 files, 282 KiB: the project sources (`*.st`, `*.alias`), `Libraries*.json`, `TaskConfiguration.json`, `ProjectInfo.json`, `Devices/*.json`. `Devices/.devDesc-cache/` (CODESYS GmbH's device descriptions; c4-cli cannot compile without them) was removed on 2026-12-16: a build copy gets it from the local CODESYS installation (`tests/device_cache.py`).
 - `HUMAN_GEN_SIN_simple_passed.csv`: the Koziolek-style plan CSV (byte-identical to the pinned commit).
 - `manual_exclusions.jsonl`: the 4 rows of `<campaign>/reports/manual_exclusions.jsonl` with `project = HUMAN_GEN_SIN_simple` (verbatim lines). Their `mutant_id` values are the campaign's UUIDs; `expected.toml` maps each UUID to its mutant (`[[excluded]]` and `[[mutant]]`), so an exclusion carries over to the rewrite's deterministic id through that map.
 

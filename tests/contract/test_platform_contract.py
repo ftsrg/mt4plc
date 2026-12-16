@@ -16,8 +16,11 @@ the ``codesys`` marker: they run with ``pytest -m codesys`` under ``tools/codesy
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import re
+import shutil
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -28,11 +31,12 @@ from mt4plc.model.source import line_at
 from mt4plc.mutation import apply, generate, mutated_line, undo
 from mt4plc.plans import PlanRow, TestPlan
 from mt4plc.platforms.base import PLATFORMS, CheckRequired, RunPlan, Suite, TestRef, UnknownName
+from tests.device_cache import DeviceCacheError, fill
 from tests.platforms.fake import FAKE
 from tests.support import write_project
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
 
     from mt4plc.config import Config
     from mt4plc.platforms.base import Platform, Project
@@ -45,15 +49,43 @@ WITH_TOOLS = [
 ]
 
 
+BUILD = Path(__file__).parents[2] / "build"
+
+
+@contextlib.contextmanager
+def _r6_copy() -> Iterator[Path]:
+    """R6 copied to a fresh folder under the repository's ``build/``, its device cache filled
+    where CODESYS is installed; the folder is removed afterwards.
+
+    The fixtures carry no device descriptions (tests/device_cache.py); the runner cases build
+    the project, so they need them. Without CODESYS the cache stays empty, which only the
+    ``codesys``-marked cases notice. ``build/``, not ``tmp_path``: the copy must stay inside the
+    repository, where mt4plc finds the machine settings (config/env.py).
+    """
+    BUILD.mkdir(exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix="contract-r6-", dir=BUILD))
+    try:
+        copy = Path(
+            shutil.copytree(R6.parent, folder / "R6", ignore=shutil.ignore_patterns(".mt4plc"))
+        )
+        with contextlib.suppress(DeviceCacheError):
+            fill(copy / "R6_handmade.fbsdev")
+        yield copy / R6.name
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 @pytest.fixture(params=[pytest.param("fake", id="fake"), pytest.param("codesys", id="codesys")])
 def config(
     request: pytest.FixtureRequest, tmp_path: Path, platforms: Mapping[str, Platform]
-) -> Config:
+) -> Iterator[Config]:
     name: str = request.param
     assert name == "fake" or name in PLATFORMS  # the fake platform is never registered
-    loaded = load_config(write_project(tmp_path) if name == "fake" else R6, platforms)
-    assert loaded.platform.name == name
-    return loaded
+    with contextlib.ExitStack() as stack:
+        path = write_project(tmp_path) if name == "fake" else stack.enter_context(_r6_copy())
+        loaded = load_config(path, platforms)
+        assert loaded.platform.name == name
+        yield loaded
 
 
 def _open(config: Config) -> tuple[Platform, Project]:

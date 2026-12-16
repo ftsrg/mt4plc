@@ -5,8 +5,9 @@ A c4-cli build run on a fixture itself (2026-12-07) left ``.library-cache/`` and
 then failed far from the cause. This test names the leftovers instead. The names are the
 never-copy list of AGENTS.md ("Secrets") and .gitignore, plus the build folders the harness
 leaves out of a copy (docs/contracts/codesys-harness.md): git ignores them, so only this test sees
-them. ``Devices/.devDesc-cache`` is not on the list: the R1-R5 fixtures keep it on purpose
-(docs/phase-reports/phase-0-fixtures.md).
+them. ``Devices/.devDesc-cache`` is on the list since 2026-12-16: the device descriptions are
+CODESYS GmbH's files and are not redistributed; a copy gets them from the local installation
+(tests/device_cache.py).
 """
 
 from __future__ import annotations
@@ -18,7 +19,9 @@ from pathlib import Path
 import pytest
 
 FIXTURES = Path(__file__).parent / "fixtures"
-GENERATED_FOLDERS = frozenset({".library-cache", ".compileContexts", ".bootapp", ".intermediate"})
+GENERATED_FOLDERS = frozenset(
+    {".library-cache", ".compileContexts", ".bootapp", ".intermediate", ".devDesc-cache"}
+)
 GENERATED_FILES = ("*.precompilecache", "*.compileinfo", "*.bootinfo*", "*.opt")
 
 
@@ -82,6 +85,7 @@ def test_a_copy_of_a_fixture_with_a_library_cache_fails_naming_the_folder(
         "p.fbsdev/Application.iecapp^/.compileContexts",
         "p.fbsdev/Application.iecapp^/.bootapp",
         "p.fbsdev/Application.iecapp^/.intermediate",
+        "p.fbsdev/Devices/.devDesc-cache",
     ],
 )
 def test_each_generated_folder_is_found(tmp_path: Path, relative: str) -> None:
@@ -110,9 +114,9 @@ def test_each_generated_file_is_found(tmp_path: Path, name: str) -> None:
     assert leftovers(tmp_path) == [f"out/{name}"]
 
 
-def test_kept_caches_and_look_alikes_are_not_found(tmp_path: Path) -> None:
+def test_look_alikes_are_not_found(tmp_path: Path) -> None:
     for relative in (
-        "p/Devices/.devDesc-cache/d.xml",  # kept on purpose in R1-R5
+        "p/Devices/devDesc-cache/d.xml",  # no leading dot
         "p/notes.options",
         "p/library-cache/x",  # no leading dot
         "p/opt/x",

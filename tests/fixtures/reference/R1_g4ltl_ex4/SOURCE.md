@@ -19,7 +19,7 @@ The mutated working copies live in `<c4-ws>/G4LTL_Example_IndustrialAutomation_E
 
 ## Copied
 
-- `G4LTL_Example_IndustrialAutomation_Example4_simple.fbsdev/`: 21 files, 277 KiB: the project sources (`*.st`, `*.alias`), `Libraries*.json`, `TaskConfiguration.json`, `ProjectInfo.json`, `Devices/*.json` and `Devices/.devDesc-cache/` (device descriptions; c4-cli cannot compile without them).
+- `G4LTL_Example_IndustrialAutomation_Example4_simple.fbsdev/`: 21 files, 277 KiB: the project sources (`*.st`, `*.alias`), `Libraries*.json`, `TaskConfiguration.json`, `ProjectInfo.json`, `Devices/*.json`. `Devices/.devDesc-cache/` (CODESYS GmbH's device descriptions; c4-cli cannot compile without them) was removed on 2026-12-16: a build copy gets it from the local CODESYS installation (`tests/device_cache.py`).
 - `G4LTL_Example_IndustrialAutomation_Example4_simple_passed.csv`: the Koziolek-style plan CSV (byte-identical to the pinned commit).
 - `plcverif/<mutant-uuid>/`: the PLCverif outputs of the latest campaign analysis (`<c4-ws>/G4LTL_Example_IndustrialAutomation_Example4_simple/mutation_output/plcverif-analysis/<uuid>/`, one directory per row in `plcverif_results`); only these files per mutant: `*.smv`, `*.smv.cex`, `*.req-cfd.txt`, `*.scl` (original, mutated and `test.scl`), `tests.csv`.
 

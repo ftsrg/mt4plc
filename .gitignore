@@ -38,6 +38,8 @@ mutants/
 *.bootinfo
 *.bootinfo_guids
 .library-cache/
+# Device descriptions: CODESYS GmbH's files; filled into copies by tests/device_cache.py.
+.devDesc-cache/
 
 # --- editors / OS ---
 .vscode/
