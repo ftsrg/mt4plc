@@ -842,6 +842,36 @@ Later:
 Author 2026-12-13: noted as needed; not worked on now (the release review comes first). Nothing is
 pushed until these are done.
 
+**Author answers 2026-12-16** (advisor's pre-publication checklist):
+- [x] Licence: **Apache-2.0** (the research group's usual licence). LICENSE file at the root so GitHub
+      recognises it; NOTICE lists contributors ("Contributors to the mt4plc project"), third-party
+      code and dependencies.
+- [x] History: **kept, but not on `main`.** `main` = one squashed commit of the cleaned tree; the full
+      history, rewritten clean (no CODESYS material, no home paths, public author e-mail), goes on a
+      separate branch together with the agents, hooks and process documents, as a record of how
+      the tool was built.
+- [x] Agents and hooks (`.claude/`) leave `main` and live only on that branch. `AGENTS.md` stays
+      public on `main` but is rewritten for further work: no mention of the old repo or the plan.
+- [x] README: a short AI-assistance note pointing to that branch; not a focus point.
+- [x] Org repo: `https://github.com/ftsrg/mt4plc`, empty (2026-12-16: returns 404 when logged
+      out, so it is private or not yet visible; make it public only after the clean push).
+- [x] `st.g4`: the author's adaptation of `jc211/Siemens-SCL-Antlr-Grammar` for CODESYS syntax.
+
+**New blockers found 2026-12-16:**
+- [ ] **`st.g4` licence.** The upstream repo (one commit, 2019) has **no licence file**, so by default
+      all rights are reserved; 75 % of `st.g4`'s non-blank lines are identical to upstream lines. It
+      cannot be published under Apache-2.0 as is (nor can the generated parser). Options: (a) ask
+      the upstream author to add a permissive licence (an issue on the repo); (b) base the grammar
+      on a permissively licensed one and port the CODESYS changes; (c) write it anew.
+      Recommendation: (a) now, (b) if there is no answer.
+- [ ] **CODESYS device descriptions in the fixtures** (`Devices/.devDesc-cache/`, 18 files, CODESYS
+      GmbH's XML). c4-cli needs them to compile (fixture `SOURCE.md`). Options: (a) keep them with a
+      note; (b) drop them from the history and the tree, and have the fixture copy step fill them in
+      from the local CODESYS installation. Recommendation: (b), verified by one CODESYS build.
+- [ ] **The plan on `main`.** 259 references to "plan §…" / the plan / the old repo in src, tests and
+      tools, more in the ADRs and contracts. Options: (a) keep the plan on `main` as a frozen design
+      document; (b) only on the history branch, and reword the references. Recommendation: (a).
+
 **Public means, before the first push:**
 - [ ] **The history is published too.** Removing a file in a new commit leaves it in the history,
       so whatever goes public must be clean in every commit: the CODESYS API reference, any fixture
