@@ -5,7 +5,7 @@ description = "Mutation testing for PLC programs (CODESYS; MatIEC planned for re
 requires-python = ">=3.12,<3.13"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
-authors = [{ name = "Andrada Serban", email = "serban.andrada@edu.bme.hu" }]
+authors = [{ name = "Andrada A. Serban", email = "serban.andrada@edu.bme.hu" }]
 readme = "README.md"
 keywords = ["mutation testing", "PLC", "IEC 61131-3", "Structured Text", "CODESYS"]
 dependencies = [

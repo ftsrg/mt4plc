@@ -4,9 +4,9 @@ title: "mt4plc: Mutation Testing for PLC Programs"
 type: software
 authors:
   - family-names: Serban
-    given-names: Andrada
+    given-names: Andrada Alexia
     email: serban.andrada@edu.bme.hu
-    affiliation: Budapest University of Technology and Economics
+    affiliation: Budapest University of Technology and Economics (BME), Faculty of Electrical Engineering and Informatics (VIK), Department of Artificial Intelligence and Systems Engineering (MIT), Critical Systems Research Group (ftsrg)
 repository-code: "https://github.com/ftsrg/mt4plc"
 license: Apache-2.0
 abstract: >-

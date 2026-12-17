@@ -532,7 +532,7 @@ If you use mt4plc in your research, please cite it. GitHub's "Cite this reposito
 
 ```bibtex
 @software{mt4plc,
-  author  = {Serban, Andrada},
+  author  = {Serban, Andrada A.},
   title   = {mt4plc: Mutation Testing for {PLC} Programs},
   year    = {2026},
   url     = {https://github.com/ftsrg/mt4plc},
@@ -557,5 +557,5 @@ the phase reports, is on the
 
 ## Contact
 
-Andrada Serban, <serban.andrada@edu.bme.hu>. Bugs and feature requests:
+Andrada A. Serban, <serban.andrada@edu.bme.hu>. Bugs and feature requests:
 [GitHub issues](https://github.com/ftsrg/mt4plc/issues).
